@@ -370,6 +370,32 @@ The interpreter and the backend implement this same convention; the TypeScript
 host's `bigint` division already truncates toward zero, so the two agree by
 default — but the agreement is required, not assumed.
 
+**Integer arithmetic: the rules.** `Int` values are signed 63-bit integers in
+`[-2^62, 2^62 − 1]`; `min-int` is `-4611686018427387904` and `max-int` is
+`4611686018427387903`. Every operation below is normative, with its result
+written out:
+
+| Rule | Example | Result |
+|---|---|---|
+| Division truncates toward zero | `7 / 2`, `-7 / 2` | `3`, `-3` |
+| Remainder takes the sign of the dividend | `-7 % 3`, `7 % -3` | `-1`, `1` |
+| Overflow wraps modulo 2^63 | `max-int + 1`, `min-int - 1` | `min-int`, `max-int` |
+| `min-int / -1` wraps | `min-int / -1` | `min-int` |
+| `abs(min-int)` wraps | `abs(min-int)` | `min-int` |
+| Division or remainder by zero panics | `1 / 0`, `1 % 0` | `path:line: panic: division by zero` |
+| Float division by zero is a value | `f/(1.0, 0.0)`, `f/(-1.0, 0.0)`, `f/(0.0, 0.0)` | `inf`, `-inf`, `nan` |
+
+The `min-int / -1` rule follows from the wrapping rule rather than from a trap:
+the mathematical quotient `2^62` is not representable in 63 bits, and untagged
+operands are 63-bit so the native `INT64_MIN / -1` trap is never reached. It
+wraps to `min-int` in both back ends. Likewise `abs` is `if (n < 0) -> -n | n`
+in `stdlib/basics.mnd`, so `abs(min-int)` is `min-int`. A division or remainder
+by zero panic carries the source span as `path:line: panic: division by zero`.
+`Float` division never panics: it produces the IEEE special values, whose one
+canonical spelling (`nan`, `inf`, `-inf`) is §2.13's (LANG-02); if LANG-02 later
+rejects float division by zero, that clause and its tests move with it.
+Zero is not special: `0 - 0 == 0`.
+
 **Shifts are total.** The shift amount is taken as an unsigned 63-bit quantity;
 if it is ≥ 63 the result is defined rather than undefined — `<<` yields 0, and
 arithmetic `>>` yields 0 or −1 according to the sign of the left operand. This
@@ -1258,8 +1284,9 @@ Consequences, all accepted:
   runtime obligation, not a convention.
 - **Evaluation order is left-to-right**, specified, because determinism matters
   for the fixed point.
-- **Integer arithmetic wraps at 63 bits**; the operation-by-operation rules are
-  in §2.2.
+- **Integer arithmetic wraps at 63 bits**; the operation-by-operation rules,
+  including `min-int / -1`, `abs(min-int)`, division by zero and the `Float`
+  specials, are in [§2.2](#arithmetic-which-operations-are-free).
 - **Whether a value is static or heap-allocated is not observable.** `Str` and
   `Float` literals, interned `Sym`s and nullary constructors are static objects
   (§2.2.1); everything else is heap-allocated. No operation can tell the
