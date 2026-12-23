@@ -1,5 +1,21 @@
 # Agent notes
 
+## Delivery with ai-harness
+
+Cards on the ai-harness `build` board (`.ai-harness/`, see its
+[README](.ai-harness/README.md)) are delivered by Pi agents. The column prompts in
+`.ai-harness/prompts/` name the skills to read; they live in [`.pi/skills/`](.pi/skills/):
+
+| Skill | When |
+|---|---|
+| `harness-planning` | Filling a card in the plan column |
+| `harness-gates` | Columns, keep-publish, facts, what a gate will check |
+| `menard-spine` | Which document is authoritative; what moves with a behaviour change |
+| `menard-testing` | Where the proof lives: corpus agreement, negative fixtures, `@test`, host tests |
+| `deep-modules` | A seam or interface is moving |
+| `conventional-commits` | Creating a commit |
+| `incremental-commits` | Walking the Task graph in the build column |
+
 ## Machine-readable diagnostics
 
 Prefer structured errors over parsing caret diagrams:

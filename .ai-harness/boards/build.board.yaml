@@ -1,0 +1,190 @@
+# Delivery board: plan → human release → deps → branch → build+QC → review → pr → land.
+# Models: `reasoning` (design/review) and `fast` (build). Map them in $SYSTEM_HOME/server.yaml.
+# Build is linear (wip 1): a gate run is make, make ci, ./mn test, the memory checks and,
+# unless the diff is docs-only, the fixed point — about 10–15 minutes on this host.
+id: build
+version: 1
+entry: plan
+
+columns:
+  - id: plan
+    wip: unlimited
+    action:
+      type: agent
+      prompt: .ai-harness/prompts/plan.md
+      budget: 60m
+      escalation:
+        - { attempts: 2, model: reasoning }
+    gates:
+      - id: shape
+        type: card
+        require:
+          fields: [estimate, kind, pr_title]
+          sections: [Scope, Context, Solution, Approach, Task graph, Tasks, Acceptance criteria, Risks]
+      - id: task-graph
+        type: command
+        run: bash .ai-harness/gates/task-graph.sh
+        timeout: 30s
+      - id: acceptance
+        type: command
+        run: bash .ai-harness/gates/acceptance.sh
+        timeout: 30s
+    publish: { type: keep }
+
+  - id: release
+    wip: 10
+    action:
+      type: human
+      prompt: >-
+        Read .ai-harness/prompts/release.md in the project (this column has no
+        workspace). Pass only if you would execute the plan as-is. Fail with
+        what is missing or vague.
+    rework: { column: plan }
+    publish: { type: keep }
+
+  - id: deps
+    wip: unlimited
+    gates:
+      - id: dependencies
+        type: card
+        require: { closed: [depends_on] }
+    publish: { type: keep }
+
+  - id: branch
+    wip: 1
+    action:
+      type: command
+      run: bash .ai-harness/gates/create-branch.sh
+      timeout: 2m
+    gates:
+      - id: on-branch
+        type: command
+        run: bash .ai-harness/gates/on-branch.sh
+        timeout: 30s
+    publish: { type: keep }
+
+  - id: build
+    wip: 1
+    action:
+      type: agent
+      prompt: .ai-harness/prompts/build.md
+      budget: 60m
+      escalation:
+        - { attempts: 3, model: fast }
+        - { attempts: 1, model: reasoning }
+    # Cheap checks first, so a missing footer or an unclosed issue fails in seconds,
+    # not after a ten-minute build.
+    gates:
+      - id: not-main
+        type: command
+        run: bash .ai-harness/gates/not-main.sh
+        timeout: 30s
+      - id: has-commits
+        type: command
+        run: bash .ai-harness/gates/has-commits.sh
+        timeout: 30s
+      - id: clean-tree
+        type: command
+        run: bash .ai-harness/gates/clean-tree.sh
+        timeout: 30s
+      - id: card-commits
+        type: command
+        run: bash .ai-harness/gates/card-commits.sh
+        timeout: 30s
+      - id: facts-sha
+        type: command
+        run: bash .ai-harness/gates/facts-sha.sh
+        timeout: 10s
+      - id: closes-issue
+        type: command
+        run: bash .ai-harness/gates/closes-issue.sh
+        timeout: 30s
+      - id: fmt-check
+        type: command
+        run: bash .ai-harness/gates/fmt-check.sh
+        timeout: 5m
+      - id: typecheck
+        type: command
+        run: bash .ai-harness/gates/typecheck.sh
+        timeout: 5m
+      - id: decisions-nav-check
+        type: command
+        run: bash .ai-harness/gates/decisions-nav-check.sh
+        timeout: 2m
+      - id: mn
+        type: command
+        run: bash .ai-harness/gates/mn.sh
+        timeout: 10m
+      - id: test
+        type: command
+        run: bash .ai-harness/gates/test.sh
+        timeout: 20m
+      - id: memory-checks
+        type: command
+        run: bash .ai-harness/gates/memory-checks.sh
+        timeout: 15m
+      - id: native-test
+        type: command
+        run: bash .ai-harness/gates/native-test.sh
+        timeout: 10m
+      - id: fixed-point
+        type: command
+        run: bash .ai-harness/gates/fixed-point.sh
+        timeout: 20m
+      - id: push-branch
+        type: command
+        run: bash .ai-harness/gates/push-branch.sh
+        timeout: 2m
+      - id: done
+        type: card
+        require:
+          sections: [Work log]
+          checklists: [Tasks]
+    publish: { type: keep }
+
+  - id: review
+    wip: 1
+    action:
+      type: agent
+      prompt: .ai-harness/prompts/review.md
+      budget: 20m
+      # One attempt: review cannot change the branch, so a retry sees the same diff.
+      escalation:
+        - { attempts: 1, model: reasoning }
+    rework: { column: build }
+    gates:
+      - id: conflict-free
+        type: command
+        run: bash .ai-harness/gates/conflict-free.sh
+        timeout: 2m
+      - id: quality
+        type: card
+        require:
+          sections: [Review]
+          checklists: [Quality]
+    publish: { type: keep }
+
+  # Opens the PR with the plan's Conventional pr_title. Land fast-forwards main to the PR's
+  # head, so GitHub marks it merged; nobody merges it by hand.
+  - id: pr
+    wip: 1
+    action:
+      type: command
+      run: bash .ai-harness/gates/open-pr.sh
+      timeout: 2m
+    gates:
+      - id: conflict-free
+        type: command
+        run: bash .ai-harness/gates/conflict-free.sh
+        timeout: 2m
+      - id: pr-open
+        type: command
+        run: bash .ai-harness/gates/pr-open.sh
+        timeout: 1m
+    publish: { type: keep }
+
+  - id: land
+    wip: 1
+    publish:
+      type: land
+      timeout: 10m
