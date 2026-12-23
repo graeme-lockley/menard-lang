@@ -36,6 +36,7 @@ export const CATALOGUE_HELPS: Record<string, string> = {
   E_TYPE_OCCURS: "break the cycle that makes this type infinite",
   E_TYPE_ORDERABLE: "only Int, Float, Str, Char, Bool, and variants of those are orderable",
   E_TYPE_RECUR: "use recur only inside a loop",
+  E_TYPE_RECUR_TAIL: "move recur to the tail of the loop body; its value cannot be used",
   E_TYPE_SHOWABLE: "use a showable type, or print via a custom function",
   E_TYPE_UNBOUND: "bind the name, or check the spelling",
   E_TYPE_UNKNOWN: "use a known type name, or define the type first",

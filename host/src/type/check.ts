@@ -1193,6 +1193,7 @@ function infer(
   ast: Ast,
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   switch (ast.tag) {
     case "int":
@@ -1234,11 +1235,11 @@ function infer(
       if (ast.elems.length === 0) return prim("Unit");
       const head = ast.elems[0]!;
       const hn = symStr(head);
-      if (hn === "if") return inferIf(env, ast, local, subst);
-      if (hn === "let") return inferLet(env, ast, local, subst);
-      if (hn === "do") return inferDo(env, ast, local, subst);
+      if (hn === "if") return inferIf(env, ast, local, subst, tail);
+      if (hn === "let") return inferLet(env, ast, local, subst, tail);
+      if (hn === "do") return inferDo(env, ast, local, subst, tail);
       if (hn === "loop") return inferLoop(env, ast, local, subst);
-      if (hn === "recur") return inferRecur(env, ast, local, subst);
+      if (hn === "recur") return inferRecur(env, ast, local, subst, tail);
       if (hn === "panic") {
         if (ast.elems[1]) infer(env, ast.elems[1]!, local, subst);
         return freshVar(env); // never
@@ -1251,7 +1252,7 @@ function infer(
         if (ast.elems[1]) infer(env, ast.elems[1]!, local, subst);
         return prim("Unit");
       }
-      if (hn === "match") return inferMatch(env, ast, local, subst);
+      if (hn === "match") return inferMatch(env, ast, local, subst, tail);
       if (hn === "fn" || hn === "lambda") return inferLambda(env, ast, local, subst);
       if (hn === "quote") {
         return inferQuote(ast.elems[1] ?? ast);
@@ -1421,14 +1422,15 @@ function inferIf(
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   if (ast.elems.length !== 4) {
     err(env, "E_TYPE_ARITY", "if expects test, then, else", ast.span);
     return freshVar(env);
   }
   expectType(env, infer(env, ast.elems[1]!, local, subst), prim("Bool"), subst, ast.elems[1]!.span);
-  const th = infer(env, ast.elems[2]!, local, subst);
-  const el = infer(env, ast.elems[3]!, local, subst);
+  const th = infer(env, ast.elems[2]!, local, subst, tail);
+  const el = infer(env, ast.elems[3]!, local, subst, tail);
   // A missing else is lowered to (). () is Unit, so a missing else
   // typechecks only when every arm is Unit.
   expectType(env, el, th, subst, ast.elems[3]!.span);
@@ -1440,6 +1442,7 @@ function inferLet(
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   // (let x e) or (let x e body…) — sequential; last is result if body present
   // (let (tuple …) e [body…]) binds via the pattern
@@ -1456,7 +1459,7 @@ function inferLet(
     if (ast.elems.length === 3) return t;
     let last: Type = t;
     for (let i = 3; i < ast.elems.length; i++) {
-      last = infer(env, ast.elems[i]!, next, subst);
+      last = infer(env, ast.elems[i]!, next, subst, tail && i === ast.elems.length - 1);
     }
     return last;
   }
@@ -1465,7 +1468,7 @@ function inferLet(
   if (ast.elems.length === 3) return t;
   let last: Type = t;
   for (let i = 3; i < ast.elems.length; i++) {
-    last = infer(env, ast.elems[i]!, next, subst);
+    last = infer(env, ast.elems[i]!, next, subst, tail && i === ast.elems.length - 1);
   }
   return last;
 }
@@ -1475,8 +1478,9 @@ function inferDo(
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
-  return inferSequence(env, ast.elems.slice(1), local, subst);
+  return inferSequence(env, ast.elems.slice(1), local, subst, tail);
 }
 
 /** Sequence of forms with do-like sequential `let` binding (spec §2.4). */
@@ -1485,10 +1489,13 @@ function inferSequence(
   forms: Ast[],
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   let last: Type = prim("Unit");
   const loc = new Map(local);
-  for (const e of forms) {
+  for (let i = 0; i < forms.length; i++) {
+    const e = forms[i]!;
+    const isTail = tail && i === forms.length - 1;
     if (
       e.tag === "list" &&
       e.elems[0] &&
@@ -1503,7 +1510,7 @@ function inferSequence(
       last = t;
       continue;
     }
-    last = infer(env, e, loc, subst);
+    last = infer(env, e, loc, subst, isTail);
   }
   return last;
 }
@@ -1534,7 +1541,7 @@ function inferLoop(
   }
   const prev = env.loopBindings;
   env.loopBindings = bindingTypes;
-  const body = infer(env, ast.elems[2]!, loc, subst);
+  const body = infer(env, ast.elems[2]!, loc, subst, true);
   env.loopBindings = prev;
   return body;
 }
@@ -1545,9 +1552,14 @@ function inferRecur(
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   if (env.loopBindings === null) {
     err(env, "E_TYPE_RECUR", "recur outside loop", ast.span);
+    return freshVar(env);
+  }
+  if (!tail) {
+    err(env, "E_TYPE_RECUR_TAIL", "recur is not in tail position", ast.span);
     return freshVar(env);
   }
   const args = ast.elems.slice(1);
@@ -1677,14 +1689,20 @@ function checkLambdaAgainst(
   if (parts.ret) {
     const retTy = parseTypeExpr(env, parts.ret, new Set());
     expectType(env, retTy, exp.ret, subst, parts.ret.span);
+    const prevLoop = env.loopBindings;
+    env.loopBindings = null;
     const body = infer(env, parts.body, loc, subst);
+    env.loopBindings = prevLoop;
     expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
     );
   }
+  const prevLoop = env.loopBindings;
+  env.loopBindings = null;
   const body = infer(env, parts.body, loc, subst);
+  env.loopBindings = prevLoop;
   expectType(env, body, exp.ret, subst, parts.body.span);
   return tFn(
     pts.map((p) => applySubst(p, subst)),
@@ -1711,14 +1729,20 @@ function inferLambda(
   }
   if (parts.ret) {
     const retTy = parseTypeExpr(env, parts.ret, new Set());
+    const prevLoop = env.loopBindings;
+    env.loopBindings = null;
     const body = infer(env, parts.body, loc, subst);
+    env.loopBindings = prevLoop;
     expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
     );
   }
+  const prevLoop = env.loopBindings;
+  env.loopBindings = null;
   const body = infer(env, parts.body, loc, subst);
+  env.loopBindings = prevLoop;
   return tFn(
     pts.map((p) => applySubst(p, subst)),
     applySubst(body, subst),
@@ -1730,6 +1754,7 @@ function inferMatch(
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
+  tail = false,
 ): Type {
   // (match e pat1 body1 pat2 body2 …)
   if (ast.elems.length < 3) {
@@ -1751,7 +1776,7 @@ function inferMatch(
     const loc = new Map(local);
     bindPattern(env, pat, scrut, loc, subst, covered);
     if (pat.tag === "sym" && symStr(pat) === "_") hasWild = true;
-    const bt = infer(env, body, loc, subst);
+    const bt = infer(env, body, loc, subst, tail);
     if (result === null) result = bt;
     else expectType(env, bt, result, subst, body.span);
   }

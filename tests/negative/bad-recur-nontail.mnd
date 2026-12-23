@@ -1,0 +1,3 @@
+let f(i: Int) -> Int =
+  loop (i = 0)
+    i + recur(i)

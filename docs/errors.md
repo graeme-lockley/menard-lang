@@ -895,6 +895,36 @@ recur()
 }
 ```
 
+### `E_TYPE_RECUR_TAIL`
+
+- **Severity:** error
+- **Meaning:** `recur` appeared inside a `loop` but not in tail position.
+- **Example:**
+```menard
+let f(i: Int) -> Int =
+  loop (i = 0)
+    i + recur(i)
+```
+- **Fix:** Move `recur` to the last expression of the loop body, a branch arm, or a match arm.
+- **Help:** "move recur to the tail of the loop body; its value cannot be used"
+- **Spec:** [menard-spec.md §2.4](menard-spec.md#24-control-flow)
+
+```json
+{
+  "code": "E_TYPE_RECUR_TAIL",
+  "severity": "error",
+  "message": "recur is not in tail position",
+  "help": "move recur to the tail of the loop body; its value cannot be used",
+  "path": "a.mnd",
+  "span": {
+    "start": 46,
+    "end": 54,
+    "line": 3,
+    "column": 9
+  }
+}
+```
+
 ### `E_TYPE_SHOWABLE`
 
 - **Severity:** error

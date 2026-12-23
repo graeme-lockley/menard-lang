@@ -62,6 +62,7 @@ record TypeEnv {
   diags: Ref (List TypeError)
   subst: Ref (Map Int Type)
   loop-bindings: Ref (Maybe (List Type))
+  recur-tail: Ref Bool
 }
 
 ; `?` kind remembered while inferring, consumed when rewriting to match.
@@ -322,7 +323,7 @@ let install-builtins(env: TypeEnv) -> Unit {
 }
 
 let empty-env() -> TypeEnv {
-  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None))
+  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false))
   install-builtins(env)
   env
 }
@@ -1089,7 +1090,18 @@ let typecheck-defn(env: TypeEnv, elems: List Ast, sp: Span) -> Unit =
     | Some(p) -> typecheck-defn-body(env, p, sp)
 
 ; -- expressions --
+let infer-tail(env: TypeEnv, ast: Ast, local: Map Str Type, tail: Bool) -> Type {
+  let prev = deref(env.recur-tail)
+  set!(env.recur-tail, tail)
+  let t = infer-at(env, ast, local)
+  set!(env.recur-tail, prev)
+  t
+}
+
 let infer(env: TypeEnv, ast: Ast, local: Map Str Type) -> Type =
+  infer-tail(env, ast, local, false)
+
+let infer-at(env: TypeEnv, ast: Ast, local: Map Str Type) -> Type =
   match (ast)
     | IntNode(_, _) -> t-int()
     | FloatNode(_, _) -> t-float()
@@ -1147,9 +1159,10 @@ let infer-if(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Ty
       }
 
 let infer-if-checked(env: TypeEnv, test: Ast, then: Ast, els: Ast, local: Map Str Type) -> Type {
+  let tail = deref(env.recur-tail)
   expect-type(env, infer(env, test, local), t-bool(), ast-span(test))
-  let th = infer(env, then, local)
-  let el = infer(env, els, local)
+  let th = infer-tail(env, then, local, tail)
+  let el = infer-tail(env, els, local, tail)
   ; A missing else is lowered to (). () is Unit, so a missing else
   ; typechecks only when every arm is Unit.
   expect-type(env, el, th, ast-span(els))
@@ -1245,10 +1258,14 @@ let infer-sequence-let-destructure(env: TypeEnv, pat: Ast, expr-ast: Ast, rest: 
   infer-sequence-rest(env, rest, deref(loc), t)
 }
 
-let infer-sequence-plain(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Type) -> Type {
-  let t = infer(env, f, local)
-  infer-sequence-rest(env, rest, local, t)
-}
+let infer-sequence-plain(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Type) -> Type =
+  match (rest)
+    | [] -> infer-tail(env, f, local, deref(env.recur-tail))
+    | _ ->
+      {
+        let t = infer(env, f, local)
+        infer-sequence-rest(env, rest, local, t)
+      }
 
 let infer-sequence-step(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Type) -> Type =
   match (as-simple-let(f))
@@ -1300,7 +1317,7 @@ let infer-loop-run(env: TypeEnv, acc: LoopAcc, body-ast: Ast) -> Type =
 let infer-loop-run-with(env: TypeEnv, loc-map: Map Str Type, binding-types: List Type, body-ast: Ast) -> Type {
   let prev = deref(env.loop-bindings)
   set!(env.loop-bindings, Some(binding-types))
-  let body-type = infer(env, body-ast, loc-map)
+  let body-type = infer-tail(env, body-ast, loc-map, true)
   set!(env.loop-bindings, prev)
   body-type
 }
@@ -1347,7 +1364,12 @@ let infer-recur-args(env: TypeEnv, args: List Ast, sp: Span, local: Map Str Type
         err!(env, "E_TYPE_RECUR", "recur outside loop", sp)
         fresh-var-anon(env)
       }
-    | Some(expected) -> infer-recur-with(env, args, expected, sp, local)
+    | Some(expected) ->
+      if (not(deref(env.recur-tail))) ->
+        {
+          err!(env, "E_TYPE_RECUR_TAIL", "recur is not in tail position", sp)
+          fresh-var-anon(env)
+        } | infer-recur-with(env, args, expected, sp, local)
 
 let infer-recur(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
   match (elems)
@@ -1516,28 +1538,33 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Type, exp
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
-  match (parts)
-    | LambdaParts(_, body, Some(ret-ast)) ->
-      {
-        let ret-ty = parse-type-expr(env, ret-ast, [])
-        let _chk =
+  let prev-loop = deref(env.loop-bindings)
+  set!(env.loop-bindings, None)
+  let result =
+    match (parts)
+      | LambdaParts(_, body, Some(ret-ast)) ->
+        {
+          let ret-ty = parse-type-expr(env, ret-ast, [])
+          let _chk =
+            match (expected-ret)
+              | Some(er) -> expect-type(env, ret-ty, er, ast-span(ret-ast))
+              | None -> ret-ty
+          expect-type(env, infer(env, body, deref(loc)), ret-ty, ast-span(body))
+          t-fn(apply-subst-list(env, pts), apply-subst(env, ret-ty))
+        }
+      | LambdaParts(_, body, None) ->
+        {
+          let body-ty = infer(env, body, deref(loc))
           match (expected-ret)
-            | Some(er) -> expect-type(env, ret-ty, er, ast-span(ret-ast))
-            | None -> ret-ty
-        expect-type(env, infer(env, body, deref(loc)), ret-ty, ast-span(body))
-        t-fn(apply-subst-list(env, pts), apply-subst(env, ret-ty))
-      }
-    | LambdaParts(_, body, None) ->
-      {
-        let body-ty = infer(env, body, deref(loc))
-        match (expected-ret)
-          | Some(er) ->
-            {
-              expect-type(env, body-ty, er, ast-span(body))
-              t-fn(apply-subst-list(env, pts), apply-subst(env, er))
-            }
-          | None -> t-fn(apply-subst-list(env, pts), apply-subst(env, body-ty))
-      }
+            | Some(er) ->
+              {
+                expect-type(env, body-ty, er, ast-span(body))
+                t-fn(apply-subst-list(env, pts), apply-subst(env, er))
+              }
+            | None -> t-fn(apply-subst-list(env, pts), apply-subst(env, body-ty))
+        }
+  set!(env.loop-bindings, prev-loop)
+  result
 }
 
 let infer-lambda(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
@@ -1857,9 +1884,10 @@ let run-match-clauses(env: TypeEnv, clauses: List Ast, scrut: Type, local: Map S
 
 let run-match-clause(env: TypeEnv, pat: Ast, body: Ast, more: List Ast, scrut: Type, local: Map Str Type, covered: Ref (List Str), has-wild: Ref Bool, result: Maybe Type) -> Maybe Type {
   let loc = ref(local)
+  let tail = deref(env.recur-tail)
   bind-pattern(env, pat, scrut, loc, covered)
   if (is-sym(pat, "_")) -> set!(has-wild, true)
-  let bt = infer(env, body, deref(loc))
+  let bt = infer-tail(env, body, deref(loc), tail)
   run-match-clauses(env, more, scrut, local, covered, has-wild, combine-match-result(env, bt, result, ast-span(body)))
 }
 
