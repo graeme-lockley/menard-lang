@@ -36,7 +36,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | Area | Current rule |
 | --- | --- |
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
-| syntax | [2026-10-10 — Map literals and `?`](#d-2026-10-10-map-literals) |
+| syntax | [2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)](#d-2026-12-23-lang-12) |
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
 | types | [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
@@ -60,6 +60,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### syntax
 
+- [2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)](#d-2026-12-23-lang-12)
 - [2026-10-17 — Postfix `??` Result propagation rejected](#d-2026-10-17-postfix-result)
 - [2026-10-10 — Pipe operator `|>`](#d-2026-10-10-pipe)
 - [2026-10-10 — Map literals and `?`](#d-2026-10-10-map-literals)
@@ -110,6 +111,70 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-23-lang-12" name="d-2026-12-23-lang-12"></a>
+
+## 2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)
+
+**Status:** current
+
+### The decision
+
+Three language/tooling behaviours are fixed by LANG-12 (see spec §2.2, §2.4,
+§2.5 and [errors.md](errors.md)):
+
+- **Early-exit `return` unwinds to the enclosing function in both back ends.**
+  The interpreter's continuation machine gets a `return` tag and `unwindReturn`,
+  which pops to the function's `call` continuation and runs each exited `defer`
+  scope's `mn_task_defer_leave` in LIFO order. The native lowerer gives every
+  function a shared `return-bb` and rooted `return-slot`, tracks `defer-depth`,
+  emits one `mn_task_defer_leave` per exited scope on a `return`, and branches
+  through the return block on both the fallthrough and early-return paths. This
+  intentionally changes emitted bitcode for every function.
+- **String-literal `(panic "message")` lowers natively to `mn_panic_at`.** The
+  emitter pools the message as a NUL-terminated global and passes file, clamped
+  line and message, so an explicit panic carries the same `path:line` span as
+  the interpreter's `PanicError`. Non-literal panic messages are still rejected
+  by the native lowerer.
+- **`E_TYPE_RECUR_TAIL` rejects a non-tail `recur`.** Both typers mark the tail
+  positions of a `loop` body (the body, last form of `do`/block, both `if` arms,
+  every `match` arm, the body of a `when` guard) and report `recur is not in tail
+  position` outside them. A nested `loop` resets the tail context; `recur` under
+  `defer`, `return`, a call operand or an intrinsic is non-tail. The code, help
+  string and sample are in `docs/errors.md`, `host/src/diagnostic/helps.ts`,
+  `src/diag/helps.mnd` and `tests/negative/bad-recur-nontail.mnd`.
+
+### Why
+
+AC3/AC4 require `tests/semantic/return.mnd` to prove `return` exits a loop,
+`match`, block, nested function and `defer` block once, with `Ref` counters, and
+to observe LIFO `defer` cleanups (`321`). Before LANG-12 the interpreter's
+`return` only evaluated its operand without unwinding and the native lowerer had
+no `return` case at all, so the fixture could not be honest on either back end.
+`tests/semantic/arithmetic.mnd`'s `panic("…")` guards likewise needed native
+`panic` lowering to run through the corpus oracle. AC6 requires a diagnostic on a
+non-tail `recur` rather than a guide sentence with no enforcement.
+
+### Rejected
+
+Leaving `return` and native `panic` unimplemented and pinning only the old
+behaviour (AC3/AC4 could not pass and the back ends would disagree); rewriting
+`src/type/check.mnd`'s recursion to a second oracle; reusing `E_TYPE_RECUR` for
+the non-tail case (its help gives wrong advice for a `recur` already inside a
+loop); detecting non-tail `recur` only in the emitter (the interpreter would
+still accept it, and it must be a `check`-time span diagnostic); a new
+`tests/arithmetic/` runner instead of widening the corpus oracle to
+`tests/semantic`.
+
+### Consequences
+
+- Spec §2.2 states the arithmetic rules; §2.4/§2.5 and the guide state `return`,
+  `while`/`loop` and the `recur` tail rule; `docs/syntax.md` names the error.
+- The fixed point still holds despite the return-block bitcode change, and
+  `tests/corpus/oracle.test.ts` now compiles and compares every `tests/semantic`
+  fixture on both back ends.
 
 ---
 
