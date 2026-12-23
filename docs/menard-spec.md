@@ -666,10 +666,40 @@ match (parse(src))
 | `if` | expression, `Bool` only | `br` + alloca, promoted to `phi` |
 | `&&` / `\|\|` | short-circuit | `br` per operand |
 | `loop` / `recur` | tail iteration, guaranteed TCO | basic blocks + `musttail` |
-| `while` | `Ref`-based sugar, yields `Unit` | same as `loop` |
+| `while` | sugar over `if` + `loop`, always yields `Unit` | same as `loop` |
 | `match` | decision tree, exhaustive | `switch` on the descriptor's constructor tag; pointer compares for nullary cases; compares for `Str` |
-| `return` | early exit | `br` to unified exit block |
+| `return` | early exit from the enclosing function, running `defer` cleanups | `br` to unified exit block |
 | `panic` | terminal | runtime call + `unreachable` |
+
+**`while`, `return`, and `recur` are normative.** The rules below are the
+semantics both hosts implement; `tests/semantic/return.mnd` and the negative
+`recur` fixture pin them.
+
+- **`while (test) { body }` exists and is sugar.** It evaluates `test` before
+  every iteration. If `test` is `true`, it evaluates `body` and starts the next
+  iteration; if `test` is `false`, it yields `Unit`. It is exactly
+  `loop () if (test) -> do { body; recur() } | ()` after desugaring, so its
+  result is `Unit` and it cannot produce a value. Use `loop` when the iteration
+  yields a value. The compiler itself uses `while`; it is not absent from the
+  language. A `Ref` is the ordinary way to carry mutable state across
+  iterations.
+- **`return e` exits the enclosing function** with `e`'s value (or `Unit` when
+  there is no argument), once. No expression after `return` in the same
+  sequence, branch, or arm is evaluated. Before control reaches the caller, the
+  `defer` cleanups of every block being exited run in LIFO order: the innermost
+  defer runs first, then the next outer one. A `return` from a `loop`, a
+  `match` arm, a block, or a nested function is the same early exit; it never
+  merely produces a value that falls through to the rest of the sequence.
+- **`recur` starts the nearest enclosing `loop` body again.** All `recur`
+  arguments are evaluated first, in parallel, then the loop bindings are
+  rebound and the body starts from the top. `recur` is legal **only in tail
+  position** of its enclosing `loop` body. Tail position is the loop body
+  itself, either arm of an `if`, every arm of a `match` or `cond`, and the last
+  expression of a `do` block; it is not an operand, call argument, `let`
+  initializer, an earlier expression in a `do` sequence, or the body of a
+  `while` (which already has its own implicit `recur`). A `recur` anywhere else
+  is rejected at typecheck time with `E_TYPE_RECUR_TAIL`, in both typers. A
+  `recur` argument list must match the enclosing loop's binding count.
 
 **No `break`, no `continue`.** `recur` is `continue`; not recurring is `break`;
 `return` escapes. Two concepts instead of four.
@@ -694,7 +724,12 @@ ref   deref   set!     quote   fn
 ```
 
 `while` and `&&` / `||` (lowered to `and` / `or`) are sugar over `if` and
-`loop`, expanded during desugaring (before typing). `|>` is the same kind of
+`loop`, expanded during desugaring (before typing); `while` yields `Unit` and
+is defined by the desugaring `loop () if (test) -> do body; recur() | ()` in
+§2.4. `return` is the enclosing function's early exit and `recur` is the only
+form that may recur to a `loop`; both are normative in §2.4. `recur` is valid
+only in tail position of its enclosing `loop` body, and a non-tail `recur` is
+`E_TYPE_RECUR_TAIL`. `|>` is the same kind of
 sugar: the right-hand side is a call, and the left-hand value is appended as
 its last argument. `[e1, e2, …]` and `[]`
 are sugar for a `Cons` / `Nil` chain, in expression position and in `match`
