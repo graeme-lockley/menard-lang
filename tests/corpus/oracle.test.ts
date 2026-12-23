@@ -1,5 +1,5 @@
 /**
- * Hermetic programs under tests/corpus/ and examples/: the interpreter
+ * Hermetic programs under tests/corpus/, tests/semantic/ and examples/: the interpreter
  * and a binary compiled by stage0 must agree. When MENARD_STAGE1 is a
  * native driver built from this same source (`make check-fixed-point`
  * sets it to the stage1 binary), that driver's bitcode must match
@@ -80,7 +80,7 @@ function codeOf(rel: string): string {
 
 function hermeticPrograms(): string[] {
   const out: string[] = [];
-  for (const dir of ["tests/corpus", "examples"]) {
+  for (const dir of ["tests/corpus", "examples", "tests/semantic"]) {
     for (const name of readdirSync(join(ROOT, dir))) {
       if (!name.endsWith(".mnd")) continue;
       const rel = `${dir}/${name}`;
