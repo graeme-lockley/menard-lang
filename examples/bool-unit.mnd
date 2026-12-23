@@ -8,7 +8,6 @@ let main() -> Unit {
   let t = true
   let f = false
   let u = ()
-  
   println("t = ", t)
   println("f = ", f)
   println("is-pos(5) = ", is-pos(5))
