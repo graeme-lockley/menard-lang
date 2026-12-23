@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { run } from "../../host/src/interp/index.ts";
 import { createLiveHost } from "../../host/src/host/index.ts";
 
@@ -47,5 +48,16 @@ describe("LANG-12 arithmetic", () => {
     const r = run(source, { path, host });
     expect(r.ok).toBe(true);
     if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(0n);
+  });
+
+  test("division by zero panics with path:line", () => {
+    const path = join(import.meta.dir, "arithmetic-div-zero.mnd");
+    const r = spawnSync(
+      process.execPath,
+      ["run", "host/src/cli/menard.ts", "run", path],
+      { cwd: join(import.meta.dir, "../.."), encoding: "utf8" },
+    );
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/arithmetic-div-zero\.mnd:\d+: panic: division by zero/);
   });
 });

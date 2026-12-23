@@ -67,7 +67,10 @@ foreign.
 
 The smallest pieces are values: `42`, `true`, `"hello"`, `'A'`.
 
-`Int` is one integer type. `Str` is a sequence of bytes, not necessarily
+`Int` is one integer type. Its arithmetic is 63-bit and wraps: `/` truncates
+toward zero, `%` takes the dividend's sign, and division by zero panics. The
+full rules are in [§2.2](menard-spec.md#22-values-representation-and-arithmetic).
+`Str` is a sequence of bytes, not necessarily
 text. `Char` is one Unicode scalar; `show` of a `Char` is a character literal
 (`'A'`, `'\n'`, `'\u{1F600}'`), not a code point. Use `String.from-char` when
 you need the character’s UTF-8 bytes inside a string. `Float` is a boxed
@@ -234,7 +237,29 @@ let sum-to(n: Int) -> Int =
     if (i > n) -> acc | recur(i + 1, acc + i)
 ```
 
-There is no separate `while`. Recursion and `loop`/`recur` are the iteration.
+`recur` is legal only in tail position of its enclosing `loop` body: the
+body itself, either arm of an `if`, each arm of a `match` or `cond`, or the
+last expression of a block. Using its value anywhere else — as an operand, a
+call argument, or a `let` initializer — is a type error, `E_TYPE_RECUR_TAIL`.
+
+`loop` carries the values that change as bindings and yields a value. `while`
+tests a condition, yields `Unit`, and needs a `Ref` for anything it carries
+across iterations:
+
+```
+let count-down(n: Int) -> Unit = {
+  let i = ref(n)
+  while (deref(i) > 0) {
+    print(deref(i))
+    set!(i, deref(i) - 1)
+  }
+}
+```
+
+`return` exits the enclosing function early, running the `defer` cleanups of
+the blocks it leaves in LIFO order. These rules are normative in
+[menard-spec.md §2.4](menard-spec.md#24-control-flow); the closed core-form
+set is [§2.5](menard-spec.md#25-the-complete-special-form-set).
 
 ## Types you define
 

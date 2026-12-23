@@ -448,7 +448,8 @@ A call's `...` splices a list argument and may appear on any argument.
 `sum(...xs)` splices `xs`, and `sum(1, ...xs, 1)` puts `1` on either side
 of that splice.
 
-`recur(e, …)` appears only in tail position of its `loop` body. `return`
+`recur(e, …)` appears only in tail position of its `loop` body; a non-tail
+`recur` is the type error `E_TYPE_RECUR_TAIL`. `return`
 exits the enclosing function. `while` yields `Unit`. `loop` yields the value
 of its body.
 

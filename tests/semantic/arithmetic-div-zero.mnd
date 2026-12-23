@@ -1,0 +1,2 @@
+let main() -> Int =
+  1 / 0
