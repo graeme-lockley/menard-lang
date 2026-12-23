@@ -1,6 +1,6 @@
 ---
-name: Backlog item
-about: A tracked item from docs/backlog.md
+name: Review item
+about: A work item from the Build F review, delivered as an ai-harness card
 title: "[ID] "
 labels: ""
 assignees: ""
@@ -12,9 +12,9 @@ assignees: ""
 **Area:** <!-- Language/Libraries/Concurrency/Tooling/Documentation/Other -->
 
 **Review:** [item](https://github.com/graeme-lockley/menard-lang/blob/main/docs/reviews/2026-10-24-build-f.md)
-**Status:** [docs/backlog.md](https://github.com/graeme-lockley/menard-lang/blob/main/docs/backlog.md)
+**Status:** its card on the ai-harness `build` board ([.ai-harness/README.md](https://github.com/graeme-lockley/menard-lang/blob/main/.ai-harness/README.md))
 
-> Close this issue only when every acceptance criterion is satisfied, `make test` and `make check-fixed-point` are green, the named docs are updated, and the backlog row is `done` in the same PR.
+> Close this issue only when every acceptance criterion is satisfied, `make test` and `make check-fixed-point` are green, and the named docs are updated; the card's PR closes it with `Closes #<issue>`.
 
 ## Why
 
@@ -24,4 +24,4 @@ assignees: ""
 
 ---
 
-*Do not tick the review's checkboxes; update the backlog row in the PR that closes this issue.*
+*Do not tick the review's checkboxes; the card's column is the item's status.*

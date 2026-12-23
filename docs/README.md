@@ -1,6 +1,6 @@
 # Menard documentation
 
-What to read when. Living language docs stay at this root so paths cited by the backlog and review stay stable. Finished design and build write-ups live under [design/](design/).
+What to read when. Living language docs stay at this root so paths cited by the review and cards stay stable. Finished design and build write-ups live under [design/](design/).
 
 ## Language
 
@@ -18,8 +18,7 @@ What to read when. Living language docs stay at this root so paths cited by the 
 | Doc | Purpose |
 | --- | --- |
 | [decisions.md](decisions.md) | Dated decisions and rejected alternatives |
-| [backlog.md](backlog.md) | Live work queue and status for every review item |
-| [loop.md](loop.md) | The codified backlog loop: `make loop`, and what it will not skip |
+| [../.ai-harness/README.md](../.ai-harness/README.md) | The work queue: every item is a card on the ai-harness board; columns, gates, cards |
 
 ## Design history
 
@@ -34,4 +33,4 @@ Architecture and ship plans for the libraries/concurrency epoch (Builds A–F). 
 | Doc | Purpose |
 | --- | --- |
 | [notes/](notes/) | Research notes and benchmarks |
-| [reviews/](reviews/) | Point-in-time reviews (acceptance criteria live in the backlog) |
+| [reviews/](reviews/) | Point-in-time reviews: the specification and acceptance criteria of each work item |

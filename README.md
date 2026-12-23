@@ -45,9 +45,7 @@ make test            # host unit, corpus, fuzz, semantic, and negative tests
 make memory-checks   # collector bound and StringBuffer reclaim
 make typecheck       # tsc --noEmit
 make fmt-check       # mn fmt --check over src/, stdlib/, examples/, tests/
-make backlog-check   # review items and backlog rows agree
-make next            # items whose backlog blockers are all done
-make loop            # one backlog item end to end, to an open PR (docs/loop.md)
+make decisions-nav-check  # docs/decisions.md navigation agrees with its entries
 make native-test     # ./mn test
 make bootstrap       # interpreter, stage0, stage1, stage2, and the fixed point
 ```
@@ -55,10 +53,6 @@ make bootstrap       # interpreter, stage0, stage1, stage2, and the fixed point
 The `bun install` line is not optional: `make ci` typechecks against
 `host/node_modules`, which is gitignored, so a fresh clone has none. `make
 typecheck` says so and names the command when the types are missing.
-
-`make loop` drives the whole backlog loop — pick, branch, plan, implement, gate,
-review, commit, PR — with [Cursor](https://cursor.com) as the implementer and
-`docs/loop.md` as the contract. It needs `cursor-agent` and `gh` on `PATH`.
 
 ```bash
 ./mn run examples/sc.mnd
@@ -91,7 +85,7 @@ Exit codes: `0` ok, `1` a program error or panic, `2` usage or an I/O fault.
 
 ## Work tracking
 
-Live status is [docs/backlog.md](docs/backlog.md): one row per review item, with phase, priority, dependencies, the GitHub issue, and the PR. The [Build F review](docs/reviews/2026-10-24-build-f.md) is the specification and the acceptance criteria; it is a point-in-time document and is deliberately not the tracker. Phase 0 is open as GitHub issues linked from the backlog. `make backlog-check` refuses a missing, duplicate or malformed row.
+Every work item is a card on the [ai-harness](https://github.com/graeme-lockley/ai-harness) `build` board, and the card's column is its status: plan, human release, build, review, PR and land, with the repo's definition of done as the build gates. The board, its prompts and gates are in [.ai-harness/](.ai-harness/README.md). The [Build F review](docs/reviews/2026-10-24-build-f.md) is the specification and the acceptance criteria; it is a point-in-time document and is deliberately not the tracker. GitHub issues are the public work items; a card names its issue and closes it on landing.
 
 ## Licence
 
@@ -114,7 +108,7 @@ Unsafe-boundary detail (TLS, HTTP, FFI) is in [docs/security.md](docs/security.m
 | [docs/syntax.md](docs/syntax.md) | Syntax, and how the surface lowers |
 | [docs/menard-spec.md](docs/menard-spec.md) | The specification |
 | [docs/decisions.md](docs/decisions.md) | Why the language is shaped this way |
-| [docs/backlog.md](docs/backlog.md) | Live work queue and status for every review item |
+| [.ai-harness/](.ai-harness/README.md) | The work queue: cards on the ai-harness `build` board |
 | [docs/design/](docs/design/) | Finished libraries/concurrency design and Builds A–F |
 | [docs/reviews/2026-10-24-build-f.md](docs/reviews/2026-10-24-build-f.md) | The Build F review: specification and acceptance criteria |
 | `stdlib/` | The library, in Menard |

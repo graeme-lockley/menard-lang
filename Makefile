@@ -43,7 +43,7 @@ MENARD_VERSION := $(shell cat VERSION)
 
 .DEFAULT_GOAL := mn
 
-.PHONY: mn bootstrap test typecheck backlog-check decisions-nav-check next loop ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
+.PHONY: mn bootstrap test typecheck decisions-nav-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
 
 # Build B FFI proving ground: SQLite (cross-platform).
 # Dedicated link target — does not bake libsqlite3 into ./mn.
@@ -91,28 +91,11 @@ typecheck:
 	@test -d host/node_modules/@types/bun || { echo "host dependencies missing — run: cd host && bun install --frozen-lockfile"; exit 1; }
 	cd host && bunx tsc --noEmit -p tsconfig.json
 
-# The review is the specification; the backlog is the status table. This
-# refuses a missing, duplicate or malformed row.
-backlog-check:
-	bun run tools/backlog-check.ts
-
 # DOC-08 navigation layer for docs/decisions.md (Current rules, Topic index,
 # status/supersession, single-file chronology). Stand-in for DOC-09's broader
 # docs lint until that item lands.
 decisions-nav-check:
 	bun run tools/decisions-nav-check.ts
-
-# What is safe to start now: every item in a row's `Blocked by` cell is
-# done. The phase gate limits this to the lowest phase with an open item;
-# `make next ARGS=--all` lifts that.
-next:
-	bun run tools/next.ts $(ARGS)
-
-# The whole backlog loop, codified: next ready item -> branch -> plan with
-# cursor-agent -> implement -> gate -> independent review -> commit -> PR.
-# See docs/loop.md. Preview with `make loop ARGS=--dry-run`.
-loop:
-	bun run tools/loop/run.ts $(ARGS)
 
 # Format check over the four trees the review names. Uses the host CLI so the
 # host CI job can run it without a bootstrap `./mn`.
@@ -122,7 +105,7 @@ fmt-check:
 	if [ -z "$$files" ]; then echo "fmt-check: no .mnd files found"; exit 1; fi; \
 	bun run host/src/cli/menard.ts fmt --check $$files
 
-ci: typecheck test backlog-check decisions-nav-check fmt-check
+ci: typecheck test decisions-nav-check fmt-check
 
 # Non-functional collector checks: StringBuffer reclaim, and a bounded
 # live set on the stress program. Separate from `test` on purpose.

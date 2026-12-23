@@ -16,5 +16,5 @@ build/
 .idea/
 out.txt
 
-# Backlog loop run artifacts (make loop)
-.loop/
+# Harness gate helpers (Python bytecode)
+.ai-harness/gates/__pycache__/

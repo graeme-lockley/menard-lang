@@ -34,10 +34,6 @@ jobs:
       - name: Typecheck
         run: bunx tsc --noEmit -p tsconfig.json
 
-      - name: Backlog consistency
-        working-directory: ${{ github.workspace }}
-        run: make backlog-check
-
       - name: Decisions journal navigation
         working-directory: ${{ github.workspace }}
         run: make decisions-nav-check
