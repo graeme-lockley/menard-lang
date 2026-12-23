@@ -151,7 +151,8 @@ columns:
       # One attempt: review cannot change the branch, so a retry sees the same diff.
       escalation:
         - { attempts: 1, model: reasoning }
-    rework: { column: build }
+    # Two hops: a provider error also counts as a failed review and spends one.
+    rework: { column: build, limit: 2 }
     gates:
       - id: conflict-free
         type: command
