@@ -1,0 +1,8 @@
+menard 0.0.0: compiling driver
+bun run host/src/cli/menard.ts run src/mn.mnd -- emit src/mn.mnd build/mn.bc
+clang -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -I/opt/homebrew/Cellar/openssl@4/4.1.0/include -Iruntime/third_party -Iruntime/include build/mn.bc runtime/src/alloc.c runtime/src/gc.c runtime/src/panic.c runtime/src/print.c runtime/src/shadow.c runtime/src/variants.c runtime/src/str.c runtime/src/float_text.c runtime/src/char_text.c runtime/third_party/ryu/d2s.c runtime/src/map.c runtime/src/closure.c runtime/src/io.c runtime/src/equal.c runtime/src/task.c runtime/src/net.c runtime/src/tls.c -o build/mn.tmp -lm -L/opt/homebrew/Cellar/openssl@4/4.1.0/lib -lssl -lcrypto
+mv build/mn.tmp mn
+menard 0.0.0 -> ./mn
+
+
+# exit 0

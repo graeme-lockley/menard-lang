@@ -1,0 +1,227 @@
+[15:42:53 +00:00] Menard loop — LANG-17: Constructor migration must preserve Unicode source (corrective for LANG-07)
+[15:42:53 +00:00] driver 62957b90 · base origin/main
+[15:42:53 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5
+
+=== select LANG-17 ===
+[15:42:53 +00:00] LANG-17 — Constructor migration must preserve Unicode source (corrective for LANG-07) (Language, P1, #57)
+
+=== branch fix/lang-17-constructor-migration-must-preserve-unicode-source ===
+
+=== plan ===
+[15:42:53 +00:00] $ cursor-agent -p --plan <2823 char prompt>
+  [cursor] model Auto
+I'll read the menard-plan skill and gather the LANG-17 context it needs.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+Gathering the scoped files, backlog row, and existing rewrite patterns next.
+  → read: host/src/fix/nullary-ctor.ts
+  → read: host/src/reader/span.ts
+  → grep: docs/backlog.md
+  → grep: docs/decisions.md
+  → glob: **/tests/fix/**/*
+  → glob: **/docs/migration*
+  → mcp
+  → task
+  → task
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: host
+  → glob: **/*nullary*
+[15:43:53 +01:00]   … still running (0m25s)
+  → read: tests/unit/fix/nullary-ctor.test.ts
+  → read: host/src/cli/fix.ts
+  → read: docs/migration.md
+  → grep: docs
+  → read: .agents/skills/menard-implement/SKILL.md
+Checking how unit tests invoke typecheck and whether `fix` should stay bytes end-to-end through the CLI.
+  → grep: tests/unit
+  → grep: host/src/reader
+  → read: docs/reviews/2026-10-24-build-f.md
+  → glob: host/src/fix/**/*
+I have enough to write the plan: fix the byte applicator, extract a shared helper for TOOL-12, and add Unicode regression tests.
+  → plan
+  ← success in 132s
+
+=== implement ===
+[15:45:25 +02:31] $ cursor-agent -p --force <6815 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and start executing the LANG-17 plan.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → todos
+  → read: host/src/fix/nullary-ctor.ts
+  → read: tests/unit/fix/nullary-ctor.test.ts
+  → read: host/src/cli/fix.ts
+  → read: docs/migration.md
+  → glob: **/implement/SKILL.md
+  → grep: tests/unit/type/nullary-call.test.ts
+  → read: host/src/reader/span.ts
+  → read: /Users/graemelockley/.agents/skills/tdd/SKILL.md
+  → read: tests/unit/type/nullary-call.test.ts
+  → grep: host/src
+  → glob: host/src/fix/**
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+I'll add the failing Unicode tests first, then implement byte-accurate rewrites.
+  → read: host/src/interp/pipeline.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: .loop/**/*
+Adding the failing tests from the plan, then implementing the fix.
+  → edit: tests/unit/fix/nullary-ctor.test.ts
+  → shell: cd host && bun test ../tests/unit/fix/nullary-ctor.test.ts
+Interesting — parse is failing before the rewrite. Checking why.
+  → shell: cd host && bun -e ' import { fixNullaryCtor } from "./src/fix/nullary-ctor.ts"; import { parseProgram } from "./src/reader/parse.ts"; const …
+  → shell: bun -e ' import { fixNullaryCtor } from "./host/src/fix/nullary-ctor.ts"; import { parseProgram } from "./host/src/reader/parse.ts"; const s…
+  → grep: host/src/reader
+  → grep: docs/menard-spec.md
+  → shell: bun -e ' import { parseProgram } from "./host/src/reader/parse.ts"; for (const src of [ "// hello\nlet x = 1\n", "; hello\nlet x = 1\n", "# …
+Comments use `;`. Updating the fixtures and checking Unicode in comments/strings.
+  → shell: bun -e ' import { parseProgram } from "./host/src/reader/parse.ts"; import { fixNullaryCtor } from "./host/src/fix/nullary-ctor.ts"; const c…
+Corruption confirmed. Updating tests to use `;` comments.
+  → edit: tests/unit/fix/nullary-ctor.test.ts
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; import { fixNullaryCtor } from "./host/src/fix/nullary-ctor.ts"; const src =…
+  → grep: tests
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; import { parseProgram } from "./host/src/reader/parse.ts"; const samples = […
+  → grep: docs/syntax.md
+  → grep: tests/corpus
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; const samples = [ `let x = (None: Maybe Int)\n`, `let x = None: Maybe Int\n`…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; import { fixNullaryCtor } from "./host/src/fix/nullary-ctor.ts"; const src =…
+  → edit: tests/unit/fix/nullary-ctor.test.ts
+  → shell: bun test ../tests/unit/fix/nullary-ctor.test.ts 2>&1 | tail -50
+  → todos
+Implementing the byte applicator and wiring it through.
+  → edit: host/src/fix/apply-rewrites.ts
+  → edit: host/src/fix/nullary-ctor.ts
+  → edit: host/src/fix/nullary-ctor.ts
+  → edit: host/src/cli/fix.ts
+  → edit: docs/migration.md
+  → shell: bun test ../tests/unit/fix/nullary-ctor.test.ts && bunx tsc --noEmit -p . 2>&1 | head -40
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: grep -n 'byte' docs/migration.md
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/lang-17 && make -C /Users/graemelockley/Projects/menard-lang/host typecheck 2>&1 | …
+  → todos
+  → grep: Makefile
+  → edit: .loop/lang-17/agent-summary.md
+  → shell: make typecheck 2>&1 | tail -30
+  → todos
+LANG-17 is done: nullary-ctor rewrites now edit UTF-8 bytes so non-ASCII source stays intact.
+
+**What changed**
+- New shared `applyByteRewrites` in `host/src/fix/apply-rewrites.ts` (TOOL-12 seam)
+- `fixNullaryCtor` / CLI read–parse–write the same `Uint8Array`
+- Unit tests for accented/non-BMP, CRLF, multi-rewrite, idempotence + `diagnose`
+- `docs/migration.md` documents the byte-accurate / TOOL-12 contract
+
+**Checks:** unit file green; `make typecheck` green. Summary at `.loop/lang-17/agent-summary.md`. No commit/push/full suite (driver owns those).
+  ← success in 198s
+
+=== gate + review (attempt 1) ===
+[15:48:46 +05:53] $ rm -rf ~/.menard (cold gate)
+[15:48:46 +05:53] $ make
+[15:50:31 +07:38]   ok in 1m45s
+[15:50:31 +07:38] $ make ci
+[15:55:34 +12:41]   FAILED: make ci
+
+=== fix (attempt 2) ===
+[15:55:34 +12:41] $ cursor-agent -p --force <18835 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and inspect the LANG-17 work against the CI failure.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → mcp
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop/lang-17/ 2>/dev/null; head -n 30 /Users/graemelockley/Projects/menard-lang/.loop/lang…
+The CI failure looks unrelated to LANG-17 (TLS flaky). I'll verify the LANG-17 implementation against the ACs and inspect that failing test.
+  → todos
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: .loop/lang-17/summary.md
+  → shell: git diff HEAD -- docs/migration.md host/src/cli/fix.ts host/src/fix/apply-rewrites.ts host/src/fix/nullary-ctor.ts tests/unit/fix/nullary-ct…
+  → grep: /Users/graemelockley/Projects/menard-lang
+LANG-17 unit tests passed; the gate failed on the TLS test. Digging into that failure next.
+  → grep: .loop/lang-17/gate-1-make-ci.log
+  → read: tests/net/net.test.ts
+  → read: .agents/skills/menard-implement/SKILL.md
+  → glob: **/implement/SKILL.md
+  → read: .loop/lang-17/gate-1-make-ci.log
+  → read: /Users/graemelockley/.agents/skills/implement/SKILL.md
+  → read: tests/net/tls-verify.mnd
+  → grep: tests/net
+Confirming LANG-17 looks complete; the gate failed on an unrelated TLS race. I'll re-run the narrow LANG-17 checks and dig into that TLS failure.
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/unit/fix/nullary-ctor.test.ts 2>&1
+  → read: tests/net/net.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → todos
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/net/net.test.ts -t "TLS verify" 2>&1
+  → read: runtime/src/tls.c
+  → read: host/src/fix/nullary-ctor.ts
+  → read: host/src/fix/apply-rewrites.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bunx tsc --noEmit -p . 2>&1; grep -n 'byte' ../docs/migration.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && for i in 1 2 3; do echo "=== run $i ==="; bun test ../tests/net/net.test.ts -t "TLS ver…
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop/lang-17/; cd /Users/graemelockley/Projects/menard-lang && bunx tsc --noEmit -p host 2…
+  → read: tests/unit/fix/nullary-ctor.test.ts
+  → read: docs/migration.md
+Checking whether the TLS flake has a known race we can fix without weakening the check.
+  → grep: runtime/src
+  → read: runtime/src/tls.c
+  → grep: runtime/src/tls.c
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/net/net.test.ts 2>&1 | tail -30
+LANG-17 is complete; the gate failure is an unrelated TLS flake that passes in isolation. Writing the agent summary.
+  → edit: .loop/lang-17/agent-summary.md
+  → todos
+LANG-17 itself is already correct; the gate failure was not caused by it.
+
+**LANG-17:** Byte-accurate rewrites via `applyByteRewrites`, CLI reads/writes raw bytes, Unicode/CRLF/idempotence tests, and `docs/migration.md` all match AC1–AC5. Narrow checks: nullary-ctor unit file green, host `tsc` clean.
+
+**Gate fail:** `native: TLS verify + SNI (CONC-03)` exited 1 under full CI. Unrelated to this host-only fix. Re-ran that test 3× and the whole net file — all passed. Left the net tests alone (no skip/loosen).
+
+Summary written to `.loop/lang-17/agent-summary.md`.
+  ← success in 182s
+
+=== gate + review (attempt 2) ===
+[15:58:41 +15:47] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[15:58:41 +15:47] $ make
+[16:00:29 +17:35]   ok in 1m48s
+[16:00:29 +17:35] $ make ci
+[16:05:32 +22:39]   ok in 5m03s
+[16:05:32 +22:39] $ ./mn test
+[16:05:57 +23:03]   ok in 0m25s
+[16:05:57 +23:03] $ cursor-agent -p --mode ask <28907 char prompt>
+  [cursor] model Auto
+I'll review the LANG-17 fix against the acceptance criteria from the code and tests only—starting with the rewrite applicator, CLI path, and unit tests.
+  → mcp
+  → read: host/src/fix/apply-rewrites.ts
+  → read: host/src/fix/nullary-ctor.ts
+  → read: tests/unit/fix/nullary-ctor.test.ts
+  → read: docs/migration.md
+  → read: host/src/cli/fix.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: tests/fix/**/*
+  → glob: tests/tool/**/*
+  → read: host/src/reader/span.ts
+  → grep: docs/backlog.md
+  → grep: tests/unit/fix
+  → grep: host/src/interp
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: tests
+  → read: stdlib/http.mnd
+  → read: host/src/interp/pipeline.ts
+  → grep: host/src/interp/index.ts
+  → grep: host
+Checking one edge case: whether Unicode tests would catch the old string-slice bug, and whether `diagnose` on the migrated snippet is a meaningful typecheck.
+  → read: tests/unit/fix/nullary-ctor.test.ts
+  → grep: docs/backlog.md
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "host/src/fix/apply-rewrites.ts:19-33; host/src/fix/nullary-ctor.ts:156-159; host/src/cli/fix.ts:55-70"}, {"criterion": "AC2", "status": "met", "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"preserves comments, string literals, and CRLF around rewrites\"; apply-rewrites.ts subarray copy"}, {"criterion": "AC3", "status": "met", "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"applies rewrites on UTF-8 bytes…\" and \"Unicode before, between, and after multiple constructor rewrites\""}, {"criterion": "AC4", "status": "met", "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"is idempotent\"; \"Unicode migration is idempotent and typechecks\" (parseProgram + diagnose)"}, {"criterion": "AC5", "status": "met", "evidence": "docs/migration.md:33-38"}], "gaps": ["Working tree also reverts CONC-18 (stdlib/http.mnd, tests/http/*, docs/stdlib.md, docs/security.md, backlog CONC-18 ready); strip before merge — unrelated to LANG-17"], "notes": "LANG-17 itself is solid: CLI reads/writes raw bytes, fixNullaryCtor applies UTF-8 span edits via applyByteRewrites, migration.md documents the TOOL-12 contract, and the new unit tests would fail under the old string.slice applicator (café/𝄞 before edits; multi-rewrite with Unicode between). Backlog correctly leaves LANG-17 as ready, not falsely done. Do not treat the contaminated HTTP/CONC-18 rollback as part of this fix."}
+  ← success in 123s
+[16:08:04 +25:10]   met      AC1
+[16:08:04 +25:10]   met      AC2
+[16:08:04 +25:10]   met      AC3
+[16:08:04 +25:10]   met      AC4
+[16:08:04 +25:10]   met      AC5
+[16:08:04 +25:10]   gap: Working tree also reverts CONC-18 (stdlib/http.mnd, tests/http/*, docs/stdlib.md, docs/security.md, backlog CONC-18 ready); strip before merge — unrelated to LANG-17
+[16:08:04 +25:10] marked LANG-17 done in docs/backlog.md
+
+=== commit ===
+[16:08:04 +25:10] [fix/lang-17-constructor-migration-must-preserve-unicode-source 72c3620] fix(lang): constructor migration must preserve Unicode source (corrective for LANG-07) (LANG-17)
+
+=== pull request ===
+[16:08:09 +25:16] https://github.com/graeme-lockley/menard-lang/pull/69
+[16:08:09 +25:16] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/lang-17

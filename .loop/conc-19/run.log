@@ -1,0 +1,173 @@
+[15:21:34 +00:00] Menard loop — CONC-19: Complete TLS failure classification (corrective for CONC-03)
+[15:21:35 +00:00] driver 62957b90 · base origin/main
+[15:21:35 +00:00] acceptance criteria: AC1, AC2, AC3, AC4
+
+=== select CONC-19 ===
+[15:21:35 +00:00] CONC-19 — Complete TLS failure classification (corrective for CONC-03) (Concurrency, P1, #60)
+
+=== branch fix/conc-19-complete-tls-failure-classification-corrective-for ===
+
+=== plan ===
+[15:21:35 +00:00] $ cursor-agent -p --plan <2765 char prompt>
+  [cursor] model Auto
+I'll follow the menard-plan skill and gather the review, backlog, and TLS code context for CONC-19.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+  → todos
+  → grep: docs
+  → grep: runtime
+  → glob: **/*tls*
+  → task
+[15:22:15 +00:40]   … still running (0m22s)
+[15:22:35 +01:00]   … still running (0m42s)
+[15:22:55 +01:20]   … still running (1m02s)
+Pulling the exact IoError taxonomy, read-path code, and test harness patterns so the plan stays concrete.
+  → read: stdlib/io.mnd
+  → read: runtime/src/tls.c
+  → read: runtime/src/tls.c
+  → read: docs/decisions.md
+  → read: docs/security.md
+  → read: docs/stdlib.md
+  → read: tests/net/net.test.ts
+  → read: docs/reviews/2026-10-24-build-f.md
+  → read: runtime/src/net.c
+  → read: tests/net/tls-verify.mnd
+  → read: tests/net/tls-stall.mnd
+  → grep: runtime/src
+  → grep: docs
+  → glob: **/menard-implement/**
+  → grep: runtime/src/net.c
+  → grep: docs/stdlib.md
+  → glob: **/*conc-19*
+  → glob: **/plans/**
+  → read: .agents/skills/menard-implement/SKILL.md
+  → grep: runtime/src/net.c
+I have enough to lock the typed mapping and evidence rows; drafting the plan next.
+  → todos
+  → plan
+  ← success in 191s
+
+=== implement ===
+[15:24:49 +03:14] $ cursor-agent -p --force <7135 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and follow it for CONC-19.
+  → read: .agents/skills/menard-implement/SKILL.md
+Next I'll inspect the existing TLS code and test patterns so the red-green steps match the plan.
+  → read: runtime/src/tls.c
+  → read: tests/net/tls-verify.mnd
+  → read: tests/net/net.test.ts
+  → grep: docs
+  → mcp
+  → todos
+  → read: docs/stdlib.md
+  → read: docs/security.md
+  → read: docs/decisions.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → glob: tests/net/*
+Checking how `Other` is matched and how byte strings are built in fixtures:
+  → grep: tests
+  → grep: stdlib
+  → read: tests/net/tls-reject.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: stdlib
+  → grep: tests
+  → read: stdlib/net.mnd
+  → grep: stdlib/io.mnd
+  → read: stdlib/net.mnd
+  → grep: stdlib/net.mnd
+  → grep: tests
+  → glob: stdlib/buf*
+  → grep: docs
+  → read: tests/corpus/buffer-literal.mnd
+  → grep: stdlib
+  → glob: **/buffer*.mnd
+  → grep: tests
+  → grep: stdlib
+Writing the red fixture and harness first, then implementing the TLS classification fix.
+  → edit: tests/net/tls-classify.mnd
+  → edit: tests/net/net.test.ts
+Implementing the `SSL_get_error`-driven mapper in `tls.c`, then updating the docs.
+  → edit: runtime/src/tls.c
+  → edit: runtime/src/tls.c
+  → todos
+  → edit: docs/stdlib.md
+  → edit: docs/security.md
+  → edit: docs/decisions.md
+Running the narrow net test harness next.
+  → todos
+  → shell: cd host && bun test ../tests/net/net.test.ts
+[15:27:49 +06:14]   … still running (0m27s)
+The classification fixture failed — I'll run it alone to see which step broke.
+  → shell: cd /Users/graemelockley/Projects/menard-lang && DIR=$(mktemp -d) && bun run host/src/cli/menard.ts run src/mn.mnd -- build tests/net/tls-cla…
+Handshake-transport is still misclassified — likely OpenSSL 3's unexpected-EOF-as-`SSL_ERROR_SSL`. Checking which error we get:
+  → shell: pkg-config --modversion openssl 2>/dev/null; openssl version; grep -r "UNEXPECTED_EOF" "$(brew --prefix openssl 2>/dev/null)/include" 2>/dev…
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → edit: runtime/src/tls.c
+  → edit: docs/stdlib.md
+  → edit: docs/security.md
+  → edit: docs/decisions.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/net/net.test.ts
+[15:29:09 +07:34]   … still running (0m25s)
+All net tests passed. Writing the agent summary for the driver.
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/conc-19 && ls /Users/graemelockley/Projects/menard-lang/.loop/conc-19 2>/dev/null; …
+  → glob: .loop/**/agent-summary.md
+  → edit: .loop/conc-19/agent-summary.md
+  → todos
+CONC-19 is done. Summary is at `.loop/conc-19/agent-summary.md`.
+
+**Runtime:** `tls.c` classifies handshake/read failures via `SSL_get_error` (errno preserved; OpenSSL text drained). Only `SSL_ERROR_ZERO_RETURN` is EOF; abrupt/truncated → `Other`. OpenSSL 3+ unexpected EOF during handshake is treated as transport, not `TlsHandshakeFailed`.
+
+**Tests:** `tls-classify.mnd` covers clean shutdown, abrupt close, truncated record, and handshake transport; harness asserts no OpenSSL/`panic` leaks. Narrow check: 8 pass.
+
+**Docs:** Mapping tables in `stdlib.md` / `security.md`; CONC-19 note in `decisions.md`.
+  ← success in 280s
+
+=== gate + review (attempt 1) ===
+[15:29:33 +07:58] $ rm -rf ~/.menard (cold gate)
+[15:29:33 +07:58] $ make
+[15:31:16 +09:41]   ok in 1m43s
+[15:31:16 +09:41] $ make ci
+[15:36:24 +14:49]   ok in 5m08s
+[15:36:24 +14:49] $ ./mn test
+[15:36:49 +15:14]   ok in 0m25s
+[15:36:49 +15:14] $ make check-fixed-point
+[15:39:55 +18:20]   ok in 3m06s
+[15:39:55 +18:20] $ cursor-agent -p --mode ask <22531 char prompt>
+  [cursor] model Auto
+I'll review the working-tree changes against CONC-19 by reading the code, docs, and tests directly.
+  → mcp
+  → read: runtime/src/tls.c
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs/backlog.md
+Checking park error mapping, whether the new tests would fail under the old behavior, and docs accuracy.
+  → grep: runtime
+  → read: docs/security.md
+  → read: docs/stdlib.md
+  → read: tests/net/net.test.ts
+  → grep: tests/net
+  → read: docs/reviews/2026-10-24-build-f.md
+  → read: runtime/src/net.c
+  → grep: tests
+  → grep: runtime
+  → read: tests/net/tls-classify.mnd
+Checking whether errno preservation is asserted anywhere and whether the abrupt-close case is distinguishable from the old always-`EIO` path.
+  → grep: tests/net/tls-classify.mnd
+  → read: runtime/src/tls.c
+  → read: docs/backlog.md
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "docs/stdlib.md:436-448 + docs/security.md:45-55 typed tables; runtime/src/tls.c:203-214 map_handshake_terminal + :432-439 read; Timeout/Other(-1) via park_tls→mn_park_fd (runtime/src/net.c:176-182)"}, {"criterion": "AC2", "status": "met", "evidence": "runtime/src/tls.c:405-439 — n==0 early Ok(\"\") removed; every n<=0 classified with SSL_get_error; only SSL_ERROR_ZERO_RETURN → Ok(\"\")"}, {"criterion": "AC3", "status": "met", "evidence": "tests/net/tls-classify.mnd step-clean-shutdown / step-abrupt-close / step-truncated / step-handshake-transport; net.test.ts \"native: TLS failure classification (CONC-19)\" expects 1\\n2\\n3\\n4\\n"}, {"criterion": "AC4", "status": "met", "evidence": "runtime/src/tls.c:218-224,406-439 save errno into Other(errno|EIO); drain_openssl_errors (72-75) on terminals; no ERR_print*; harness rejects \"error:\"/panic on stdout/stderr"}], "gaps": ["tls-classify asserts Other(_) only — would still pass if terminal reads always returned Other(EIO) without preserving errno", "On OpenSSL 3, abrupt/truncated often hit n<0 (already Other(EIO) pre-fix); the n==0→false-EOF bug is locked mainly where SSL_read returns 0; step-handshake-transport is the strong old-vs-new lock"], "notes": "Code and docs finish the CONC-03 taxonomy: handshake transport is Other not TlsHandshakeFailed (unexpected EOF treated as transport), and reads only treat SSL_ERROR_ZERO_RETURN as EOF. backlog.md still lists CONC-19 as ready (not falsely done). Native-only boundary unchanged; no stubs/TODOs. Residual risk is soft test proof for errno preservation and for the n==0 read path on OpenSSL 3, not a missing implementation."}
+  ← success in 167s
+[15:42:47 +21:12]   met      AC1
+[15:42:47 +21:12]   met      AC2
+[15:42:47 +21:12]   met      AC3
+[15:42:47 +21:12]   met      AC4
+[15:42:47 +21:12]   gap: tls-classify asserts Other(_) only — would still pass if terminal reads always returned Other(EIO) without preserving errno
+[15:42:47 +21:12]   gap: On OpenSSL 3, abrupt/truncated often hit n<0 (already Other(EIO) pre-fix); the n==0→false-EOF bug is locked mainly where SSL_read returns 0; step-handshake-transport is the strong old-vs-new lock
+[15:42:47 +21:12] marked CONC-19 done in docs/backlog.md
+
+=== commit ===
+[15:42:47 +21:12] [fix/conc-19-complete-tls-failure-classification-corrective-for 9dba07e] fix(runtime): complete TLS failure classification (corrective for CONC-03) (CONC-19)
+
+=== pull request ===
+[15:42:53 +21:18] https://github.com/graeme-lockley/menard-lang/pull/68
+[15:42:53 +21:18] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/conc-19

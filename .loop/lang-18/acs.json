@@ -1,0 +1,22 @@
+[
+  {
+    "id": "AC1",
+    "text": "One semantic order for variant constructors is chosen and documented in `docs/menard-spec.md` §2.12 and `docs/decisions.md`; host and native implement that order."
+  },
+  {
+    "id": "AC2",
+    "text": "Tests cover constructors whose declaration order differs from alphabetical order, including nullary and payload constructors."
+  },
+  {
+    "id": "AC3",
+    "text": "`compare`, list sorting, Map insertion/lookup/replacement, and ordered key traversal agree interpreted, stage0 and stage1."
+  },
+  {
+    "id": "AC4",
+    "text": "Nested variants and built-in `Maybe`/`Result` cases are included, with independently specified expected results (agreement alone must not preserve a shared wrong answer)."
+  },
+  {
+    "id": "AC5",
+    "text": "The alphabetical-declaration dodge in `tests/corpus/map-keys.mnd` is replaced or supplemented by an explicit reversed-order counterexample (also required by OTH-03)."
+  }
+]

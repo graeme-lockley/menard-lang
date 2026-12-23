@@ -1,0 +1,30 @@
+[
+  {
+    "id": "AC1",
+    "text": "`let x = n+1` reports `E_TYPE_UNBOUND` (or a new `E_OPERATOR_SPACING`) with a `help:` line: \"operators need a space on both sides; did you mean `n + 1`?\" and a span covering `n+1`."
+  },
+  {
+    "id": "AC2",
+    "text": "`a==b` reports the parse error with `help: did you mean a == b?`."
+  },
+  {
+    "id": "AC3",
+    "text": "`x-1`, `i<n`, `f(x-1)` and `a*b` produce the suggestion; `is-negative`, `f+`, `github:owner/repo@v1`, `std/list` and `f-1` (a valid name) do not produce a false suggestion."
+  },
+  {
+    "id": "AC4",
+    "text": "The text form is `path:line:col: error[CODE]: message`, a source line, a caret, then `help: ...`; the JSON form has a `help` field; both hosts produce identical text and JSON."
+  },
+  {
+    "id": "AC5",
+    "text": "`mn --help` prints the command list and `mn <command> --help` prints per-command flags; `mn --bogus` exits 2 with a usage line. (The diagnostic `help:` is separate from `--help`.)"
+  },
+  {
+    "id": "AC6",
+    "text": "`docs/syntax.md` §1.2/§1.3, `docs/guide.md` \"Values and functions\", `docs/diagnostics.md` (TOOL-03) and `docs/errors.md` (DOC-05) are updated."
+  },
+  {
+    "id": "AC7",
+    "text": "A `mn fmt` fix (TOOL-01) normalises spacing around a binary operator where the AST already has one, and never rewrites an identifier."
+  }
+]

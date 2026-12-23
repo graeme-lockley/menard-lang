@@ -1,0 +1,44 @@
+{
+  "satisfied": false,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "host/src/cli/menard.ts:64-66; host/src/diagnostic/json.ts:99-106; tests/unit/diagnostic/json.test.ts:mn check --json: one JSON object on stdout, no human text"
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "src/mn.mnd:112-135,595-597,717-771; runtime/src/panic.c:195-259; tests/unit/diagnostic/json.test.ts:mn run --json… and ./mn build --json share the schema"
+    },
+    {
+      "criterion": "AC3",
+      "status": "met",
+      "evidence": "docs/diagnostics.md:23-85; docs/errors.md:## `E_*` sections (41 codes with sample objects); tests/unit/diagnostic/json.test.ts:docs/errors.md lists every catalogue code"
+    },
+    {
+      "criterion": "AC4",
+      "status": "partial",
+      "evidence": "docs/diagnostics.md:93-95 defers operator-spacing and `?` return help to LANG-09; host/src/type/check.ts:2068-2123 and src/type/check.mnd:2047-2139 only attach help for nullary/orderable/arity/unbound-ctor"
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "tests/unit/diagnostic/json.test.ts:every field…; multi-error file…; parse error…; panic JSON…; user type errors have no stack trace"
+    },
+    {
+      "criterion": "AC6",
+      "status": "met",
+      "evidence": "AGENTS.md:1-23; docs/guide.md:573-585; docs/diagnostics.md:97-100 (TOOL-04 same model)"
+    },
+    {
+      "criterion": "AC7",
+      "status": "met",
+      "evidence": "host/src/diagnostic/format.ts:87-89; src/diag/report.mnd:103-106,194-195; docs/diagnostics.md:20-21; tests/unit/diagnostic/format.test.ts:formats a parse error with underline (golden)"
+    }
+  ],
+  "gaps": [
+    "AC4 lists operator spacing and `?` return-type help as required actionable cases; neither emits help today (glued ops stay bare E_TYPE_UNBOUND / parse; no E_TYPE_QUESTION_RETURN), and docs/diagnostics.md explicitly parks them on LANG-09 / related items."
+  ],
+  "notes": "JSON mode is wired end-to-end on host check/run and native check/build/test/run, with versioned stdout diagnostics, stderr panic objects (MENARD_JSON_DIAG), schema docs, a full errors.md catalogue, and solid json.test.ts coverage including no JS stacks. Help plumbing exists and is applied to nullary, orderable, function/closure arity, and unbound-constructor on both typers and in text+JSON, but AC4 is not fully satisfied while the AC’s named operator-spacing and `?` return cases remain deferred."
+}

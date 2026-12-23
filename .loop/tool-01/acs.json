@@ -1,0 +1,46 @@
+[
+  {
+    "id": "AC1",
+    "text": "`mn fmt <file>` rewrites the file in a documented canonical style; `mn fmt --check <file>` writes a unified diff to stderr and exits 1 on a difference, 0 when formatted."
+  },
+  {
+    "id": "AC2",
+    "text": "`mn fmt --check` on `src/`, `stdlib/`, `examples/` and `tests/` is green after a one-time formatting commit; `make fmt-check` is the CI target."
+  },
+  {
+    "id": "AC3",
+    "text": "Formatting is idempotent: `fmt(fmt(x)) == fmt(x)` for every `.mnd` in the repo, proven by a test."
+  },
+  {
+    "id": "AC4",
+    "text": "Formatting preserves semantics: the reader's AST before and after formatting is structurally equal for every file, and `make test`/`make check-fixed-point` pass after the formatting commit."
+  },
+  {
+    "id": "AC5",
+    "text": "Comments are preserved in place, including `; @test`, `; @module`, doc comments, shebangs, and the `; #source` generated-line mapping."
+  },
+  {
+    "id": "AC6",
+    "text": "The canonical style is defined in `docs/syntax.md` (a new \"Formatting\" section) or a new `docs/formatting.md`, covering indentation (2 spaces), arm alignment, block braces, operator spacing, imports, blank lines, line length policy (no wrapping or a documented width), and the `@test` layout."
+  },
+  {
+    "id": "AC7",
+    "text": "The formatter handles the post-revision surface: `??` and `?`, `defer` (one line, block scope), bare nullary constructors (`None`, not `None()`), payload constructors (`Some(1)`), records (`Point(1, 2)`), and `show`-style text in examples; it never introduces `None()`."
+  },
+  {
+    "id": "AC8",
+    "text": "The formatter never rewrites an identifier's bytes. `n+1` is one identifier and is left alone; the LANG-09 diagnostic explains it. Where the AST already contains a binary operator, the formatter enforces exactly one space on each side."
+  },
+  {
+    "id": "AC9",
+    "text": "Tests: `tests/tool/fmt.test.ts` with golden input/output pairs for every layout form, idempotence, comments, nested arms, `match` in a call, long imports, CRLF rejection, and an empty file."
+  },
+  {
+    "id": "AC10",
+    "text": "`README.md`, `docs/guide.md` and `docs/tooling.md` add `mn fmt` to the command list; `AGENTS.md` (DOC-03) makes `mn fmt` the last step before a commit."
+  },
+  {
+    "id": "AC11",
+    "text": "CI runs `make fmt-check` and fails on an unformatted file."
+  }
+]

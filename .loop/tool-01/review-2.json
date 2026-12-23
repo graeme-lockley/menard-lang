@@ -1,0 +1,68 @@
+{
+  "satisfied": false,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts:380-423 (rewrite / --check dirty+clean / --stdin); host/src/cli/fmt.ts:43-90; src/mn.mnd:820-910"
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "Makefile:102-106 fmt-check over src/stdlib/examples/tests skipping tests/negative; trees reformatted in working tree; .github/workflows/ci.yml:43"
+    },
+    {
+      "criterion": "AC3",
+      "status": "partial",
+      "evidence": "tests/tool/fmt.test.ts:247-275 — golden idempotence yes; corpus walk only `.slice(0, 40)` and `if (!once.ok) continue` skips failures"
+    },
+    {
+      "criterion": "AC4",
+      "status": "partial",
+      "evidence": "tests/tool/fmt.test.ts:278-305 only two tiny AST cases; no every-file format→read astEqual; docs/formatting.md:67-68 claims AST stability; gate covers make test/check-fixed-point"
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts:198-244 (@module/@test/doc/shebang/#source/nested); host/src/fmt/trivia.ts + attach.ts + emit.ts"
+    },
+    {
+      "criterion": "AC6",
+      "status": "met",
+      "evidence": "docs/formatting.md:1-80 (indent, arms, braces, ops, imports, blanks, no wrap, @test); docs/syntax.md:66-69 points here"
+    },
+    {
+      "criterion": "AC7",
+      "status": "partial",
+      "evidence": "tests/tool/fmt.test.ts:308-350 covers ?, defer, None/Some/Point; ?? only via synthetic print(); host/src/reader/lex.ts:100 OPS has ? not ??; formatSource cannot ingest `x ?? 0` despite docs/formatting.md:23"
+    },
+    {
+      "criterion": "AC8",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts:353-368,432-437; host/src/reader/print.ts:19-33,385-396"
+    },
+    {
+      "criterion": "AC9",
+      "status": "partial",
+      "evidence": "tests/tool/fmt.test.ts layout describe — exact goldens for empty/ops/braces; nested arms & match-in-call only containment; no multi-line `; @test { … }` golden; CRLF+empty covered"
+    },
+    {
+      "criterion": "AC10",
+      "status": "met",
+      "evidence": "README.md:27,47,68-69; docs/guide.md:580-589; docs/tooling.md:1-26; AGENTS.md:25-37"
+    },
+    {
+      "criterion": "AC11",
+      "status": "met",
+      "evidence": ".github/workflows/ci.yml:41-43; Makefile:108 ci includes fmt-check"
+    }
+  ],
+  "gaps": [
+    "Idempotence corpus test samples 40 files and silently continues on format failure — would not fail a broken corpus file",
+    "No repository-wide format→re-read AST equality test despite AC4/docs claiming structural equality for every file",
+    "`??` is printer-only (lexer OPS omits it); docs and AC7 claim formatter handles `x ?? 0` but formatSource cannot round-trip it",
+    "AC9 goldens incomplete: nested arms / match-in-call soft asserts; multi-line `@test { }` layout untested",
+    "Native `./mn fmt` suite is describe.skipIf(!hasMn) — host path is what CI fmt-check and most tests exercise"
+  ],
+  "notes": "Core CLI, docs, CI wiring, and a one-time format of the four trees look real and are exercised by host tests plus make fmt-check; backlog still lists TOOL-01 as todo (not falsely marked done). The fail points are proof gaps and a surface mismatch: idempotence/AST claims are not proven over every `.mnd`, several AC9 forms lack strict goldens, and `??` is documented/printer-supported while the lexer still cannot tokenize it, so AC7 is only half-landed relative to the post-revision surface."
+}

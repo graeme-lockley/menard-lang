@@ -1,0 +1,66 @@
+{
+  "satisfied": true,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "host/src/cli/fmt.ts:43-90; tests/tool/fmt.test.ts describe(\"menard fmt CLI (AC1)\") check-dirty/check-clean/--stdin"
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "Makefile:102-106 fmt-check over src/stdlib/examples/tests excluding tests/negative; tree mass-reformatted in working tree"
+    },
+    {
+      "criterion": "AC3",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts describe(\"idempotence (AC3)\") fmt(fmt(x)) golden + every repo .mnd"
+    },
+    {
+      "criterion": "AC4",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts describe(\"AST preservation (AC4)\") per-file astEqual; if/cond non-rewrite tests; driver gate passed"
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts describe(\"comments / shebang / #source (AC5)\"); host/src/fmt/trivia.ts:113-124 full-line only"
+    },
+    {
+      "criterion": "AC6",
+      "status": "met",
+      "evidence": "docs/formatting.md:1-81 (indent, arms, braces, ops, imports, blanks, no wrap, @test); docs/syntax.md:66-69 points to it"
+    },
+    {
+      "criterion": "AC7",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts describe(\"surface forms (AC7)\") None/Some/Point/defer/?/??; host/src/reader/print.ts:420-422 never invents None()"
+    },
+    {
+      "criterion": "AC8",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts describe(\"identifier bytes (AC8)\") n+1; host/src/fmt/format.ts:3-4; print.ts OPS spaced printOp"
+    },
+    {
+      "criterion": "AC9",
+      "status": "met",
+      "evidence": "tests/tool/fmt.test.ts layout goldens + idempotence + comments + nested arms + match-in-call + long imports + CRLF + empty"
+    },
+    {
+      "criterion": "AC10",
+      "status": "met",
+      "evidence": "README.md:27,47,68-69; docs/guide.md:580-589; docs/tooling.md:14-26; AGENTS.md:25-37"
+    },
+    {
+      "criterion": "AC11",
+      "status": "met",
+      "evidence": ".github/workflows/ci.yml:41-43 Format check → make fmt-check; Makefile:108 ci includes fmt-check"
+    }
+  ],
+  "gaps": [
+    "EOL comments on code lines are dropped by design (docs/formatting.md:57-58); not in AC5's list but stricter \"preserve comments\" wording in the spec.",
+    "src/fmt/diff.mnd hunk shaping differs from host/src/fmt/diff.ts; CI and make fmt-check exercise the host CLI only.",
+    "docs/backlog.md still lists TOOL-01 as todo (expected for uncommitted work)."
+  ],
+  "notes": "Host path (format→attach trivia→print, CLI rewrite/--check/--stdin, unified diff on stderr) is implemented and covered by strong goldens plus whole-tree idempotence and AST-equality walks; Menard twins under src/fmt/ and mn fmt exist with optional native parity. Canonical style lives in docs/formatting.md with the AC6 topics; CI wires make fmt-check. cond→nested if in reformatted sources is parse desugaring (nestIf), not a semantic rewrite. No stubs/skips that hollow out the host contract (native suite is skipIf(!hasMn) only)."
+}

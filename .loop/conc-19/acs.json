@@ -1,0 +1,18 @@
+[
+  {
+    "id": "AC1",
+    "text": "Verification, protocol/handshake, transport I/O, timeout and cancellation outcomes follow a documented typed mapping (`docs/stdlib.md`, `docs/security.md` as needed)."
+  },
+  {
+    "id": "AC2",
+    "text": "Nonpositive TLS read results are classified through OpenSSL (`SSL_get_error`) before deciding they represent successful EOF."
+  },
+  {
+    "id": "AC3",
+    "text": "Tests cover clean TLS shutdown, abrupt TCP close/reset, truncated TLS input and transport failure during handshake."
+  },
+  {
+    "id": "AC4",
+    "text": "Useful transport error information is preserved without leaking OpenSSL diagnostic text into program output."
+  }
+]

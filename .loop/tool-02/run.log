@@ -1,0 +1,488 @@
+[08:38:04 +00:00] Menard loop — TOOL-02: --version, --help, and --print-toolchain
+[08:38:05 +00:00] fetched origin/main
+[08:38:06 +00:01] fast-forwarded main
+[08:38:06 +00:01] driver 44141891 · base origin/main
+[08:38:06 +00:01] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7
+
+=== select TOOL-02 ===
+[08:38:06 +00:01] TOOL-02 — --version, --help, and --print-toolchain (Tooling, P0, #77)
+
+=== branch fix/tool-02-version-help-and-print-toolchain ===
+
+=== plan ===
+[08:38:06 +00:01] $ cursor-agent -p --plan <3517 char prompt>
+  [cursor] model Auto
+I'll read the menard-plan skill and gather the review/backlog context for TOOL-02.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+Gathering the review scope files, backlog row, and existing CLI patterns.
+  → task
+  → grep: TOOL-02|MENARD_VERSION|--print-toolchain|--version
+  → glob: **/cli/**/*.{ts,mnd}
+  → grep: docs/backlog.md
+  → grep: docs/decisions.md
+[08:39:06 +01:01]   … still running (0m38s)
+[08:39:26 +01:21]   … still running (0m58s)
+[08:39:46 +01:41]   … still running (1m18s)
+[08:40:06 +02:01]   … still running (1m38s)
+Inspecting the help-test pattern, Makefile version hooks, and toolchain helpers so the plan can name concrete evidence.
+  → read: tests/unit/cli/help.test.ts
+  → read: host/src/cli/menard.ts
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: Makefile
+  → read: host/package.json
+  → grep: docs/guide.md
+  → read: docs/decisions.md
+  → glob: **/project.mnd
+  → read: docs/guide.md
+  → grep: src
+  → read: Makefile
+  → grep: host
+  → read: docs/menard-spec.md
+  → read: host/src/cli/args.ts
+Checking how `check-fixed-point` invokes emit, and whether a `VERSION` file pattern exists elsewhere:
+  → grep: Makefile
+  → read: src/mn.mnd
+  → grep: README.md
+[08:41:46 +03:41]   … still running (0m22s)
+  → plan
+  ← success in 224s
+
+=== implement ===
+[08:41:55 +03:50] $ cursor-agent -p --force <7667 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and start TOOL-02 from the plan.
+  → read: .agents/skills/menard-implement/SKILL.md
+Next I'll inspect the existing CLI, help tests, and review anchor so the implementation matches the plan.
+  → mcp
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: tests/unit/cli/help.test.ts
+  → glob: host/src/cli/*
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → todos
+  → read: host/src/cli/menard.ts
+  → read: host/src/cli/args.ts
+  → grep: Makefile
+  → read: src/mn.mnd
+  → grep: docs/guide.md
+  → grep: README.md
+  → read: src/mn.mnd
+  → read: Makefile
+  → grep: docs/guide.md
+  → grep: src
+  → grep: docs/menard-spec.md
+  → read: README.md
+  → read: docs/guide.md
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → grep: stdlib
+  → grep: host
+  → read: src/mn.mnd
+  → glob: .loop/**/*
+  → read: stdlib/proc.mnd
+  → grep: stdlib/string.mnd
+  → grep: stdlib/path.mnd
+  → grep: src
+  → read: host/package.json
+  → grep: docs/menard-spec.md
+  → glob: **/project.mnd
+  → grep: docs
+  → read: docs/reviews/2026-10-24-build-f.md
+  → shell: clang --version 2>&1 | head -5; echo '---'; clang -print-target-triple 2>&1; echo '---'; openssl version 2>&1; echo '---'; bun --version 2>&…
+I'll start with the failing version tests (TDD), then wire `VERSION` and the host/native printers.
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/tool-02 && test -f /Users/graemelockley/Projects/menard-lang/VERSION || echo 'will …
+  → read: stdlib/string.mnd
+  → grep: stdlib/io.mnd
+  → grep: src/mn.mnd
+  → grep: stdlib/cli.mnd
+Writing the test and `VERSION` first, then implementing host and native to match.
+  → edit: VERSION
+  → edit: tests/unit/cli/version.test.ts
+  → edit: Makefile
+  → todos
+  → edit: host/src/cli/version.ts
+Splitting toolchain helpers into their own file per the plan, then wiring CLI dispatch.
+  → edit: host/src/cli/toolchain.ts
+  → edit: host/src/cli/version.ts
+  → edit: host/src/cli/args.ts
+  → edit: host/src/cli/menard.ts
+Breaking the circular import between `version.ts` and `toolchain.ts`.
+  → edit: host/src/cli/toolchain.ts
+  → edit: host/src/cli/version.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/unit/cli/version.test.ts ../tests/unit/cli/help.test.ts 2>&1
+Implementing native `--version` / `--print-toolchain` in `src/mn.mnd`.
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → read: stdlib/string.mnd
+  → grep: stdlib/string.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | tail -40
+  → read: src/mn.mnd
+  → edit: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | tail -50
+  → edit: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | tail -60
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- --version 2>&1
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts --version 2>&1; echo '---'; bun run host/src/cli/menard.ts --…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && make 2>&1
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+[08:47:15 +09:10]   … still running (0m26s)
+  → await
+  → edit: README.md
+  → edit: README.md
+  → edit: docs/guide.md
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/terminals/573511.txt
+Renaming the `argv` parameter — it collides with the top-level `argv` function.
+  → edit: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 && make 2>&1
+[08:48:35 +10:30]   … still running (0m28s)
+  → await
+[08:49:15 +11:10]   … still running (0m35s)
+[08:49:35 +11:30]   … still running (0m55s)
+[08:49:55 +11:50]   … still running (1m15s)
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/terminals/573512.txt
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn --version && echo '---' && ./mn --print-toolchain && echo '---' && cd host && bun test …
+  → read: docs/menard-spec.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang && make typecheck 2>&1
+  → todos
+Adding `--version` / `--print-toolchain` to the spec's driver command list so §3.4/§6 references are explicit.
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → edit: .loop/tool-02/agent-summary.md
+  → todos
+TOOL-02 is done. Summary is at `.loop/tool-02/agent-summary.md`.
+
+**What landed**
+- Root `VERSION` (`0.0.0`) + Makefile `MENARD_VERSION` (single source; runtime walk-up, not compiled in)
+- Host: `version.ts` / `toolchain.ts` with early `--version` / `--print-toolchain` in `menard.ts`
+- Native: matching printers in `src/mn.mnd` (reuse `chosen-*` / openssl discovery)
+- `tests/unit/cli/version.test.ts` — shape + exit codes for host and `./mn`
+- README, guide `## mn`, spec driver list / §3.4
+
+**Checks run:** version + help unit tests (10 pass), `make typecheck`, `make` (rebuilt `./mn`). No commit/PR; no full suite.The first `make` failed on a type error (`argv` shadowed the top-level function). After renaming that parameter, rebuild succeeded and `./mn --version` / `--print-toolchain` work; version and help tests are green.
+  ← success in 551s
+
+=== gate + review (attempt 1) ===
+[08:51:10 +13:06] $ rm -rf ~/.menard (cold gate)
+[08:51:10 +13:06] $ make
+[08:53:05 +15:00]   ok in 1m55s
+[08:53:05 +15:00] $ make ci
+[08:58:34 +20:29]   ok in 5m29s
+[08:58:34 +20:29] $ ./mn test
+[08:58:59 +20:54]   ok in 0m25s
+[08:58:59 +20:54] $ make check-fixed-point
+[09:02:19 +24:14]   ok in 3m20s
+[09:02:19 +24:14] $ cursor-agent -p --mode ask <44172 char prompt>
+  [cursor] model Auto
+I'll review the TOOL-02 implementation against each acceptance criterion from the code and tests, ignoring implementer claims.
+  → mcp
+  → read: tests/unit/cli/version.test.ts
+  → read: host/src/cli/version.ts
+  → read: host/src/cli/toolchain.ts
+  → read: host/src/cli/args.ts
+  → read: host/src/cli/menard.ts
+  → grep: src/mn.mnd
+  → grep: Makefile
+  → grep: docs/menard-spec.md
+  → grep: tests
+  → grep: docs/reviews
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: tests
+  → read: docs/reviews/2026-10-24-build-f.md
+  → read: tests/unit/cli/help.test.ts
+  → grep: src/mn.mnd
+  → read: host/package.json
+  → grep: Makefile
+  → glob: **/project.mnd
+  → read: docs/guide.md
+  → read: README.md
+  → grep: stdlib/cli.mnd
+  → read: src/mn.mnd
+  → grep: stdlib
+  → glob: **/help.test.ts
+  → grep: docs/menard-spec.md
+  → read: stdlib/cli.mnd
+  → grep: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: docs/menard-spec.md
+  → read: docs/backlog.md
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → grep: tests
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → grep: host/src/cli
+  → grep: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: tests/unit/cli
+  → read: host/src/cli/fmt.ts
+  → grep: host/src/cli/fmt.ts
+  → grep: src/fmt
+  → read: stdlib/path.mnd
+  → grep: stdlib/path.mnd
+  → grep: src/mn.mnd
+Checking a few edge cases around help coverage and whether the project-line path is wired into the report.
+  → grep: host/src/cli
+  → grep: tests
+  → read: VERSION
+{"satisfied": false, "criteria": [{"criterion": "AC1", "status": "partial", "evidence": "src/mn.mnd:957-967 print-version; host/src/cli/version.ts:76-92; tests/unit/cli/version.test.ts assertVersionShape — no project.mnd fixture/assert"}, {"criterion": "AC2", "status": "met", "evidence": "src/mn.mnd:970-984; host/src/cli/toolchain.ts:130-146; tests/unit/cli/version.test.ts assertToolchainShape"}, {"criterion": "AC3", "status": "met", "evidence": "src/mn.mnd:228-310,1142-1144; host/src/cli/args.ts:35-83; tests/unit/cli/help.test.ts"}, {"criterion": "AC4", "status": "met", "evidence": "VERSION; Makefile:39-42 MENARD_VERSION:=$(shell cat VERSION); src/mn.mnd:816-829; host/src/cli/version.ts:46-49"}, {"criterion": "AC5", "status": "met", "evidence": "README.md:27,67-80; docs/guide.md:580-596; docs/menard-spec.md:1996-1997,2362-2364,2571"}, {"criterion": "AC6", "status": "met", "evidence": "tests/unit/cli/version.test.ts MENARD_LINE/assertVersionShape/assertToolchainShape + exit 0"}, {"criterion": "AC7", "status": "met", "evidence": "host/src/cli/menard.ts:45-51; version.test.ts host always + native skipIf(!hasMn) same shape"}], "gaps": ["AC1 project name/version when project.mnd is present is implemented (projectLine/maybe-project-line) but never tested; no project.mnd in tree", "Review scope lists build date in --version; neither host nor native prints it (not keyed as an AC id)", "Makefile MENARD_VERSION is unused by recipes; both drivers read VERSION at runtime (still one source, but the Make name is documentary only)", "llvmVersion/probe-llvm-version alias clang --version rather than a distinct LLVM probe", "Working tree also tears down TOOL-01 (fmt --check, docs/formatting.md, CI fmt-check, TOOL-01→todo) unrelated to TOOL-02"], "notes": "Core TOOL-02 surface is present on both hosts: --version/--print-toolchain shapes and exit 0 are asserted; --help/per-command help/--bogus→2 live in help.test.ts and matching dispatch. Single Menard semver is the root VERSION file. Fail closed on AC1 because the project.mnd line is an explicit acceptance clause with no fixture or assertion, plus the review-scope build date is absent. Do not treat the collateral TOOL-01 rollback as satisfying TOOL-02."}
+  ← success in 183s
+[09:05:26 +27:22]   partial  AC1
+[09:05:26 +27:22]   met      AC2
+[09:05:26 +27:22]   met      AC3
+[09:05:26 +27:22]   met      AC4
+[09:05:26 +27:22]   met      AC5
+[09:05:26 +27:22]   met      AC6
+[09:05:26 +27:22]   met      AC7
+[09:05:26 +27:22]   gap: AC1 project name/version when project.mnd is present is implemented (projectLine/maybe-project-line) but never tested; no project.mnd in tree
+[09:05:26 +27:22]   gap: Review scope lists build date in --version; neither host nor native prints it (not keyed as an AC id)
+[09:05:26 +27:22]   gap: Makefile MENARD_VERSION is unused by recipes; both drivers read VERSION at runtime (still one source, but the Make name is documentary only)
+[09:05:26 +27:22]   gap: llvmVersion/probe-llvm-version alias clang --version rather than a distinct LLVM probe
+[09:05:26 +27:22]   gap: Working tree also tears down TOOL-01 (fmt --check, docs/formatting.md, CI fmt-check, TOOL-01→todo) unrelated to TOOL-02
+
+=== fix (attempt 2) ===
+[09:05:26 +27:22] $ cursor-agent -p --force <8298 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and the current TOOL-02 state, then close the review gaps.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → mcp
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → todos
+  → shell: git status && git diff --stat HEAD && ls -la VERSION docs/formatting.md 2>/dev/null; git log --oneline -5; git diff origin/main --stat 2>/de…
+The branch tore down TOOL-01 and left several TOOL-02 gaps. I'll inspect the current implementation and restore the unrelated changes first.
+  → shell: git status -sb && echo '---STAGED vs HEAD---' && git diff --cached --stat && echo '---UNSTAGED---' && git diff --stat && echo '---vs origin/…
+  → read: host/src/cli/version.ts
+  → read: host/src/cli/toolchain.ts
+  → read: tests/unit/cli/version.test.ts
+  → shell: git log --oneline HEAD..origin/main && git show --stat origin/main --oneline | head -40 && echo '---' && git rev-parse HEAD origin/main && l…
+  → grep: src/mn.mnd
+  → grep: Makefile
+  → read: .loop/tool-02/review-1.raw.md
+  → read: .loop/tool-02/summary.md
+  → read: src/mn.mnd
+  → grep: docs/menard-spec.md
+Next I'll rebase onto main to keep TOOL-01, then close the remaining TOOL-02 gaps.
+  → shell: git stash push --include-untracked -m "tool-02 wip" && git merge --ff-only origin/main && git stash pop
+  → read: Makefile
+  → grep: docs
+  → mcp
+Merge brought TOOL-01 back; next I'll resolve the conflicts and close the remaining gaps.
+  → shell: git diff Makefile | head -80; echo '===='; ls -la VERSION; echo '==== CONFLICT MARKERS'; rg -n '<<<<<<|======|>>>>>>' README.md docs/guide.m…
+  → todos
+  → shell: git diff --cached Makefile; echo '===='; git show :Makefile | rg -n 'MENARD_VERSION|VERSION' ; echo '==== working'; rg -n 'MENARD_VERSION|VE…
+  → read: host/src/cli/args.ts
+  → read: host/src/cli/menard.ts
+  → read: README.md
+  → read: docs/guide.md
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → shell: clang --version 2>&1 | head -5; echo '---'; llvm-config --version 2>&1; echo '---'; which llvm-config; ls /opt/homebrew/opt/llvm/bin/llvm-co…
+Resolving merge conflicts to keep both TOOL-01 and TOOL-02, then implementing the remaining fixes.
+  → edit: host/src/cli/args.ts
+  → edit: host/src/cli/menard.ts
+  → edit: README.md
+  → edit: README.md
+  → edit: docs/guide.md
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → shell: rg -n '<<<<<<|======|>>>>>>' README.md docs/guide.md host/src/cli/args.ts host/src/cli/menard.ts src/mn.mnd || echo 'no markers'; git stash …
+  → read: src/mn.mnd
+  → read: docs/guide.md
+  → read: Makefile
+  → grep: stdlib/path.mnd
+  → todos
+Implementing the distinct LLVM probe, build date, project.mnd test, and Makefile wiring.
+  → edit: host/src/cli/toolchain.ts
+  → edit: host/src/cli/version.ts
+  → edit: host/src/cli/version.ts
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: Makefile
+  → read: Makefile
+  → edit: tests/unit/cli/version.test.ts
+  → edit: docs/guide.md
+  → edit: Makefile
+  → edit: Makefile
+  → edit: README.md
+  → grep: docs/menard-spec.md
+  → read: host/src/cli/toolchain.ts
+  → edit: docs/menard-spec.md
+  → shell: git reset HEAD && git status -sb | head -30 && echo '====' && rg -n '<<<<<<|======|>>>>>>' README.md docs/guide.md host/src/cli/args.ts host…
+  → shell: test -f docs/formatting.md && test -f docs/tooling.md && test -f host/src/fmt/attach.ts && echo 'TOOL-01 present' && cd host && bun test ../…
+  → todos
+Host tests pass; rebuilding `./mn` so native picks up build date and the LLVM probe.
+  → shell: bun run host/src/cli/menard.ts --version; echo '---'; bun run host/src/cli/menard.ts --print-toolchain; echo '---'; make -j1 2>&1
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts --version && echo '---' && bun run host/src/cli/menard.ts --p…
+[09:10:46 +32:42]   … still running (0m38s)
+[09:11:06 +33:02]   … still running (0m58s)
+[09:11:26 +33:22]   … still running (1m18s)
+[09:11:46 +33:42]   … still running (1m38s)
+[09:12:06 +34:02]   … still running (1m58s)
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn --version && echo '---' && ./mn --print-toolchain && echo '---' && cd host && bun test …
+  → shell: cd /Users/graemelockley/Projects/menard-lang && git status -sb && echo '==== vs origin/main (should be TOOL-02 only) ====' && git diff --nam…
+  → glob: .loop/tool-02/*
+  → grep: docs/backlog.md
+  → edit: .loop/tool-02/agent-summary.md
+  → todos
+Fixed the five review gaps. Summary:
+
+1. **TOOL-01 restored** — fast-forwarded onto `origin/main` and re-applied TOOL-02; fmt/`formatting.md`/CI stay intact.
+2. **AC1 project line tested** — temp `project.mnd` fixture asserts `project acme 9.8.7` on host and native.
+3. **Build date** — both hosts print `built YYYY-MM-DD` from git.
+4. **Distinct LLVM probe** — `llvm-config --version` first (here: clang 21 vs llvm 23.1.4).
+5. **`MENARD_VERSION` used** — `mn` and `check-fixed-point` recipes echo it; still one `VERSION` source.
+
+Narrow checks: version + help tests (12 pass), `make typecheck`, `make` rebuild. Summary at `.loop/tool-02/agent-summary.md`. Nothing committed or staged.
+  ← success in 443s
+[09:12:54 +34:49] ! the agent committed; reset --soft so the driver owns the commit
+
+=== gate + review (attempt 2) ===
+[09:12:54 +34:49] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[09:12:54 +34:49] $ make
+[09:14:53 +36:48]   ok in 1m59s
+[09:14:53 +36:48] $ make ci
+[09:20:23 +42:18]   FAILED: make ci
+
+=== fix (attempt 3) ===
+[09:20:23 +42:18] $ cursor-agent -p --force <19716 char prompt>
+  [cursor] model Auto
+I'll follow the menard-implement skill and fix the TOOL-02 fmt-check failure.
+  → read: .agents/skills/menard-implement/SKILL.md
+The suite passed; `fmt-check` failed because `src/mn.mnd` isn't formatted. I'll inspect the review anchor and format that file.
+  → mcp
+  → shell: head -n 40 docs/reviews/2026-10-24-build-f.md; echo '---'; rg -n 'tool-02|TOOL-02' docs/reviews/2026-10-24-build-f.md docs/backlog.md 2>/dev…
+  → todos
+  → shell: bun run host/src/cli/menard.ts fmt src/mn.mnd && bun run host/src/cli/menard.ts fmt --check src/mn.mnd; echo "fmt-check exit: $?"
+Formatting is clean. Next I'll verify the version tests and scan for other fmt issues.
+  → shell: cd host && bun test ../tests/unit/cli/version.test.ts ../tests/unit/cli/help.test.ts 2>&1
+  → shell: bun run host/src/cli/menard.ts fmt --check src/mn.mnd VERSION 2>&1; make fmt-check 2>&1 | tail -40
+  → read: src/mn.mnd
+  → shell: make fmt-check 2>&1; echo "exit: $?"
+  → shell: echo '=== VERSION ==='; cat VERSION; echo; echo '=== Makefile MENARD_VERSION ==='; rg -n 'MENARD_VERSION|VERSION' Makefile | head -20; echo;…
+`fmt-check` is green and the version/help tests pass. Writing the agent summary.
+  → shell: ls -la .loop/tool-02/ 2>&1; mkdir -p .loop/tool-02
+  → todos
+  → read: .loop/tool-02/fix-1.md
+  → read: .loop/tool-02/summary.md
+  → shell: git diff --stat src/mn.mnd | tail -5; git diff src/mn.mnd | head -80
+  → edit: .loop/tool-02/agent-summary.md
+  → todos
+The gate failed only on `fmt-check`: `src/mn.mnd` still had unformatted `cond` forms in the TOOL-02 helpers.
+
+I ran the formatter on that file. `make fmt-check` is clean, and the version/help tests still pass (12/12). Summary is at `.loop/tool-02/agent-summary.md`.
+  ← success in 79s
+
+=== gate + review (attempt 3) ===
+[09:21:48 +43:43] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[09:21:48 +43:43] $ make
+[09:23:52 +45:47]   ok in 2m04s
+[09:23:52 +45:47] $ make ci
+[09:29:18 +51:13]   ok in 5m26s
+[09:29:18 +51:13] $ ./mn test
+[09:29:44 +51:39]   ok in 0m25s
+[09:29:44 +51:39] $ make check-fixed-point
+[09:33:18 +55:13]   ok in 3m34s
+[09:33:18 +55:13] $ cursor-agent -p --mode ask <29515 char prompt>
+  [cursor] model Auto
+I'll verify TOOL-02 against the acceptance criteria from the repo files and tests only—starting with the host/native CLI implementations, VERSION wiring, and the unit tests.
+  → mcp
+  → read: tests/unit/cli/version.test.ts
+  → read: host/src/cli/version.ts
+  → read: host/src/cli/toolchain.ts
+  → read: host/src/cli/menard.ts
+  → grep: docs/backlog.md
+  → grep: src/mn.mnd
+Next I'll check help/`--bogus` handling, native report formatting, and whether the tests actually cover AC3–AC6.
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: host/src/cli/args.ts
+  → grep: docs/menard-spec.md
+  → grep: tests
+  → grep: /Users/graemelockley/Projects/menard-lang
+Checking unknown-flag handling, help tests, Path.join order, and whether `package.json` duplicates the version.
+  → read: tests/unit/cli/help.test.ts
+  → grep: src/mn.mnd
+  → grep: stdlib/path.mnd
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → grep: docs/tooling.md
+  → read: host/package.json
+  → grep: docs/menard-spec.md
+  → grep: stdlib/cli.mnd
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → grep: tests
+  → read: Makefile
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: src/mn.mnd
+  → read: docs/menard-spec.md
+  → grep: docs/guide.md
+  → read: docs/guide.md
+  → grep: tests/unit/cli
+  → read: VERSION
+  → grep: host/src/cli/version.ts
+  → grep: host/src/cli/toolchain.ts
+  → grep: src/mn.mnd
+  → grep: tests/unit/cli/version.test.ts
+  → read: host/src/cli/menard.ts
+  → grep: .github/workflows
+  → grep: Makefile
+  → read: .github/workflows/ci.yml
+  → grep: docs/tooling.md
+  → read: docs/tooling.md
+  → read: Makefile
+  → grep: tests
+Checking one more boundary: whether unknown flags or `--version` ordering could break native dispatch, and whether `docs/tooling.md` omission conflicts with AC5.
+  → read: README.md
+  → grep: docs/menard-spec.md
+  → read: tests/unit/cli/version.test.ts
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "src/mn.mnd:911-922 print-version; tests/unit/cli/version.test.ts assertVersionShape + mn --version"}, {"criterion": "AC2", "status": "met", "evidence": "src/mn.mnd:925-939 print-toolchain; host/src/cli/toolchain.ts:147-163; version.test.ts assertToolchainShape"}, {"criterion": "AC3", "status": "met", "evidence": "src/mn.mnd:229-303,1105-1136; host/src/cli/args.ts:35-87; tests/unit/cli/help.test.ts"}, {"criterion": "AC4", "status": "met", "evidence": "VERSION; Makefile:39-42,75 MENARD_VERSION; host/src/cli/version.ts:46-50; src/mn.mnd:758-769"}, {"criterion": "AC5", "status": "met", "evidence": "README.md:27,70-72; docs/guide.md:582-602; docs/menard-spec.md:1996-1997,2362-2364,2971,3003"}, {"criterion": "AC6", "status": "met", "evidence": "tests/unit/cli/version.test.ts:19-55,59-120 MENARD_LINE/shape + status 0"}, {"criterion": "AC7", "status": "met", "evidence": "host/src/cli/menard.ts:45-51 + version.ts/toolchain.ts mirror mn.mnd; shared assertVersionShape on host and native"}], "gaps": ["Native cases in version.test.ts and help.test.ts use describe.skipIf(!hasMn); CI host `make test` does not build ./mn, and bootstrap only runs `./mn test`, so those TypeScript native assertions are not exercised in CI.", "docs/tooling.md command table still omits --version/--print-toolchain/--help (AC5 only names README/guide/spec)."], "notes": "Host and native both implement --version/--print-toolchain/--help from a single runtime VERSION file (Make only echoes MENARD_VERSION). Version output covers semver/sha/dirty, optional project.mnd, built date, bun/clang/openssl/llvm/target; toolchain reports cc/runtime/bun/llvm/openssl paths. Shape tests would fail the old usage-text behavior; backlog still lists TOOL-02 as todo. Residual risk is CI never running the native TS CLI cases unless ./mn already exists locally."}
+  ← success in 198s
+[09:36:40 +58:35]   met      AC1
+[09:36:40 +58:35]   met      AC2
+[09:36:40 +58:35]   met      AC3
+[09:36:40 +58:35]   met      AC4
+[09:36:40 +58:35]   met      AC5
+[09:36:40 +58:35]   met      AC6
+[09:36:40 +58:35]   met      AC7
+[09:36:40 +58:35]   gap: Native cases in version.test.ts and help.test.ts use describe.skipIf(!hasMn); CI host `make test` does not build ./mn, and bootstrap only runs `./mn test`, so those TypeScript native assertions are not exercised in CI.
+[09:36:40 +58:35]   gap: docs/tooling.md command table still omits --version/--print-toolchain/--help (AC5 only names README/guide/spec).
+[09:36:40 +58:35] marked TOOL-02 done in docs/backlog.md
+
+=== commit ===
+[09:36:40 +58:36] [fix/tool-02-version-help-and-print-toolchain 3e3080d] feat(tooling): --version, --help, and --print-toolchain (TOOL-02)
+
+=== pull request ===
+[09:36:47 +58:42] https://github.com/graeme-lockley/menard-lang/pull/93
+[09:36:47 +58:42] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/tool-02
+
+=== summary ===
+[09:36:47 +58:42] TOOL-02 plan          3m49s
+[09:36:47 +58:42] TOOL-02 implement     9m15s
+[09:36:47 +58:42] TOOL-02 gate 1        11m08s
+[09:36:47 +58:42] TOOL-02 review 1      3m08s
+[09:36:47 +58:42] TOOL-02 fix 1         7m27s
+[09:36:47 +58:42] TOOL-02 gate 2        7m29s
+[09:36:47 +58:42] TOOL-02 fix 2         1m25s
+[09:36:47 +58:42] TOOL-02 gate 3        11m30s
+[09:36:47 +58:42] TOOL-02 review 3      3m22s
+[09:36:47 +58:42] TOOL-02 commit        0m00s
+[09:36:47 +58:42] TOOL-02 pull request  0m06s
+[09:36:47 +58:42] total                 58m41s

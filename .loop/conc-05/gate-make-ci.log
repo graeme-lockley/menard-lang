@@ -1,0 +1,539 @@
+cd host && bunx tsc --noEmit -p tsconfig.json
+cd host && bun test --timeout 30000 --path-ignore-patterns '**/gc-stress/**' ../tests
+bun test v1.4.4 (5d9cc0f4f)
+bun run tools/backlog-check.ts
+backlog ok: 82 items (10 ready, 7 done) — docs/reviews/2026-10-24-build-f.md
+
+
+../tests/proc/fence.test.ts:
+(pass) spawn fence > spawnEnabled: true appears only under tests/proc [5.88ms]
+
+../tests/proc/spawn-capture.test.ts:
+(pass) spawn-capture oracle > interpreter and native agree on captured stdout [2918.15ms]
+
+../tests/proc/spawn.test.ts:
+(pass) spawn (real child) > empty argv is InvalidArgument [2.32ms]
+(pass) spawn (real child) > NUL in an argument is InvalidArgument [1.72ms]
+(pass) spawn (real child) > missing argv[0] is NotFound [2.05ms]
+(pass) spawn (real child) > spawn stub-child exit status [14.60ms]
+(pass) spawn (real child) > spawn-capture feeds stdin and captures stdout [23.59ms]
+
+../tests/bench/build-host.test.ts:
+(pass) build-host bench > deep non-tail recursion ≥ 100k frames [154.84ms]
+(pass) build-host bench > loop/recur walks 100k steps [69.38ms]
+(pass) build-host bench > Map ≥ 100k inserts and lookups [74.66ms]
+(pass) build-host bench > StringBuffer heavy appends [1.86ms]
+(pass) build-host bench > multi-module file read/write via Host [141.04ms]
+(pass) build-host bench > while 1M iterations within build-host floor [1044.27ms]
+
+../tests/tooling/loop.test.ts:
+(pass) extractReviewSection > returns the item's own section and nothing after it [0.59ms]
+(pass) extractReviewSection > stops before the next item, including its anchor [0.17ms]
+(pass) extractReviewSection > returns null for an id that is not in the review [0.27ms]
+(pass) slug > keeps apostrophes out of branch names [0.13ms]
+(pass) slug > strips backticks and punctuation, and respects the word limit [0.02ms]
+(pass) tail > keeps the end of a long failure log [0.05ms]
+(pass) tail > leaves a short log alone
+(pass) state > round-trips the run state [1.37ms]
+(pass) state > returns null rather than resuming a malformed file [0.48ms]
+(pass) renderCursorEvent > renders the system, assistant, tool-call and result events [0.34ms]
+(pass) renderCursorEvent > passes non-JSON lines through and ignores thinking [0.09ms]
+oops
+(pass) runStreaming > streams stdout line by line, keeps stderr, and returns the exit code [12.88ms]
+(pass) runStreaming > kills a command that overruns its timeout [306.39ms]
+(pass) prompt contracts > the implement prompt carries the plan and forbids committing [0.21ms]
+(pass) prompt contracts > the review prompt demands the JSON verdict and no edits [0.10ms]
+
+../tests/net/net.test.ts:
+(pass) Build F net > native: TCP echo [4000.05ms]
+(pass) Build F net > native: Net timeouts (CONC-02) [4000.18ms]
+
+../tests/defer/defer.test.ts:
+(pass) Build F defer > interpreter: LIFO + cancel cleanup [62.64ms]
+
+../tests/corpus/oracle.test.ts:
+(pass) hermetic corpus oracle > interpreter and stage0 bitcode agree [46350.18ms]
+
+../tests/suspend/suspend.test.ts:
+(pass) Build C suspension > interpreter: nested suspend, shared Ref, join [54.38ms]
+(pass) Build C suspension > native: nested suspend, shared Ref, join under GC stress [2809.19ms]
+
+../tests/phase2/bc-writer.test.ts:
+(pass) src/emit/bc-writer.mnd — a real bitcode encoder > emits raw (unwrapped) bitcode: starts with BC\xC0\xDE, not the Darwin wrapper [460.13ms]
+(pass) src/emit/bc-writer.mnd — a real bitcode encoder > clang links and runs the emitted module, exiting 0 [2363.72ms]
+
+../tests/phase2/test-output.test.ts:
+(pass) mn test --show-output > default output hides test stdout and individual results [2157.29ms]
+(pass) mn test --show-output > verbose output still hides test stdout [592.45ms]
+(pass) mn test --show-output > show-output reveals stdout next to each result in execution order [587.18ms]
+(pass) mn test --show-output > show-output composes with verbose without duplicating stdout [590.22ms]
+
+../tests/phase2/print-values.test.ts:
+(pass) interpreter list representations share literal formatting [0.82ms]
+(pass) print and println value formatting > interpreter and native output match actual values [4388.59ms]
+
+../tests/phase2/shebang.test.ts:
+(pass) script invocation > a file path runs the program and forwards every following word [2365.66ms]
+
+../tests/phase2/derive.test.ts:
+(pass) src/mn.mnd check — derive planning wired after rooting > accepts a program using show(1) with no --dump-after flag [344.79ms]
+(pass) src/mn.mnd check — derive planning wired after rooting > --dump-after=derive reports Int as needing show for show(1) [306.39ms]
+(pass) src/mn.mnd check — derive planning wired after rooting > --dump-after=derive never fires when typechecking fails [315.75ms]
+
+../tests/phase2/doctest.test.ts:
+(pass) mn test @test annotations > reports against the original file and skips a rebuild [9270.78ms]
+
+../tests/phase2/oracle.test.ts:
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a literal `main` lowers to a real untag/trunc/ret sequence (no `add`/`call` needed) [2337.38ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `20 + 22` lowers to a real tagged `add` (not a folded `ret i32 42`) [2351.95ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a call to another pure-Int defn lowers to a real `call` [2288.60ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > an empty-capture nested `fn` is a direct call of the lifted function [2315.46ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a nested `fn` that captures a name stays a heap closure (`mn_closure_new` / `mn_apply_1`) [2356.60ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a capturing 3-arg heap closure lowers to `mn_apply_3` [2261.94ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a capturing 8-arg heap closure lowers to `mn_apply_8` [2346.49ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a standalone top-level `println(...)` lowers to a real `mn_write_stdout` call, prepended into `main` [2248.01ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `loop`/`recur` lowers to a real back-edge (`br` to an earlier block), computing sum-to 10 = 55 [2265.73ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > Bool/Unit immediates: Bool locals, Bool-returning helpers, Unit mid-sequence (exit 1) [2347.90ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `match` on Cons/Nil list-sum lowers via mn_tag/mn_slot (exit 60) [2356.11ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `match` on Str literals lowers via a static object and mn_equal (exit 3) [2356.37ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > Str concat + write (stdout hello\n, exit 5) [3379.01ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > write and write-line return Results for literal and computed streams [3378.01ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > Ref + loop mutation (sum 0..10 = 55) [2273.82ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > Map set/get/size (exit 12) [2842.99ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > map literal, spread, and short-circuit ? (exit 11) [2873.78ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > derived show of a private record and variant prints the source name [2348.38ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `/` by zero panics before sdiv [2356.46ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > `%` by zero panics before srem [2245.15ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > division by zero names the call that reached it [2241.69ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > a panic in an imported module names that file and the caller [2377.57ms]
+(pass) interp <-> native oracle (Phase 2 slice 2D/2H) > emit fails cleanly (no bitcode written, exit 1) when `main` is missing [349.99ms]
+
+../tests/phase2/language-forms.test.ts:
+(pass) language forms — host > accepts a recursive record, a named pattern, and a multi-value match [1.32ms]
+(pass) language forms — host > rejects a second definition of a type [0.28ms]
+(pass) language forms — host > rejects a public signature that names a private nominal [0.36ms]
+(pass) language forms — host > rejects an unknown record field [0.18ms]
+(pass) language forms — host > rejects a named pattern on a variant [0.13ms]
+(pass) language forms — host > rejects a pattern whose length does not match the scrutinees [0.27ms]
+(pass) language forms — host > rejects a non-exhaustive product [0.15ms]
+(pass) language forms — menard check > accepts the fixture [358.38ms]
+(pass) language forms — menard check > reports the new errors [1856.79ms]
+
+../tests/phase2/reader-roundtrip.test.ts:
+(pass) src/mn.mnd check > exits 0 on hello.mnd [417.39ms]
+(pass) src/mn.mnd check > exits 0 on tests/corpus/comments-and-bools.mnd [386.85ms]
+(pass) src/mn.mnd check > exits 0 on tests/corpus/spec-examples.mnd [446.08ms]
+(pass) src/mn.mnd check > exits 0 on tests/corpus/invalid-utf8.mnd [357.65ms]
+(pass) src/mn.mnd check > exits 1 with a diagnostic on a parse error [299.76ms]
+(pass) src/mn.mnd check > exits 1 with a diagnostic on a casing error [303.81ms]
+(pass) src/mn.mnd check > exits 2 on a missing file [293.06ms]
+(pass) src/mn.mnd check > exits 2 with usage on missing arguments [287.98ms]
+(pass) src/mn.mnd check > --dump-after=reader dumps forms to stderr and still checks [382.75ms]
+(pass) src/mn.mnd emit > writes a raw bitcode module to an explicit output path [442.19ms]
+(pass) src/mn.mnd emit > defaults the output path to <file>.bc when none is given [469.06ms]
+
+../tests/phase2/emit-link.test.ts:
+(pass) emit -> clang -> run (Goal B smoke) > hello.mnd's emitted module links and exits 0 [2096.71ms]
+
+../tests/phase2/typecheck.test.ts:
+(pass) src/mn.mnd check — typer wired after desugar > --dump-after=type dumps the post-typecheck forms on success [325.86ms]
+(pass) src/mn.mnd check — typer wired after desugar > --dump-after=type never fires when typechecking fails [300.37ms]
+(pass) src/mn.mnd check — typer wired after desugar > still fails a desugar error before the typer ever runs [297.15ms]
+
+../tests/phase2/static-pool.test.ts:
+(pass) static pool objects > literals are aligned, deduped, and sorted; None is the runtime singleton [467.98ms]
+
+../tests/phase2/pool.test.ts:
+(pass) src/mn.mnd emit — pool collection wired ahead of lowering > emit still succeeds on hello.mnd once pool collection runs first [446.62ms]
+
+../tests/phase2/desugar.test.ts:
+(pass) src/mn.mnd check — desugar wired after casing > accepts and/or/cond/when/while sugar [637.57ms]
+(pass) src/mn.mnd check — desugar wired after casing > --dump-after=reader dumps the original, un-expanded forms [1090.42ms]
+(pass) src/mn.mnd check — desugar wired after casing > --dump-after=desugar dumps forms with sugar heads fully expanded [1001.03ms]
+(pass) src/mn.mnd check — desugar wired after casing > bracket lists still typecheck [711.04ms]
+(pass) src/mn.mnd check — desugar wired after casing > still fails a parse error before desugar ever runs [308.30ms]
+(pass) src/mn.mnd check — desugar wired after casing > still fails a casing error before desugar ever runs [301.75ms]
+
+../tests/phase2/float-text.test.ts:
+(pass) float-text vectors (LANG-02) > TypeScript formatFloat matches every vector [6.15ms]
+(pass) float-text vectors (LANG-02) > read(show(x)) recovers bits for every vector [0.41ms]
+(pass) float-text C fixture > mn_format_float matches every vector [786.11ms]
+
+../tests/phase2/determinism.test.ts:
+(pass) §2.11 determinism > O: map keys are sorted, not insertion order [10.58ms]
+(pass) §2.11 determinism > I: an absolute path and an alias name are absent from bitcode [2224.03ms]
+(pass) §2.11 determinism > T: one float spelling per bit pattern, and -0.0 stays distinct [5.58ms]
+(pass) §2.11 determinism > A: overflow wraps and division by zero panics [4.52ms]
+(pass) §2.11 determinism > B: extern is confined to seam modules or /ffi/ trees [16.76ms]
+(pass) §2.11 determinism > S: the hash mix is a source constant [0.12ms]
+(pass) §2.11 determinism > no evaluated value is the empty word, and dump does not spell it [0.58ms]
+(pass) §2.11 determinism > dump stays on stderr and out of stdout data [1013.52ms]
+
+../tests/io/vfs.test.ts:
+(pass) io hermetic > write then read [3.20ms]
+(pass) live host > writeStdout goes to the sink immediately [0.13ms]
+
+../tests/negative/both-typers.test.ts:
+(pass) host diagnose and src/mn.mnd check agree > bad-casing.mnd [357.28ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-desugar-arity.mnd [361.75ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-desugar-cond-clause.mnd [374.91ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-desugar-cond-else.mnd [302.19ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-desugar-when.mnd [301.00ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-float.mnd [345.90ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-int64.mnd [331.50ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-match-arity.mnd [307.70ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-match-product.mnd [361.75ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-named-field.mnd [352.95ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-named-variant.mnd [335.68ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-parse.mnd [317.15ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-pub-private.mnd [319.74ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-qualified-ctor.mnd [3976.70ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-ques-type.mnd [336.39ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-fixed.mnd [345.82ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-lambda.mnd [345.66ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-position.mnd [344.84ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-spread.mnd [332.02ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-type.mnd [341.10ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-rest-wrap.mnd [333.79ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-type-duplicate.mnd [342.45ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-type-if-nonbool.mnd [351.87ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-type-unbound.mnd [338.02ms]
+(pass) host diagnose and src/mn.mnd check agree > bad-untyped-param.mnd [308.05ms]
+(pass) host diagnose and src/mn.mnd check agree > parse-unclosed.mnd [291.53ms]
+(pass) host diagnose and src/mn.mnd check agree > type-exhaustive.mnd [349.51ms]
+(pass) host diagnose and src/mn.mnd check agree > type-mismatch-bool.mnd [334.64ms]
+
+../tests/negative/diagnostics.test.ts:
+(pass) negative diagnostics > E_PARSE_UNCLOSED [0.58ms]
+(pass) negative diagnostics > E_TYPE_MISMATCH formatted [0.14ms]
+(pass) negative diagnostics > E_TYPE_EXHAUSTIVE names missing ctor [0.15ms]
+(pass) negative diagnostics > a bar that is not indented under cond is a parse error [0.08ms]
+(pass) an unknown type annotation is reported once [0.12ms]
+(pass) no negative fixture throws with a live host [13.35ms]
+
+../tests/http/http.test.ts:
+(pass) Build F http > native: HTTP server + client round-trip (ephemeral port) [9403.62ms]
+(pass) Build F http > native: HTTP hygiene (headers, limits, ports, deadlines) [10458.28ms]
+
+../tests/task/task.test.ts:
+(pass) Build D tasks > interpreter: Task spawn/join/yield/cancel/scope [59.44ms]
+(pass) Build D tasks > interpreter: wait-cell notify-before-wait [51.54ms]
+(pass) Build D tasks > native: Task API under GC stress [3173.29ms]
+(pass) Build D tasks > native: wait-cell under GC stress [3285.09ms]
+(pass) Build D tasks > interpreter: sleep-ms and join-timeout (CONC-02) [56.25ms]
+(pass) Build D tasks > native: sleep-ms and join-timeout (CONC-02) [3172.02ms]
+
+../tests/semantic/prelude.test.ts:
+(pass) std/basics > not is in scope without an import [2.66ms]
+
+../tests/actor/actor.test.ts:
+(pass) Build E actors > interpreter: mailbox + Actor.call + death + registry + escalate [87.02ms]
+(pass) Build E actors > interpreter: bounded mailbox block-on-full [71.17ms]
+(pass) Build E actors > native: actor acceptance [7356.00ms]
+(pass) Build E actors > native: bounded mailbox block-on-full [6357.63ms]
+(pass) Build E actors > interpreter: close wakes every waiter (CONC-01) [95.17ms]
+(pass) Build E actors > native: close wakes every waiter under GC stress (CONC-01) [6369.06ms]
+(pass) Build E actors > interpreter: mailbox timeouts (CONC-02) [74.48ms]
+(pass) Build E actors > native: mailbox timeouts (CONC-02) [6174.44ms]
+(pass) Build E actors > interpreter: call does not hang on actor death (CONC-05) [87.15ms]
+(pass) Build E actors > native: call does not hang on actor death (CONC-05) [6747.06ms]
+(pass) Build E actors > native: call death under GC stress (CONC-05) [6483.73ms]
+
+../tests/supervisor/supervisor.test.ts:
+(pass) Build F supervisor > native: start-children / restart / stop [7033.37ms]
+
+../tests/unit/reader/fuzz.test.ts:
+(pass) fuzz: read never throws > 1000 random byte buffers [6.32ms]
+(pass) fuzz: read never throws > 1000 random buffers via readAll [2.76ms]
+
+../tests/unit/reader/casing.test.ts:
+(pass) checkCasing > valid defn [0.13ms]
+(pass) checkCasing > valid polymorphic defn [0.04ms]
+(pass) checkCasing > defn with Upper function name fails [0.04ms]
+(pass) checkCasing > valid defrec [0.04ms]
+(pass) checkCasing > defrec with lower type name fails [0.04ms]
+(pass) checkCasing > defrec with Upper field fails [0.05ms]
+(pass) checkCasing > valid variant [0.05ms]
+(pass) checkCasing > variant with lower constructor fails [0.06ms]
+(pass) checkCasing > type params must be lower [0.06ms]
+(pass) checkCasing > valid alias [0.14ms]
+(pass) checkCasing > alias with lower name fails [0.03ms]
+(pass) checkCasing > unknown heads are skipped [0.02ms]
+
+../tests/unit/reader/roundtrip.test.ts:
+(pass) read/print round-trip > empty list () [0.47ms]
+(pass) read/print round-trip > whitespace-only is an error for read [0.02ms]
+(pass) read/print round-trip > nested empty lists [0.09ms]
+
+../tests/unit/reader/lists.test.ts:
+(pass) lists > infix call lowers to a paren [0.26ms]
+(pass) lists > bracket list distinct from a call [0.05ms]
+(pass) lists > nested type parameters round-trip [0.33ms]
+(pass) lists > unclosed paren is an error [0.06ms]
+(pass) lists > unclosed bracket is an error [0.04ms]
+
+../tests/unit/reader/surface.test.ts:
+(pass) infix surface > binding and test blocks put the opening brace after equals [0.87ms]
+(pass) infix surface > arithmetic lowers left-associative with precedence [0.17ms]
+(pass) infix surface > calls, lists, and quotes [0.27ms]
+(pass) infix surface > cond arms sit under the keyword and a missing else is unit [0.42ms]
+(pass) infix surface > record, variant, and alias [0.33ms]
+(pass) infix surface > a parameter-list let is legal below column 0 [0.26ms]
+(pass) infix surface > a bar at the beginning of a line is not an if else [0.06ms]
+(pass) infix surface > :: is right-associative cons in expressions and patterns [0.23ms]
+(pass) infix surface > named record patterns and multi-value match round-trip [0.35ms]
+(pass) infix surface > |> is one token, needs whitespace, and an arm bar stays a bar [0.08ms]
+(pass) infix surface > |> binds looser than + and associates to the left [0.12ms]
+(pass) infix surface > operators need whitespace and bangs stay final [0.03ms]
+(pass) infix surface > tabs in the indent are a lexical error [0.02ms]
+(pass) infix surface > unclosed delimiters say unclosed [0.12ms]
+(pass) infix surface > projection and qualified import round-trip [0.29ms]
+(pass) infix surface > qualified type names round-trip [0.11ms]
+(pass) infix surface > qualified constructor patterns round-trip [0.19ms]
+(pass) infix surface > a chained field is nested projection [0.06ms]
+(pass) infix surface > kebab-case and glued signs stay one token [0.07ms]
+(pass) map literals and question > empty map, pairs, spreads, and question round-trip [0.26ms]
+(pass) map literals and question > annotated and patterned fn round-trip [0.33ms]
+(pass) map literals and question > a brace around one expression stays a block [0.07ms]
+(pass) map literals and question > question is looser than pipe and associates right [0.03ms]
+(pass) map literals and question > question and fat arrow need whitespace on both sides [0.08ms]
+(pass) map literals and question > a map entry needs a value [0.02ms]
+(pass) caml tuples > product types, literals, and projection round-trip [0.19ms]
+(pass) caml tuples > tuple patterns in match arms [0.08ms]
+(pass) missing if else > a Unit arm may omit else [0.10ms]
+(pass) missing if else > a non-Unit arm without else is a type error [0.07ms]
+
+../tests/unit/reader/corpus.test.ts:
+(pass) corpus round-trip > buffer-literal.mnd [0.52ms]
+(pass) corpus round-trip > comments-and-bools.mnd [0.38ms]
+(pass) corpus round-trip > determinism.mnd [0.84ms]
+(pass) corpus round-trip > float-text.mnd [0.95ms]
+(pass) corpus round-trip > invalid-utf8.mnd [0.27ms]
+(pass) corpus round-trip > map-persist.mnd [0.41ms]
+(pass) corpus round-trip > show.mnd [1.10ms]
+(pass) corpus round-trip > spec-examples.mnd [0.97ms]
+(pass) corpus round-trip > static-pool.mnd [0.41ms]
+(pass) corpus round-trip > tuples.mnd [0.57ms]
+
+../tests/unit/reader/atoms.test.ts:
+(pass) symbols and ! hygiene > reads identifiers [0.07ms]
+(pass) symbols and ! hygiene > trailing ! is allowed [0.03ms]
+(pass) symbols and ! hygiene > ! only as final character [0.03ms]
+(pass) symbols and ! hygiene > field name with trailing colon [0.03ms]
+(pass) symbols and ! hygiene > a bare arrow is not an identifier [0.03ms]
+(pass) symbols and ! hygiene > round-trip symbols [0.10ms]
+(pass) integers > decimal ints as bigint [0.02ms]
+(pass) integers > negative ints [0.05ms]
+(pass) integers > wraps to 63-bit signed [0.03ms]
+(pass) integers > round-trip ints [0.05ms]
+(pass) bools > true and false [0.05ms]
+(pass) bools > round-trip [0.02ms]
+(pass) strings > empty string [0.02ms]
+(pass) strings > backslash and quote [0.07ms]
+(pass) strings > named escapes [0.03ms]
+(pass) strings > unicode scalar escapes encode UTF-8 [0.27ms]
+(pass) strings > dollar is a byte, not interpolation [0.02ms]
+(pass) strings > a raw newline inside quotes is a newline byte [0.01ms]
+(pass) strings > an escaped newline round-trips through the raw show spelling [0.03ms]
+(pass) strings > invalid escape is an error [0.08ms]
+(pass) strings > raw non-UTF-8 bytes [0.03ms]
+(pass) strings > NUL inside string [0.03ms]
+(pass) floats > decimal float [0.01ms]
+(pass) floats > exponent [0.01ms]
+(pass) floats > negative zero round-trips distinctly [0.03ms]
+(pass) floats > nan / inf / -inf literals (LANG-02) [0.03ms]
+(pass) character literals > one scalar between quotes [0.19ms]
+(pass) character literals > escapes [0.10ms]
+(pass) character literals > an unclosed quote is a symbol [0.10ms]
+(pass) character literals > empty quotes are rejected [0.03ms]
+(pass) comments > line comments are skipped [0.02ms]
+(pass) shebang > a leading shebang is ignored and the next line keeps its number [0.07ms]
+(pass) shebang > a shebang program matches the same program without it [0.07ms]
+(pass) shebang > a shebang with no following program is an empty file [0.01ms]
+(pass) shebang > a hash that is not the first two bytes is an error [0.01ms]
+
+../tests/unit/host/seam.test.ts:
+(pass) tier-0 host seam > arg-count and arg read host argv [7.28ms]
+(pass) tier-0 host seam > read-file / write-file over virtual fs [6.45ms]
+(pass) tier-0 host seam > read-file missing path is Err NotFound [4.34ms]
+(pass) tier-0 host seam > write to fd 1 reaches stdout [4.70ms]
+(pass) tier-0 host seam > exit truncates to 8 bits and surfaces exitCode [7.03ms]
+(pass) tier-0 host seam > getenv, exists, and rename match the runtime Result shapes [4.66ms]
+(pass) tier-0 host seam > rename of a missing path is Err NotFound [4.25ms]
+(pass) tier-0 host seam > seam names typecheck through their modules [1.34ms]
+(pass) tier-0 host seam > mapNodeErrno covers IoError cases [0.11ms]
+(pass) CLI argv after -- > parseCliArgs splits program args at -- [0.14ms]
+(pass) CLI argv after -- > parseCliArgs without -- yields empty argv [0.04ms]
+
+../tests/unit/host/extern-lint.test.ts:
+(pass) extern seam > extern appears only in seam modules or /ffi/ trees [28.66ms]
+(pass) extern seam > seam modules declare only mn_*; /ffi/ modules never declare mn_* [15.34ms]
+(pass) published mutation names > stdlib uses only the published ! names [1.98ms]
+
+../tests/unit/host/spawn.test.ts:
+(pass) spawn helpers > bare names resolve to ./name [0.04ms]
+(pass) spawn helpers > empty argv and NUL bytes are InvalidArgument [0.12ms]
+(pass) spawn > disabled host returns Unsupported [1.52ms]
+(pass) spawn > spawn and spawn-capture typecheck [0.66ms]
+
+../tests/unit/interp/modules.test.ts:
+(pass) modules > import brings in pub defn [1.01ms]
+(pass) modules > private defn is not visible to importer [0.51ms]
+(pass) modules > import cycle is diagnosed [0.37ms]
+(pass) modules > missing import is diagnosed [0.21ms]
+(pass) modules > extern outside seam and /ffi/ modules is an error [0.27ms]
+(pass) modules > extern is allowed in /ffi/ module with non-mn_* symbol [0.36ms]
+(pass) modules > FFI module must not declare mn_* [0.20ms]
+(pass) modules > extern is allowed in seam module path [0.99ms]
+(pass) modules > pub signature must not mention a private nominal type [0.25ms]
+(pass) modules > std/basics is in scope without an import [0.32ms]
+(pass) modules > only the entry module's main runs [1.02ms]
+(pass) modules > a pub signature may name an imported public type [0.39ms]
+(pass) modules > pub import re-exports one type and its constructors [0.52ms]
+(pass) modules > pub import of a whole module re-exports its names [0.47ms]
+(pass) modules > pub import of a missing name is an error [0.39ms]
+
+../tests/unit/interp/eval.test.ts:
+(pass) builtins Map > persistent: set does not alias [0.04ms]
+(pass) builtins Map > keys are sorted by key order [0.06ms]
+(pass) builtins Map > set is O(log n): 100k inserts within budget [75.32ms]
+(pass) builtins StringBuffer > copy-on-write after to-str [0.18ms]
+(pass) builtins StringBuffer > take-str transfers storage [0.03ms]
+(pass) evaluator depth > non-tail recursion of 20k frames stays within memory [27.47ms]
+(pass) evaluator depth > record field projection [0.46ms]
+(pass) evaluator depth > a user lex-peek is not the compiler lexer [0.11ms]
+(pass) evaluator depth > builds and sizes a 10k-element list [30.57ms]
+(pass) intrinsics via run > show int [0.40ms]
+(pass) intrinsics via run > print writes Str bare, no newline [0.20ms]
+(pass) intrinsics via run > println appends newline [0.08ms]
+(pass) intrinsics via run > print zero args writes nothing; println writes newline [0.08ms]
+(pass) intrinsics via run > print mixes Str raw and show of Int [0.06ms]
+(pass) intrinsics via run > show still quotes Str [0.05ms]
+(pass) intrinsics via run > map literal, spread, and short-circuit question [3.86ms]
+(pass) intrinsics via run > map round trip [3.47ms]
+(pass) virtual fs > list-dir is sorted [0.53ms]
+(pass) virtual fs > read missing file [0.03ms]
+(pass) negative fixtures (formatted) > type error golden shape [0.34ms]
+
+../tests/unit/interp/accel.test.ts:
+(pass) stage0 shortcuts > bitsink-write-fixed packs low bits then flushes a byte [0.18ms]
+(pass) stage0 shortcuts > line-search counts starts at or before the offset [0.12ms]
+
+../tests/unit/interp/imports.test.ts:
+(pass) import specifiers > std/ names the shipped file [0.02ms]
+(pass) import specifiers > a relative spec stays beside the importer [0.02ms]
+(pass) import specifiers > github: names a cache file and rejects a second version [0.19ms]
+(pass) import specifiers > std/basics is in scope without an import [0.59ms]
+(pass) import specifiers > a qualified import binds the alias and hides the bare name [1.06ms]
+(pass) import specifiers > a qualified std/result import resolves and-then [4.65ms]
+(pass) import specifiers > a record field is selected by declaration order [2.07ms]
+(pass) import specifiers > a bare std/list import loads the library [7.19ms]
+(pass) import specifiers > two github versions are an error and do not fetch [0.53ms]
+
+../tests/unit/diagnostic/format.test.ts:
+(pass) line map > maps offsets to 1-based line/col in bytes [0.05ms]
+(pass) line map > invalid UTF-8 still yields stable columns [0.02ms]
+(pass) formatDiagnostic > formats a parse error with underline (golden) [0.11ms]
+(pass) formatDiagnostic > formats with a note span [0.05ms]
+
+../tests/unit/cli/guard.test.ts:
+(pass) CLI internal error guard > formatInternalError is a single line by default [0.09ms]
+(pass) CLI internal error guard > formatInternalError appends stack when requested [0.03ms]
+(pass) CLI internal error guard > withInternalGuard maps unexpected throws to exit 2 [0.07ms]
+(pass) CLI internal error guard > withInternalGuard does not catch a clean action [0.03ms]
+
+../tests/unit/type/qualified-ctor.test.ts:
+(pass) aliased imports and constructors > qualified constructors typecheck and evaluate [19.29ms]
+(pass) aliased imports and constructors > constructors are not in unqualified scope [12.84ms]
+(pass) aliased imports and constructors > qualified types and patterns typecheck and evaluate [28.89ms]
+(pass) native aliased constructors > mn run and mn build agree on qualified constructors [9238.58ms]
+
+../tests/unit/type/typecheck.test.ts:
+(pass) typer > type mismatch reports E_TYPE_MISMATCH with span [0.97ms]
+(pass) typer > question on an Int is a type error [0.20ms]
+(pass) typer > unbound variable [0.10ms]
+(pass) typer > if requires Bool [3.84ms]
+(pass) typer > non-exhaustive match names missing ctor [0.21ms]
+(pass) typer > show rejects Ref [0.16ms]
+(pass) typer > print rejects non-showable Ref [0.05ms]
+(pass) typer > built-in constructors typecheck as expressions [0.20ms]
+(pass) typer > built-in constructors in typed defn bodies [0.11ms]
+(pass) typer > loop/recur sum-to typechecks (spec §2.4) [0.12ms]
+(pass) typer > recur arity must match loop bindings [0.09ms]
+(pass) typer > recur outside loop is an error [0.04ms]
+(pass) typer > sequential let in defn body scopes over later forms [0.08ms]
+(pass) typer > count-down (spec §2.4) typechecks [0.11ms]
+(pass) typer > top-level sequential let scopes over later forms [0.03ms]
+(pass) typer > forward reference to later defn typechecks [0.06ms]
+(pass) typer > mutual recursion typechecks [0.06ms]
+(pass) pipeline diagnose > syntax error stops before type [0.04ms]
+(pass) pipeline diagnose > casing error [0.06ms]
+(pass) run > evaluates arithmetic [0.13ms]
+(pass) run > division by zero panics [0.21ms]
+(pass) run > defn and call [0.10ms]
+(pass) run > closures [0.13ms]
+(pass) run > ref mutation [0.09ms]
+(pass) run > match variants [0.19ms]
+(pass) run > built-in constructors evaluate [0.26ms]
+(pass) run > loop/recur sum-to evaluates [0.15ms]
+(pass) run > sequential let in defn body evaluates [0.13ms]
+(pass) run > count-down (spec §2.4) evaluates [0.14ms]
+(pass) run > top-level sequential let evaluates [0.05ms]
+(pass) run > forward reference to later defn evaluates [0.10ms]
+(pass) run > mutual recursion evaluates with base case [0.18ms]
+(pass) run > a record may mention itself [0.09ms]
+(pass) run > two types in one file may mention each other [0.18ms]
+(pass) run > a second definition of a type is an error [0.05ms]
+(pass) run > named record pattern binds the named fields [0.26ms]
+(pass) run > unknown record field is a type error [0.09ms]
+(pass) run > duplicate record field is an error [0.10ms]
+(pass) run > a named pattern on a variant is a type error [0.08ms]
+(pass) run > match on two lists [0.74ms]
+(pass) run > non-exhaustive multi-value match is an error [0.10ms]
+(pass) run > multi-value match guard [0.45ms]
+(pass) run > tuple literal, projection, and product type [0.25ms]
+(pass) run > tuple pattern in match, let, and params [0.56ms]
+(pass) run > multi-scrutinee match does not require a product [0.11ms]
+(pass) run > rejects .0 and a trailing star in a product type [0.29ms]
+(pass) run > annotated lambda and expected-type projection [0.37ms]
+(pass) run > fn param patterns [0.13ms]
+(pass) run > question on Result defaults like Maybe [0.09ms]
+(pass) run > mixed fn annotations are a parse error [0.06ms]
+
+../tests/unit/desugar/rest.test.ts:
+(pass) rest parameters > literals, one element, and the empty call [9.82ms]
+(pass) rest parameters > splices a list, with elements before or after it [12.77ms]
+(pass) rest parameters > a fixed parameter stays in front of the rest [10.03ms]
+(pass) rest parameters > an imported rest function packs in the caller [0.66ms]
+(pass) rest parameters > negative fixtures report the rest and spread codes [0.54ms]
+
+../tests/unit/desugar/desugar.test.ts:
+(pass) desugar > and and or desugar to if [0.13ms]
+(pass) desugar > arithmetic and comparisons expand to binary calls [0.41ms]
+(pass) desugar > a bracket list desugars to Cons/Nil, including inside match [0.05ms]
+(pass) desugar > a type-parameter bracket is not a list literal [0.04ms]
+(pass) desugar > pub let keeps its type-parameter bracket [0.08ms]
+(pass) desugar > |> appends the left value as the last argument [0.16ms]
+(pass) desugar > a map literal becomes map-set and a spread mentions map-keys once [0.25ms]
+(pass) desugar > question stays a core form for the typer to expand [0.03ms]
+(pass) desugar > a bare name is not a pipe target [0.06ms]
+
+../tests/unit/repo/license.test.ts:
+(pass) repository licence > LICENSE is the MIT text with the copyright holder [0.28ms]
+(pass) repository licence > the package and README declare MIT [0.47ms]
+
+../tests/unit/repo/next.test.ts:
+(pass) backlog next > parses the real backlog table [0.64ms]
+(pass) backlog next > starts only fully unblocked rows in the current phase [0.81ms]
+(pass) backlog next > treats wontfix as satisfied and todo as startable [0.06ms]
+(pass) backlog next > reports a cycle instead of pretending its members can start [0.04ms]
+(pass) backlog next > --all ignores the phase gate [0.05ms]
+(pass) backlog next > formats sections without colour codes when colour is off [0.20ms]
+(pass) backlog next > says so when everything is done [0.02ms]
+
+ 415 pass
+ 0 fail
+ 9817 expect() calls
+Ran 415 tests across 55 files. [258.13s]
+
+# exit 0

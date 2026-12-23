@@ -1,0 +1,26 @@
+[
+  {
+    "id": "AC1",
+    "text": "Public request-reading paths enforce limits during accumulation and have an explicit deadline contract (CONC-02)."
+  },
+  {
+    "id": "AC2",
+    "text": "Header size is measured only through the header terminator; body limits apply separately."
+  },
+  {
+    "id": "AC3",
+    "text": "The same message delivered under multiple chunk partitions — including combined headers/body near the cap — is accepted or rejected identically."
+  },
+  {
+    "id": "AC4",
+    "text": "Client response parsing respects configured response header counts and other applicable client limits (`Limits`), not a hardcoded 1000."
+  },
+  {
+    "id": "AC5",
+    "text": "Reserved outgoing headers (`Host`, `Content-Length`, and any others the serializer owns) are normalized or replaced case-insensitively; emit one authoritative value where applicable."
+  },
+  {
+    "id": "AC6",
+    "text": "Regressions cover conflicting-case serialization, exact-boundary, oversized-header, slow-peer and client-response-limit cases."
+  }
+]

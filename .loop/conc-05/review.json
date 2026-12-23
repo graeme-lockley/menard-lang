@@ -1,0 +1,37 @@
+{
+  "satisfied": true,
+  "criteria": [
+    {
+      "criterion": "An actor that returns (normal death) between receive and reply makes Actor.call return Err(ActorDead) promptly, not hang.",
+      "status": "met",
+      "evidence": "tests/actor/call-death.mnd:22-43 die-after-receive; stdlib/actor.mnd:247-251 finish-actor/run-pending; stdlib/actor.mnd:379-400 call registers close(reply) hook"
+    },
+    {
+      "criterion": "An actor cancelled during a request makes Actor.call return Err(ActorCancelled) or Err(ActorDead) (documented which), promptly.",
+      "status": "met",
+      "evidence": "docs/stdlib.md:377-380 documents ActorDead; stdlib/actor.mnd:321-329 cancel runs pending first; tests/actor/call-death.mnd:45-88 serve + serve-state assert flag-dead"
+    },
+    {
+      "criterion": "A caller cancelled while waiting on the reply leaves no message in the actor's queue and closes the reply mailbox.",
+      "status": "met",
+      "evidence": "stdlib/actor.mnd:389-394 close+drop-ask-for-reply; tests/actor/call-death.mnd:90-128 Ask dropped (probe Ok(2)); tests/actor/call-death.mnd:130-167 inflight reply send → ActorDead"
+    },
+    {
+      "criterion": "serve/serve-state cannot leak a reply mailbox on normal return, cancellation, or a panic (panic is process-fatal; state the rule).",
+      "status": "met",
+      "evidence": "stdlib/actor.mnd:403-415,454-469 pending hook around handle+send; finish-actor on Err paths; docs/stdlib.md:384-386 and docs/decisions.md:44 panic rule"
+    },
+    {
+      "criterion": "Tests use a wait cell, not sleep; native and interpreter agree; MENARD_GC_STRESS=1 passes.",
+      "status": "met",
+      "evidence": "tests/actor/call-death.mnd Sched.wait-new/notify/wait only; tests/actor/actor.test.ts:146-176 interpreter + native + MENARD_GC_STRESS=1 assert CALL_DEATH_EXPECTED"
+    },
+    {
+      "criterion": "docs/stdlib.md Actor section states exact call failure semantics; e-actors Lifecycle updated; decisions.md records the mechanism.",
+      "status": "met",
+      "evidence": "docs/stdlib.md:377-389; docs/design/builds/e-actors.md:33-41; docs/decisions.md:31-55; docs/backlog.md:43 CONC-05 done"
+    }
+  ],
+  "gaps": [],
+  "notes": "Per-Pid pending reply-close hooks (no global registry) in stdlib/actor.mnd; prior review gaps (yield-n sync, serve ActorDead skipping finish-actor, docs pointing at private register-pending) are fixed. Fixture assertions print 1/0 flags and would hang or print -1/0 under the old behaviour. Pure Menard stdlib so interpreter and native share one path. This review session could not re-execute bun/shell (invocations rejected); verdict is from code and test inspection only."
+}

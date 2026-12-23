@@ -1,0 +1,500 @@
+[10:59:16 +00:00] Menard loop — LANG-03: Make Float orderable with one consistent total order
+[10:59:16 +00:00] branch fix/lang-03-make-float-orderable-with-one-consistent from main
+
+=== select LANG-03 ===
+[10:59:16 +00:00] LANG-03 — Make Float orderable with one consistent total order (Language, P0, #14)
+
+=== branch fix/lang-03-make-float-orderable-with-one-consistent ===
+
+=== plan ===
+[10:59:16 +00:00] $ cursor-agent -p --plan <5008 char prompt>
+  [cursor] model Auto
+I'll research the scoped files, related tests, and the review/backlog anchors so the plan matches the LANG-03 contract.
+  → mcp
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: gh issue view 14 --json title,body,labels,state 2>/dev/null; rg -n "LANG-03|Float.*order" docs/backlog.md docs/decisions.md docs/menard-spec…
+  → task
+  → task
+  → grep: runtime
+  → grep: host/src/type
+  → grep: src/type
+  → glob: **/*orderable*
+  → glob: **/*float*
+Host typer already allows `Float`; native still rejects it. Digging into equality, fixtures, and the LANG-02 pattern next.
+  → read: runtime/src/equal.c
+  → read: host/src/interp/derive.ts
+  → read: host/src/type/check.ts
+  → read: src/type/types.mnd
+  → grep: tests
+  → grep: docs
+  → grep: runtime
+  → read: runtime/src/map.c
+  → read: host/src/interp/derive.ts
+  → grep: host/src/interp
+  → grep: tests
+  → grep: docs/menard-spec.md
+  → grep: docs/guide.md
+  → glob: **/tests/negative/**
+  → read: docs/menard-spec.md
+  → grep: docs/menard-spec.md
+  → grep: docs/decisions.md
+  → grep: stdlib
+  → grep: host/src
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: tests/corpus/float-text.mnd
+  → read: tests/negative/both-typers.test.ts
+  → grep: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → read: runtime/src/str.c
+  → grep: stdlib/json.mnd
+  → grep: src/pool
+  → grep: host/src/reader
+  → read: docs/decisions.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: Makefile
+  → read: host/src/builtins/collections.ts
+  → read: host/src/builtins/collections.ts
+  → read: host/src/type/check.ts
+  → grep: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → read: src/pool/float-bits.mnd
+  → grep: tests
+  → read: tests/corpus/oracle.test.ts
+  → grep: docs/guide.md
+  → grep: docs/menard-spec.md
+  → grep: docs
+  → read: host/src/interp/eval.ts
+  → grep: host/src/interp/eval.ts
+  → read: docs/guide.md
+  → grep: AGENTS.md
+  → read: Makefile
+  → grep: tests
+  → read: runtime/src/float_text.c
+  → grep: runtime
+  → grep: stdlib/map.mnd
+  → read: stdlib/map.mnd
+  → grep: host/src/type/check.ts
+  → read: docs/backlog.md
+  → await
+I have enough of the runtime/typer mismatch and LANG-02 patterns to commit to a concrete plan.
+  → read: examples/float-ops.mnd
+  → grep: tests/phase2
+  → read: docs/menard-spec.md
+  → grep: host/src/interp
+[11:02:36 +03:20]   … still running (0m22s)
+[11:02:56 +03:40]   … still running (0m42s)
+[11:03:36 +04:20]   … still running (0m27s)
+Retrying the plan with cleaner formatting after the tool rejected the first payload.
+  → plan
+The [runtime exploration](12c2d361-fe53-452f-a795-be5c6c33fabf) and [typing/docs exploration](bb68116f-f0f4-45e7-a456-d2ed073a18b6) results match the plan already on file — including `box_float` NaN canonicalisation, monotonic `cmp_float`, host `compareValue`/`collections` consolidation, `TFloat -> true`, Float-only `key_cmp`, and corpus/negative coverage. No plan revision needed.
+  ← success in 282s
+
+=== implement ===
+[11:04:03 +04:46] $ cursor-agent -p --force <2555 char prompt>
+  [cursor] model Auto
+I'll implement LANG-03 against the review contract. First I'll read the acceptance criteria and the related runtime/typing anchors.
+  → read: /Users/graemelockley/.agents/skills/tdd/SKILL.md
+  → mcp
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: **/2026-10-24-build-f.md
+  → glob: **/backlog.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: **/*float*order*
+  → glob: **/*LANG-03*
+  → shell: git log --oneline -5 && git status && ls docs/plans 2>/dev/null; ls .cursor 2>/dev/null; find . -name '*lang-03*' -o -name '*LANG-03*' 2>/de…
+  → glob: .loop/lang-03/**/*
+  → glob: .loop/lang-03-dry/**/*
+  → mcp
+  → shell: ls -la .loop/lang-03 .loop/lang-03-dry 2>/dev/null; ls -la .loop/ 2>/dev/null | head -40
+  → task
+[11:05:03 +05:46]   … still running (0m31s)
+  → read: .loop/lang-03/plan.md
+  → read: .loop/lang-03/run.log
+  → grep: .loop/lang-03/cursor-plan.log
+The loop plan is thin — I'll pull the concrete CreatePlan payload and inspect the scoped runtime/typer files directly.
+  → shell: rg -n "CreatePlan|evidence|monotonic|box_float|Acceptance|files to change|Implementation" .loop/lang-03/cursor-plan.log | head -40; python3 …
+  → read: runtime/src/equal.c
+  → read: host/src/interp/derive.ts
+  → read: src/type/types.mnd
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/agent-tools/5b8e038d-d0b4-4157-9cfa-019a07f179bc.txt
+  → read: runtime/src/str.c
+  → read: runtime/src/map.c
+  → grep: runtime/src/map.c
+  → glob: **/tests/negative/*orderable*
+  → glob: **/tests/corpus/float*
+  → grep: stdlib
+  → shell: python3 <<'PY' import json # Find CreatePlan attempts and final assistant messages with plan content for i,line in enumerate(open('.loop/lan…
+  → grep: tests
+  → grep: docs/guide.md
+  → grep: docs/menard-spec.md
+  → grep: docs/decisions.md
+  → read: tests/corpus/float-text.mnd
+  → shell: gh issue view 14 --json title,body,labels,state 2>/dev/null | head -c 8000; echo; ls tests/negative/ | head -80; rg -n "ORDERABLE|orderable|…
+  → read: docs/menard-spec.md
+  → grep: docs/menard-spec.md
+  → grep: docs/guide.md
+  → read: host/src/builtins/collections.ts
+  → grep: host/src/builtins/collections.ts
+  → read: host/src/builtins/collections.ts
+  → grep: host/src
+  → grep: src
+  → glob: **/float-text*
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → shell: # Extract the CreatePlan from thinking deltas near the end of the plan log python3 <<'PY' import json texts=[] for line in open('.loop/lang-…
+  → shell: python3 <<'PY' import json texts=[] for line in open('.loop/lang-03/cursor-plan.log'): try: o=json.loads(line) except: continue if o.get('ty…
+  → read: docs/decisions.md
+  → read: tests/phase2/float-text.test.ts
+  → read: tests/corpus/oracle.test.ts
+  → grep: tests
+  → grep: host/src/type/check.ts
+  → grep: src
+I have a clear implementation path. Next I'll inspect float creation sites, List.sort, and how builtins are wired so f</f<= land correctly.
+  → grep: stdlib/list.mnd
+  → read: host/src/interp/eval.ts
+  → read: host/src/reader/parse.ts
+  → grep: host/src
+  → grep: runtime
+  → read: docs/menard-spec.md
+  → grep: tests/negative
+  → read: tests/negative/both-typers.test.ts
+  → grep: docs/backlog.md
+  → grep: runtime
+  → read: runtime/include/menard.h
+  → grep: runtime/include
+  → grep: stdlib/json.mnd
+  → read: examples/float-ops.mnd
+  → grep: src/emit
+  → read: docs/backlog.md
+  → grep: docs/guide.md
+  → read: docs/guide.md
+  → grep: src/emit/lower.mnd
+  → grep: host/src/interp/eval.ts
+  → read: src/emit/llvm-ir.mnd
+  → grep: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → shell: ls runtime/fixtures/ 2>/dev/null; ls tests/unit/interp/ 2>/dev/null | head -30; ls tests/phase2/ | head -40; rg -n "compareValue|equalValue|…
+  → grep: host/src/desugar
+  → read: host/src/desugar/desugar.ts
+  → grep: src/desugar/desugar.mnd
+  → read: tests/phase2/derive.test.ts
+  → grep: tests/phase2/derive.test.ts
+  → read: src/pool/float-bits.mnd
+  → read: src/emit/llvm-ir.mnd
+  → read: src/emit/bc-writer.mnd
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → grep: docs/menard-spec.md
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → shell: # Look at recent LANG-02 commit for file list pattern git show --stat a4ae07e | head -60 # Also check if there's a shared float helper file …
+  → read: src/emit/llvm-ir.mnd
+  → read: src/emit/bc-writer.mnd
+  → grep: src/emit/llvm-ir.mnd
+  → read: runtime/include/menard.h
+  → grep: tests/phase2
+  → grep: host/src/interp/pipeline.ts
+  → read: host/src/interp/pipeline.ts
+  → grep: src/mn.mnd
+  → grep: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → grep: stdlib/map.mnd
+  → grep: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → read: tests/negative/bad-type-if-nonbool.mnd
+  → grep: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → shell: # How does Map.empty get orderability checked? Try a quick program cat > /tmp/ref-map.mnd <<'EOF' import std/map as Map let main() -> Int { …
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → shell: # Quick probe: does compare on Ref fail today? ./mn check /tmp/ref-map.mnd 2>&1 | head -20 cat > /tmp/ref-cmp.mnd <<'EOF' let main() -> Int …
+  → shell: ./mn check /tmp/ref-map.mnd 2>&1 | head -20 bun -e ' import { diagnose } from "./host/src/interp/index.ts"; import { createLiveHost } from "…
+  → shell: bun -e ' import { readAll } from "./host/src/reader/index.ts"; import { desugarAll } from "./host/src/desugar/index.ts"; import { packRest }…
+  → grep: host/src/type/check.ts
+  → shell: ./mn check /tmp/ref-map.mnd --dump-after=desugar 2>&1 | rg -n "set|map-set|empty" | head -30 ./mn check /tmp/ref-map.mnd --dump-after=type 2…
+  → shell: # Is f< a valid identifier/call? cat > /tmp/flt.mnd <<'EOF' let main() -> Int { if (f<(1.0, 2.0)) -> 1 | 0 } EOF ./mn check /tmp/flt.mnd 2>&…
+  → read: src/emit/lower.mnd
+  → mcp
+  → read: src/emit/lower.mnd
+I have enough context to implement. Starting with runtime NaN canonicalisation and monotonic `cmp_float`, then host/typer/docs/tests.
+  → todos
+  → read: runtime/src/str.c
+  → grep: runtime/include/menard.h
+  → read: host/src/interp/float-text.ts
+  → read: host/src/interp/eval.ts
+  → read: host/src/interp/eval.ts
+  → read: host/src/interp/eval.ts
+  → edit: runtime/src/str.c
+  → edit: runtime/src/equal.c
+  → edit: runtime/src/equal.c
+  → edit: runtime/src/map.c
+  → edit: runtime/src/map.c
+  → edit: host/src/interp/float-order.ts
+  → edit: host/src/interp/derive.ts
+  → edit: host/src/interp/derive.ts
+  → edit: host/src/builtins/collections.ts
+  → edit: host/src/builtins/collections.ts
+There's a circular import between `derive` and `collections` — I'll have collections use `float-order` directly instead.
+  → edit: host/src/builtins/collections.ts
+  → edit: host/src/builtins/collections.ts
+  → edit: host/src/reader/parse.ts
+  → read: host/src/reader/parse.ts
+  → edit: host/src/reader/parse.ts
+  → edit: host/src/reader/parse.ts
+  → edit: host/src/interp/eval.ts
+  → edit: host/src/interp/eval.ts
+  → edit: host/src/interp/eval.ts
+  → edit: host/src/interp/eval.ts
+  → edit: host/src/interp/eval.ts
+  → read: host/src/interp/eval.ts
+  → grep: host/src/interp/eval.ts
+  → edit: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: src/type/types.mnd
+  → edit: src/type/types.mnd
+  → edit: src/type/check.mnd
+  → edit: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → grep: host/src/type
+  → read: host/src/type/check.ts
+  → grep: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: src/type/check.mnd
+  → grep: src/type/check.mnd
+  → grep: src
+  → edit: src/type/check.mnd
+  → edit: src/emit/lower.mnd
+  → edit: src/emit/lower.mnd
+  → edit: src/emit/lower.mnd
+  → edit: src/emit/lower.mnd
+  → edit: host/src/desugar/desugar.ts
+  → edit: src/desugar/desugar.mnd
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → todos
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → read: docs/guide.md
+  → read: docs/menard-spec.md
+  → edit: docs/guide.md
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → edit: docs/decisions.md
+  → edit: docs/backlog.md
+  → grep: docs/backlog.md
+  → read: docs/backlog.md
+  → grep: tests/unit/repo
+  → read: docs/backlog.md
+  → edit: docs/backlog.md
+  → edit: tests/corpus/float-order.mnd
+  → edit: tests/negative/type-orderable-ref.mnd
+  → edit: tests/negative/type-orderable-fn-key.mnd
+  → edit: tests/negative/type-orderable-ref-key.mnd
+  → edit: tests/phase2/float-order.test.ts
+  → grep: tests
+  → grep: examples
+  → shell: # Targeted checks: unit float-order, negatives, corpus via mn run host bun test tests/phase2/float-order.test.ts 2>&1 | tail -60
+  → read: tests/phase2/fixtures/print-values.mnd
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → shell: python3 - <<'PY' from pathlib import Path t=Path('tests/corpus/float-order.mnd').read_text() print(repr(t[970:1000])) print('---') print(t) …
+  → grep: host/src/reader/lex.ts
+  → read: host/src/reader/lex.ts
+  → shell: bun -e ' import { lex } from "./host/src/reader/lex.ts"; for (const s of ["f<(1.0, 2.0)", "f<=(2.0, 2.0)", "f+(1.0, 2.0)", "f>=(1.0, 1.0)", …
+  → read: host/src/reader/lex.ts
+  → grep: src/reader/read.mnd
+  → edit: host/src/reader/lex.ts
+  → read: src/reader/read.mnd
+  → edit: src/reader/read.mnd
+  → edit: tests/corpus/float-order.mnd
+  → shell: bun -e ' import { lex } from "./host/src/reader/lex.ts"; for (const s of ["f<(1.0, 2.0)", "f<=(2.0, 2.0)", "f+(1.0, 2.0)", "f>=(1.0, 1.0)", …
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → edit: tests/corpus/float-order.mnd
+  → shell: bun test tests/phase2/float-order.test.ts 2>&1 | tail -50
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → grep: tests/corpus
+  → grep: examples
+  → edit: tests/corpus/float-order.mnd
+  → shell: bun test tests/phase2/float-order.test.ts 2>&1 | tail -40
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; for (const s of [ "let main() -> Int { println(1.0 = 1.0) 0 }", "let main() …
+  → grep: docs/syntax.md
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; for (const s of [ `let main() -> Int {\n let a = 1\n println(a == 1)\n 0\n}`…
+  → edit: tests/corpus/float-order.mnd
+  → shell: bun test tests/phase2/float-order.test.ts 2>&1 | tail -50
+  → shell: # Negatives both typers (host path first for speed) bun test tests/negative/both-typers.test.ts 2>&1 | tail -80
+  → shell: # Host run of corpus to see stdout bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/…
+  → shell: # Check if Menard typer itself typechecks / runs on a negative ./mn check tests/negative/type-orderable-ref.mnd 2>&1 | head -30 echo EXIT:$?…
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → edit: src/reader/read.mnd
+  → shell: # Also check check.mnd type errors - the Unit/Int might be from check-map-key bun -e ' import { run } from "./host/src/interp/pipeline.ts"; …
+  → grep: src/reader/read.mnd
+  → shell: python3 - <<'PY' from pathlib import Path t=Path('src/reader/read.mnd').read_text() # find around 21981 print(repr(t[21940:22040])) print('-…
+  → edit: src/reader/read.mnd
+  → shell: bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./host/src/host/index.ts"; import { readFileSy…
+  → shell: bun test tests/negative/both-typers.test.ts -t "type-orderable" 2>&1 | tail -40 make typecheck 2>&1 | tail -40
+  → shell: # Probe Map.set key check in Menard typer bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { createLiveHost } from "./ho…
+  → shell: ./mn check tests/negative/type-orderable-ref-key.mnd --dump-after=desugar 2>&1 | head -5 # Use host dump bun -e ' import { readAll } from ".…
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → grep: src/reader
+  → read: src/type/check.mnd
+  → shell: # Does host callHeadName work - we know host rejects. Difference in Menard? # Simplify negatives to use map-set / bare set which we know wor…
+  → grep: src/type/check.mnd
+  → grep: src
+  → read: src/type/check.mnd
+  → grep: src/type/check.mnd
+  → edit: tests/negative/type-orderable-ref-key.mnd
+  → edit: tests/negative/type-orderable-fn-key.mnd
+  → shell: bun test tests/negative/both-typers.test.ts -t "type-orderable" 2>&1 | tail -30
+  → shell: ./mn check tests/corpus/float-order.mnd 2>&1 | head -20 # Host-interpreted check (new typer) bun -e ' import { run } from "./host/src/interp…
+  → edit: src/type/check.mnd
+  → read: tests/unit/reader/atoms.test.ts
+  → shell: # Verify Map.set project now rejected by Menard after call-head-name fix bun -e ' import { run } from "./host/src/interp/pipeline.ts"; impor…
+  → grep: tests
+  → shell: # Add f<= lex test via quick bun assert; run backlog-check if exists make backlog-check 2>&1 | tail -30 bun -e ' import { lex } from "./host…
+  → edit: tests/unit/reader/atoms.test.ts
+  → shell: bun test tests/unit/reader/atoms.test.ts tests/phase2/float-order.test.ts tests/negative/both-typers.test.ts -t "type-orderable|f<|float-ord…
+  → todos
+  → shell: git status -sb && git diff --stat | tail -40
+## Files changed
+
+**Runtime (order + NaN + Float map keys)**  
+- `runtime/src/str.c` — NaN canonicalisation in `box_float`  
+- `runtime/src/equal.c` — monotonic `cmp_float`; bit `eq_float`  
+- `runtime/src/map.c` — `TAG_FLOAT` keys via `mn_compare`
+
+**Host**  
+- `host/src/interp/float-order.ts` — new shared order/canon helpers  
+- `host/src/interp/derive.ts`, `collections.ts`, `eval.ts`, `reader/parse.ts`, `reader/lex.ts`  
+- `host/src/type/check.ts`, `host/src/desugar/desugar.ts`
+
+**Menard typer / emit / reader**  
+- `src/type/types.mnd`, `src/type/check.mnd` — `TFloat` orderable; `f<`…; Map key check  
+- `src/emit/lower.mnd` — `f<`… → `compare` + Int icmp  
+- `src/reader/read.mnd`, `src/desugar/desugar.mnd`
+
+**Docs**  
+- `docs/menard-spec.md` §2.12 / §2.13 / §6  
+- `docs/guide.md`, `docs/decisions.md`, `docs/backlog.md` (LANG-03 → `done`)
+
+**Tests**  
+- `tests/corpus/float-order.mnd`  
+- `tests/phase2/float-order.test.ts`  
+- `tests/negative/type-orderable-{ref,ref-key,fn-key}.mnd`  
+- `tests/unit/reader/atoms.test.ts`
+
+## Criteria
+
+| Criterion | Evidence |
+|---|---|
+| `compare` vectors (`1.0`/`2.0`, signs, `-0.0`/`0.0`, `nan`, `inf`) | Corpus + host unit; both hosts’ `compareValue` / `cmp_float` |
+| `List.sort` numeric / `-inf…nan` | Corpus stdout under interpreter |
+| `Map` Float keys; `Map.keys` ∥ `compare` | Corpus keys `[-inf, -0.0, 0.0, 1.0, 2.0, nan]` |
+| Record with Float field orderable | `Point` compares in corpus |
+| NaN canon at creation; bits + `show` | `box_float` / `canonicalFloat`; unit + corpus `nan` / `0/0` |
+| `-0.0` ≠ `0.0` in `show` / `=` | Corpus |
+| `f<`/`f<=`/`f>`/`f>=` agree with `compare` | Builtins (host + lower via `compare`); corpus |
+| Spec / guide / decisions | Updated as named |
+| Invert Float `E_TYPE_ORDERABLE`; negatives for Ref/Fn keys | Host accepts Float `compare`; negatives for Ref/`map-set` Fn\|Ref |
+| No `memcmp` float order; §6 hazard | `equal.c` + hazard row |
+
+## Not verified here (driver gates)
+
+- `make`, `make ci`, `./mn test`, `make check-fixed-point` (and native oracle on `float-order.mnd`) — installed `./mn` still has the old lexer/typer; host-interpreted `src/mn.mnd check` accepts the corpus.
+- Full `std/float` module (LIB-01) — only language builtins `f<`…, as planned for LANG-03.
+  ← success in 1032s
+
+=== gate + review (attempt 1) ===
+[11:21:19 +22:03] $ rm -rf ~/.menard (cold gate)
+[11:21:19 +22:03] $ make
+[11:23:36 +24:19]   ok in 2m17s
+[11:23:36 +24:19] $ make ci
+[11:27:48 +28:31]   ok in 4m11s
+[11:27:48 +28:31] $ ./mn test
+[11:28:12 +28:56]   ok in 0m25s
+[11:28:13 +28:56] $ cursor-agent -p --plan <31133 char prompt>
+  [cursor] model Auto
+I'll verify LANG-03 against the acceptance criteria from the code and tests only—reading the key host, runtime, typer, and test files.
+  → mcp
+  → mcp
+  → task
+  → task
+  → task
+[11:29:13 +29:56]   … still running (0m29s)
+[11:29:33 +30:16]   … still running (0m49s)
+[11:29:53 +30:36]   … still running (1m09s)
+[11:30:13 +30:56]   … still running (1m29s)
+[11:30:33 +31:16]   … still running (1m49s)
+Verifying the sharpest gaps myself: corpus assertions, Map keys, variant coverage, and NaN creation paths.
+  → read: tests/corpus/float-order.mnd
+  → read: tests/phase2/float-order.test.ts
+  → read: runtime/src/map.c
+  → grep: host/src/type/check.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: runtime
+  → grep: tests/corpus
+  → read: tests/negative/type-orderable-fn-key.mnd
+  → read: tests/negative/type-orderable-ref-key.mnd
+  → read: tests/negative/type-orderable-ref.mnd
+  → grep: src/pool
+  → grep: stdlib
+  → read: tests/corpus/oracle.test.ts
+  → read: src/pool/float-bits.mnd
+  → grep: host/src/interp/derive.ts
+  → grep: docs/menard-spec.md
+  → read: docs/backlog.md
+Checking one more angle: whether Map.keys expected order is pinned anywhere, and whether `equalValue`/`Object.is` can diverge from bit equality.
+  → grep: tests
+  → read: runtime/src/equal.c
+  → read: runtime/src/str.c
+  → grep: src/type/types.mnd
+  → read: tests/unit/reader/atoms.test.ts
+  → plan
+  ← success in 313s
+
+=== summary ===
+[11:33:30 +34:13] plan       4m46s
+[11:33:30 +34:13] implement  17m17s
+[11:33:30 +34:13] gate 1     6m53s
+[11:33:30 +34:13] review 1   5m17s
+[11:33:30 +34:13] total      34m13s
+Menard loop — LANG-03: Make Float orderable with one consistent total order
+branch fix/lang-03-make-float-orderable-with-one-consistent from main
+
+=== gate + review (attempt 1) ===
+$ rm -rf /Users/graemelockley/.menard
+  ok
+$ make
+  ok
+$ make ci
+  ok
+$ ./mn test
+  ok
+
+=== commit ===
+[fix/lang-03-make-float-orderable-with-one-consistent 2bf5b2b] fix(lang): make Float orderable with one consistent total order (LANG-03)
+ 26 files changed, 492 insertions(+), 49 deletions(-)
+ create mode 100644 host/src/interp/float-order.ts
+ create mode 100644 tests/corpus/float-order.mnd
+ create mode 100644 tests/negative/type-orderable-fn-key.mnd
+ create mode 100644 tests/negative/type-orderable-ref-key.mnd
+ create mode 100644 tests/negative/type-orderable-ref.mnd
+ create mode 100644 tests/phase2/float-order.test.ts
+
+=== pull request ===
+https://github.com/graeme-lockley/menard-lang/pull/49
+
+Done. Artifacts: /Users/graemelockley/Projects/menard-lang/.loop/lang-03

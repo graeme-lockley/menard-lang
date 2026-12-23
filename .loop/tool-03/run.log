@@ -1,0 +1,923 @@
+[19:15:28 +00:00] Menard loop — TOOL-03: Machine-readable diagnostics: --json and a stable schema
+[19:15:28 +00:00] fetched origin/main
+[19:15:28 +00:00] fast-forwarded main
+[19:15:28 +00:00] driver 44141891 · base origin/main
+[19:15:28 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7
+
+=== select TOOL-03 ===
+[19:15:28 +00:00] TOOL-03 — Machine-readable diagnostics: --json and a stable schema (Tooling, P0, )
+
+=== branch fix/tool-03-machine-readable-diagnostics-json-and-a-stable ===
+
+=== plan ===
+[19:15:28 +00:00] $ cursor-agent -p --plan <3727 char prompt>
+  [cursor] model Auto
+I'll read the menard-plan skill and gather the TOOL-03 context from the review, backlog, and current diagnostics/CLI code.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+  → mcp
+Gathering backlog, decisions, and the current diagnostics/CLI shape in parallel.
+  → task
+  → task
+  → grep: docs/backlog.md
+  → grep: docs/decisions.md
+  → glob: **/diagnostic*/**/*
+  → glob: **/docs/{diagnostics,errors,guide}.md
+[19:16:28 +01:00]   … still running (0m35s)
+[19:16:48 +01:20]   … still running (0m55s)
+[19:17:08 +01:40]   … still running (1m15s)
+Checking a few concrete seams: help/notes formatting, panic shape, and whether AGENTS.md exists.
+  → read: host/src/diagnostic/diagnostic.ts
+  → read: host/src/diagnostic/format.ts
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: **/AGENTS.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: host/src/interp/pipeline.ts
+  → read: src/diag/report.mnd
+  → grep: src/mn.mnd
+  → grep: host/src
+  → grep: stdlib
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: host/src/type/check.ts
+  → read: tests/negative/diagnostics.test.ts
+  → grep: host/src
+  → read: host/src/cli/menard.ts
+  → grep: src/type/check.mnd
+  → grep: docs/guide.md
+  → read: host/src/diagnostic/index.ts
+  → grep: src/type/check.mnd
+  → read: stdlib/json.mnd
+  → grep: runtime
+  → read: host/src/interp/pipeline.ts
+  → grep: src/cache
+  → read: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → grep: stdlib/json.mnd
+  → read: runtime/src/panic.c
+  → grep: host/src/type/check.ts
+  → mcp
+[19:19:48 +04:20]   … still running (0m26s)
+I have enough context to lock the schema and evidence table; writing the plan now.
+  → plan
+  ← success in 263s
+
+=== implement ===
+[19:19:56 +04:27] $ cursor-agent -p --force <9049 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and follow it for TOOL-03.
+  → read: .agents/skills/menard-implement/SKILL.md
+Next I'll inspect the review anchor and the existing diagnostic surface so we can implement test-first.
+  → read: .agents/skills/tdd/SKILL.md
+  → glob: host/src/diagnostic/**/*
+  → grep: TOOL-03|tool-03|help\?|formatDiagnostic|Diagnostic
+  → mcp
+  → todos
+  → read: host/src/diagnostic/diagnostic.ts
+  → read: host/src/diagnostic/format.ts
+  → read: host/src/diagnostic/index.ts
+  → read: host/src/diagnostic/line-map.ts
+  → glob: tests/unit/diagnostic/**/*
+  → grep: NULLARY|ORDERABLE|E_TYPE_ARITY|unknown constructor|notes:|help:
+  → grep: --json|json|formatDiagnostic|diagnostics
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: NULLARY|ORDERABLE|E_TYPE_ARITY|unknown constructor|help|notes
+  → grep: report-diagnostic|help|json|MENARD_JSON
+  → grep: Flag\(|mn-flags|--help|check|build|run
+  → read: host/src/cli/menard.ts
+  → read: host/src/cli/args.ts
+  → read: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → glob: **/src/diag/**/*
+  → glob: **/runtime/src/panic.c
+  → grep: nullary|NULLARY|help: remove
+  → grep: function err\(|formatRunErrors|kind.*panic|Panic
+  → read: src/diag/report.mnd
+  → read: runtime/src/panic.c
+  → grep: TypeError|err!|report-diag|format-diag|help
+  → read: tests/unit/type/nullary-call.test.ts
+  → grep: E_TYPE_|E_PARSE|E_CASING|code:
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → read: host/src/interp/pipeline.ts
+  → grep: TypeError|report-span|report-diag|diags|typecheck
+  → grep: TypeError|report-span|typecheck-forms|diags
+  → glob: **/stdlib/json*
+  → grep: Maybe Str|help:|record.*\{
+  → read: src/cache/sep.mnd
+  → read: src/mn.mnd
+  → read: stdlib/json.mnd
+  → grep: setenv|putenv|env-set|MENARD_|environ|spawn
+  → grep: E_[A-Z_]+
+  → glob: **/docs/guide.md
+  → glob: **/AGENTS.md
+  → grep: pub let|env|set-env|getenv|putenv|environ
+  → grep: pub let|spawn|env|set-env|getenv
+  → read: src/mn.mnd
+  → grep: getenv|setenv|putenv|environ|MENARD_
+  → grep: getenv|setenv|env-set|Env\.|process\.env
+  → read: host/src/type/check.ts
+  → grep: encode\(|Json\.encode|JsonObject|JsonArray
+  → read: .agents/skills/tdd/SKILL.md
+  → grep: setenv|putenv|mn_setenv|env-set
+  → grep: getenv|setenv|Env
+  → read: docs/guide.md
+  → grep: mn check|check |diagnostics|JSON|--json
+  → grep: Json\.encode|encode\(
+  → read: src/type/check.mnd
+  → grep: unknown constructor|E_TYPE_UNBOUND
+  → grep: TypeError\(
+  → grep: DesugarError|RestError
+  → read: src/desugar/desugar.mnd
+  → grep: progress-line|has-quiet|has-verbose|--quiet
+  → read: stdlib/sys.mnd
+  → read: runtime/src/io.c
+  → mcp
+  → grep: getenv|mn_getenv
+  → grep: getenv|mn_getenv
+  → read: runtime/include/menard.h
+  → grep: mn_getenv|getenv
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → read: docs/guide.md
+  → read: runtime/src/io.c
+  → grep: mn check|Commands|tooling|check <
+  → read: docs/guide.md
+  → grep: E_[A-Z0-9_]+
+  → shell: rg -oN 'E_[A-Z0-9_]+' host/src src --glob '!**/node_modules/**' | sed 's/.*://' | sort -u
+  → grep: \./mn |mn check|mn build|mn run|## Tool
+  → read: docs/guide.md
+  → read: host/src/type/check.ts
+  → grep: function err\(|notes\?:
+  → read: src/cache/sep.mnd
+  → grep: build-program|report-types|quiet
+  → read: src/cache/sep.mnd
+  → read: src/cache/sep.mnd
+  → read: src/cache/sep.mnd
+  → read: src/mn.mnd
+  → read: mn
+  → grep: ^mn:|menard\.ts|bootstrap
+  → shell: file ./mn; head -5 ./mn 2>/dev/null; ls -la ./mn
+Implementing test-first: adding the JSON test and host diagnostic changes, then wiring CLI and Menard.
+  → read: host/src/interp/pipeline.ts
+  → grep: diagnose|export function run
+  → read: stdlib/json.mnd
+  → grep: Map\.set|Map\.singleton|Map\.empty
+  → read: src/type/check.mnd
+  → grep: ^pub let
+  → read: host/src/interp/eval.ts
+  → shell: ls /Users/graemelockley/Projects/menard-lang/.loop/tool-03/ 2>/dev/null; ls docs/errors.md docs/diagnostics.md AGENTS.md 2>&1 | head -20
+  → read: stdlib/map.mnd
+  → grep: Map\.empty|empty\(\)
+Writing the JSON test and host diagnostic core first.
+  → edit: host/src/diagnostic/json.ts
+Fixing the JSON module to avoid `require` and the eval import cycle.
+  → edit: host/src/diagnostic/json.ts
+  → edit: host/src/diagnostic/diagnostic.ts
+  → edit: host/src/diagnostic/format.ts
+  → edit: host/src/diagnostic/index.ts
+  → edit: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → grep: unknown constructor
+  → grep: E_TYPE_ARITY.*function arity|function arity mismatch
+  → read: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: host/src/cli/args.ts
+  → edit: host/src/cli/menard.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/type/nullary-call.test.ts
+  → edit: tests/unit/diagnostic/format.test.ts
+  → grep: parseCliArgs|--show-result
+  → shell: rg -oN '"E_[A-Z0-9_]+"' host/src/type/check.ts host/src/desugar host/src/reader host/src/interp src/type/check.mnd src/desugar src/reader sr…
+  → read: tests/unit/host/seam.test.ts
+  → todos
+  → edit: tests/unit/host/seam.test.ts
+Writing documentation, then implementing the Menard-side changes.
+  → edit: docs/diagnostics.md
+  → shell: python3 << 'PY' codes = [ "E_CASING","E_DESUGAR_ARITY","E_DESUGAR_COND_CLAUSE","E_DESUGAR_COND_ELSE","E_DESUGAR_COND_EMPTY","E_DESUGAR_MAP",…
+  → shell: python3 << 'PY' > /Users/graemelockley/Projects/menard-lang/docs/errors.md import json codes = [ "E_CASING","E_DESUGAR_ARITY","E_DESUGAR_CON…
+  → edit: AGENTS.md
+  → edit: docs/guide.md
+  → grep: unknown constructor|resolveQualified|qualified.*ctor|E_TYPE_UNBOUND
+  → grep: function arity mismatch
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → grep: unknown|constructor|bind-ctor|Ctor
+  → read: src/type/check.mnd
+  → grep: TypeError\(
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: src/type/check.test.mnd
+  → edit: src/modules/graph.mnd
+  → edit: src/diag/report.mnd
+  → read: src/mn.mnd
+  → grep: import.*report|report-span|has-quiet|driver-has|Flag\(
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/cache/sep.mnd
+  → edit: src/cache/sep.mnd
+  → edit: src/cache/sep.mnd
+  → edit: src/cache/sep.mnd
+  → edit: runtime/src/panic.c
+  → read: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts tests/unit/…
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts 2>&1
+  → grep: nullary|help:|E_TYPE_NULLARY
+  → grep: help: remove|= note: help|None is a value
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/diag/report.mnd 2>&1 | head -40
+  → grep: if \(.*\) ->\n
+  → grep: if \(.*\) -> \{\n.*\n.*\} \|\n
+  → grep: -> \{\s*$
+  → read: src/diag/report.mnd
+  → edit: src/diag/report.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/diag/report.mnd 2>&1 | head -50
+  → grep: import std/json|Json\.Json
+  → grep: import std/json|JsonInt|JsonObject
+  → grep: import std/json
+  → read: docs/guide.md
+  → edit: src/diag/report.mnd
+  → edit: src/diag/report.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/diag/report.mnd 2>&1 | head -60
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/type/check.mnd 2>&1 | head -40 && bun run host/src/…
+  → edit: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | head -60
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/cache/sep.mnd 2>&1 | head -40 && bun run host/src/c…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cc -std=c11 -D_DEFAULT_SOURCE -Wall -Wextra -O2 -Iruntime/include -c runtime/src/panic.c -o …
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/negative/both-typers.test.ts 2>&1 | tail -30
+  → grep: notes|help|nullary
+  → todos
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/tool-03
+  → edit: .loop/tool-03/agent-summary.md
+  → todos
+TOOL-03 is implemented. Summary is at `.loop/tool-03/agent-summary.md`.
+
+**What landed**
+- Host: `help` on diagnostics, JSON serializers (`version: 1`), `--json` on check/run (compile → stdout, panic → stderr)
+- Menard: same schema via `report.mnd` + `--json`; progress suppressed; `MENARD_JSON_DIAG` for native panics
+- Help on nullary, orderable, and function/closure arity (both typers); unbound-constructor help on the host
+- Docs: `docs/diagnostics.md`, `docs/errors.md`, guide + `AGENTS.md` stubs
+
+**Verified locally** (no full suite): `bun test tests/unit/diagnostic/`, nullary/format/negative diagnostics, both-typers, `make typecheck`, and interpreter `check --json`.
+  ← success in 583s
+
+=== gate + review (attempt 1) ===
+[19:29:43 +14:15] $ rm -rf ~/.menard (cold gate)
+[19:29:43 +14:15] $ make
+[19:31:11 +15:43]   FAILED: make
+
+=== fix (attempt 2) ===
+[19:31:11 +15:43] $ cursor-agent -p --force <9261 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and diagnose the `make` failure around `__q1635669332_encode-into`.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → todos
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop/tool-03/ 2>/dev/null; head -n 10 /Users/graemelockley/.cursor/projects/Users-graemelo…
+Mutual recursion in `stdlib/json.mnd` is the likely culprit now that diagnostics pull it in. Digging into the report path and how lowering treats that cycle.
+  → read: .loop/tool-03/summary.md
+  → read: .loop/tool-03/gate-1-make.log
+  → grep: src
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: stdlib/json.mnd
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → grep: docs
+  → grep: docs/menard-spec.md
+  → grep: src/emit
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- emit src/mn.mnd /tmp/mn-test.bc 2>&1 | tail…
+[19:32:31 +17:03]   … still running (0m28s)
+  → mcp
+  → grep: src/emit/lower.mnd
+  → grep: src
+  → await
+  → read: src/emit/lower.mnd
+  → grep: src
+[19:33:11 +17:43]   … still running (0m29s)
+[19:33:31 +18:03]   … still running (0m49s)
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/terminals/86382.txt
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → grep: src
+The `__q…` uniquify prefix isn't stripped for heap-type checks, so bare `Json` params drop `encode-into` from the function map. Confirming how that prefix is assigned.
+  → grep: src
+  → read: src/diag/report.mnd
+  → grep: host
+  → read: src/modules/graph.mnd
+  → grep: tests
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: src/type/check.mnd
+Root cause: sep uniquify uses `__q…_` but the lowerer only strips `__m…_`, so bare `Json` params drop `encode-into` from the function map. Fixing that strip.
+  → todos
+  → edit: src/emit/lower.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- emit src/mn.mnd /tmp/mn-test.bc 2>&1 | tail…
+Emit failed fast on a parse error in `mn.mnd` — checking that region.
+  → read: src/mn.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | tail -20; ls -la .menard-cache 2>/dev…
+  → grep: host/src/cli/menard.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- check src/mn.mnd 2>&1 | tail -25
+  → read: .loop/tool-03/cache-cleared
+  → grep: Makefile
+  → read: host/src/cli/menard.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && which mn; ls -la ./mn build/mn.bc 2>&1; head -5 Makefile; rg -n "^mn:|^\\.PHONY|menard.ts ru…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | head -20; echo EXIT:$?; bun run host/…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn check src/mn.mnd 2>&1 | head -20; echo EXIT:$?
+The `if`/`|` form after a block doesn't parse in Menard — rewriting `strip-uniq-prefix` with clearer control flow.
+  → edit: src/emit/lower.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/emit/lower.mnd 2>&1 | head -30; echo HOST_EXIT:${PI…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/mn.mnd 2>&1 | head -20; echo ---; ./mn check src/mn…
+  ! connection: reconnecting
+  ! retry: starting
+  ! retry: resuming
+  ! connection: reconnected
+  ! connection: reconnecting
+  ! retry: starting
+  ! retry: resuming
+  ! connection: reconnected
+[20:03:04 +47:36]   … still running (16m46s)
+
+=== summary ===
+[20:03:05 +47:37] TOOL-03 plan       4m27s
+[20:03:05 +47:37] TOOL-03 implement  9m47s
+[20:03:05 +47:37] TOOL-03 gate 1     1m28s
+[20:03:05 +47:37] TOOL-03 fix 1      31m54s
+[20:03:05 +47:37] total              47m36s
+[20:03:05 +47:37] FAILED: cursor-agent (write) exited 1:
+[20:03:05 +47:37] RetriableError: Agent turn stopped after repeated resume attempts made no progress
+[21:30:44 +00:00] Menard loop — TOOL-03: Machine-readable diagnostics: --json and a stable schema
+[21:30:44 +00:00] driver 44141891 · base origin/main
+[21:30:44 +00:00] previous failure: cursor-agent (write) exited 1:
+[21:30:44 +00:00] RetriableError: Agent turn stopped after repeated resume attempts made no progress
+[21:30:44 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7
+
+=== gate + review (attempt 1) ===
+[21:30:44 +00:00] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[21:30:44 +00:00] $ make
+[21:32:35 +01:50]   ok in 1m50s
+[21:32:35 +01:50] $ make ci
+[21:38:22 +07:38]   ok in 5m47s
+[21:38:22 +07:38] $ ./mn test
+[21:38:39 +07:55]   ok in 0m17s
+[21:38:39 +07:55] $ make check-fixed-point
+[21:41:56 +11:11]   ok in 3m16s
+[21:41:56 +11:11] $ cursor-agent -p --mode ask <30653 char prompt>
+  [cursor] model Auto
+I'll verify TOOL-03 against the acceptance criteria from the code, tests, and docs—not the implementer's narrative.
+  → mcp
+  → read: host/src/diagnostic/json.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+Digging into native `mn` JSON paths, help coverage, and whether `errors.md` matches every emitted code.
+  → read: src/mn.mnd
+  → read: src/diag/report.mnd
+  → read: runtime/src/panic.c
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → grep: docs/errors.md
+  → grep: src
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: src/mn.mnd
+  → read: docs/diagnostics.md
+  → grep: docs/reviews
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: docs/backlog.md
+  → grep: src/type
+  → grep: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → grep: src/cache/sep.mnd
+  → grep: tests
+  → grep: docs/errors.md
+  → read: src/type/check.mnd
+  → grep: src/type/check.mnd
+  → read: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → read: host/src/cli/menard.ts
+  → grep: tests
+  → read: docs/errors.md
+  → grep: src/test
+  → read: host/src/type/check.ts
+  → read: tests/negative/diagnostics.test.ts
+  → read: tests/unit/interp/eval.test.ts
+  → grep: tests
+  → read: tests/unit/host/seam.test.ts
+  → grep: src/modules
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: cd /Users/graemelockley/Projects/menard-lang && rg -o '"E_[A-Z0-9_]+"' --glob '*.{mnd,ts,c}' -r '$0' | sed 's/"//g' | sort -u > /tmp/emitted…
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → grep: src/emit/lower.mnd
+  → read: src/type/check.mnd
+  → read: src/type/check.test.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: host
+  → read: docs/errors.md
+  → grep: tests
+  → read: src/cache/sep.mnd
+  → grep: tests
+  → grep: tests
+  → read: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → read: docs/reviews/2026-10-24-build-f.md
+Checking a few more AC2/AC4 edge cases: whether `test --json` flushes, and whether arity/orderable help reaches text formatting.
+  → grep: src/test
+  → grep: host/src/type/check.ts
+  → read: tests/unit/type/nullary-call.test.ts
+  → grep: docs/errors.md
+  → grep: host/src/interp
+{"satisfied": false, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "host/src/cli/menard.ts:64-66; src/diag/report.mnd:172-178; tests/unit/diagnostic/json.test.ts:136-158"}, {"criterion": "AC2", "status": "partial", "evidence": "src/mn.mnd:595-597,717-735; runtime/src/panic.c:122-126,177-200; tests/unit/diagnostic/json.test.ts:171-203 (host only; no build --json)"}, {"criterion": "AC3", "status": "met", "evidence": "docs/diagnostics.md:23-84; docs/errors.md:1-724; tests/unit/diagnostic/json.test.ts:206-230"}, {"criterion": "AC4", "status": "partial", "evidence": "host/src/type/check.ts:1895-1902,2105-2151; src/type/check.mnd:465,2032-2124; docs/diagnostics.md:92-94; help asserted only for nullary"}, {"criterion": "AC5", "status": "met", "evidence": "tests/unit/diagnostic/json.test.ts:26-134 (fields, multi-error, parse, panic, no stack)"}, {"criterion": "AC6", "status": "met", "evidence": "AGENTS.md:1-22; docs/guide.md:573-585; docs/diagnostics.md:96-99"}, {"criterion": "AC7", "status": "met", "evidence": "host/src/diagnostic/format.ts:84-89; docs/diagnostics.md:20-21; format help only when help is set"}], "gaps": ["AC2: no test for mn build --json; panic/compile JSON tests only spawn host menard.ts, not ./mn", "AC2: native MENARD_JSON_DIAG panics emit span start/end hardcoded to 0 (runtime/src/panic.c:122-126)", "Scope also promised mn test --json, but dispatch never flushes JSON and report-span under json-mode buffers silently (src/mn.mnd:758-768,774)", "AC4: unbound-constructor help exists only on host qualified-ctor failure; Menard bind-pattern-ctor-kind ignores unknown ctors with no diagnostic (src/type/check.mnd:1745-1747)", "AC4: orderability/arity/unbound help never asserted in text or JSON tests (only E_TYPE_NULLARY_CALL)", "AC4: operator-spacing and ?-return help deferred to LANG-09 despite being named in the criterion"], "notes": "Core schema, host --json check/run, docs, and json.test.ts coverage are real; the item is not fully satisfied because build/native panic paths are thinly proven (fake byte spans), actionable help beyond nullary is under-tested and asymmetric across typers, and the written scope’s test --json path is effectively broken."}
+  ← success in 149s
+[21:44:29 +13:44]   met      AC1
+[21:44:29 +13:44]   partial  AC2
+[21:44:29 +13:44]   met      AC3
+[21:44:29 +13:44]   partial  AC4
+[21:44:29 +13:44]   met      AC5
+[21:44:29 +13:44]   met      AC6
+[21:44:29 +13:44]   met      AC7
+[21:44:29 +13:44]   gap: AC2: no test for mn build --json; panic/compile JSON tests only spawn host menard.ts, not ./mn
+[21:44:29 +13:44]   gap: AC2: native MENARD_JSON_DIAG panics emit span start/end hardcoded to 0 (runtime/src/panic.c:122-126)
+[21:44:29 +13:44]   gap: Scope also promised mn test --json, but dispatch never flushes JSON and report-span under json-mode buffers silently (src/mn.mnd:758-768,774)
+[21:44:29 +13:44]   gap: AC4: unbound-constructor help exists only on host qualified-ctor failure; Menard bind-pattern-ctor-kind ignores unknown ctors with no diagnostic (src/type/check.mnd:1745-1747)
+[21:44:29 +13:44]   gap: AC4: orderability/arity/unbound help never asserted in text or JSON tests (only E_TYPE_NULLARY_CALL)
+[21:44:29 +13:44]   gap: AC4: operator-spacing and ?-return help deferred to LANG-09 despite being named in the criterion
+
+=== fix (attempt 2) ===
+[21:44:29 +13:44] $ cursor-agent -p --force <9790 char prompt>
+  [cursor] model Auto
+I'll follow the menard-implement skill and close the TOOL-03 review gaps. Reading the skill and current state first.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → mcp
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → todos
+  → read: runtime/src/panic.c
+  → read: tests/unit/diagnostic/json.test.ts
+Inspecting the gap sites and how help/JSON are wired today.
+  → read: src/mn.mnd
+  → read: src/type/check.mnd
+  → read: runtime/src/panic.c
+  → grep: src
+  → grep: host/src
+  → grep: host/src/type/check.ts
+  → grep: src
+  → grep: host/src/cli
+  → read: src/diag/report.mnd
+  → glob: **/bad-*.mnd
+  → read: host/src/diagnostic/json.ts
+  → grep: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → read: src/mn.mnd
+  → read: src/test/run.mnd
+  → shell: ls -la ./mn 2>/dev/null; head -n 5 .loop/tool-03/agent-summary.md 2>/dev/null; ls .loop/tool-03/ 2>/dev/null; ls tests/negative/ | head -40
+  → read: .loop/tool-03/review-1.raw.md
+  → grep: .loop/tool-03
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: tests
+  → read: tests/negative/type-orderable-ref.mnd
+  → read: tests/negative/bad-match-arity.mnd
+  → read: tests/negative/bad-qualified-ctor.mnd
+  → grep: src/test
+  → read: src/mn.mnd
+  → grep: host/src/type/check.ts
+  → shell: ./mn check --json tests/negative/bad-nullary-call.mnd 2>/tmp/mn-check-err.txt; echo EXIT:$?; echo '---stdout---'; ./mn check --json tests/ne…
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → shell: MENARD_JSON_DIAG=1 ./mn run --json -e 'println("hi"); panic("x")' 2>&1 | head -5; echo '---'; TMP=$(mktemp /tmp/pXXXX.mnd); printf 'println(…
+  → read: host/src/type/check.ts
+  → shell: TMP=$(mktemp /tmp/pXXXX.mnd); printf 'let main() -> Int {\n println("out-ok")\n panic("p")\n 0\n}\n' > "$TMP"; cat "$TMP"; ./mn run --json "…
+  → grep: src/type/check.mnd
+  → read: docs/diagnostics.md
+  → grep: src/emit
+  → grep: stdlib
+  → shell: rg -n "panic" tests/corpus tests/phase2 --glob '*.mnd' | head -30; ls runtime/src/*.c | head; rg -n "mn_panic" runtime/src --glob '*.c' | he…
+  → read: tests/phase2/oracle/div-zero.mnd
+  → shell: TMP=$(mktemp /tmp/pXXXX.mnd); printf 'let main() -> Int {\n println("out-ok")\n 1 / 0\n}\n' > "$TMP"; ./mn run --json "$TMP" 2>/tmp/panic-er…
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; const src = `type Color = Red | Green(Int) let main() -> Int = match (Red) |…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; const cases = [ `type Color = | Red | Green(Int) let main() -> Int = match (…
+  → grep: src/type/check.mnd
+  → read: src/type/check.mnd
+  → shell: bun run host/src/cli/menard.ts check --json tests/negative/bad-qualified-ctor.mnd 2>/dev/null; echo '---'; ./mn check --json tests/negative/…
+  → grep: src/type/check.mnd
+  → read: tests/unit/type/nullary-call.test.ts
+  → grep: tests
+  → shell: bun -e ' import { read } from "./host/src/reader/index.ts"; import { util } from "bun"; function show(ast, depth=0) { if (!ast) return; cons…
+  → read: tests/unit/type/qualified-ctor.test.ts
+  → grep: src/cache/sep.mnd
+  → read: src/test/run.mnd
+  → read: src/cache/sep.mnd
+  → grep: src/test/run.mnd
+  → shell: # Does rebuild of runtime alone work, or do we need bootstrap for panic.c? ls Makefile | head -1; rg -n '^runtime|^bootstrap|panic\.c' Makef…
+  → shell: file ./mn; head -c 200 ./mn | xxd | head -5; ls -la .menard 2>/dev/null | head; rg -n '^\./mn|MN_BIN|stage' Makefile | head -20; cat mn 2>/d…
+  → read: docs/diagnostics.md
+  → grep: docs/errors.md
+  → read: Makefile
+  → shell: # How does ./mn pick up src changes? ./mn check src/type/check.mnd 2>&1 | tail -5; ls -la ~/.menard 2>/dev/null | head -5; ls build/fp 2>/de…
+  → shell: bun -e ' import { read } from "./host/src/reader/index.ts"; function show(ast, depth=0) { const pad = " ".repeat(depth); if (ast.tag === "sy…
+  → glob: **/*match*.mnd
+  → shell: bun -e ' import { diagnose, read } from "./host/src/interp/index.ts"; import { readFileSync } from "fs"; const src = readFileSync("tests/pha…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; const src = `type Color = | Red | Green(Int) let main() -> Int = match (Red)…
+  → shell: TMP=$(mktemp /tmp/qXXXX.mnd); cat > "$TMP" <<'EOF' import std/json as Json let main() -> Int = match (Json.JsonNull) | Json.NoSuch(x) -> 0 |…
+Implementing the fixes now: panic span offsets, Menard unknown-ctor diagnostics, `mn test --json` flush, and expanded tests.
+  → grep: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → grep: src
+  → shell: # Use host dump or mn dump-after to see pattern AST ./mn check --dump-after=desugar /tmp/qtest.mnd 2>&1 | head -5 TMP=$(mktemp /tmp/qXXXX.mn…
+  → read: src/desugar/desugar.mnd
+  → grep: src
+  → shell: TMP=$(mktemp /tmp/qXXXX.mnd); cat > "$TMP" <<'EOF' import std/json as Json let main() -> Int = match (Json.JsonNull) | Json.NoSuch(x) -> 0 |…
+  → grep: src
+  → grep: src/type/check.mnd
+  → read: src/type/check.mnd
+  → grep: src
+  → read: src/type/check.mnd
+  → read: docs/errors.md
+  → read: host/src/type/check.ts
+  → grep: src/type/check.mnd
+  → grep: src/cache/sep.mnd
+  → read: src/cache/sep.mnd
+  → read: src/test/run.mnd
+  → read: src/test/run.mnd
+  → grep: src/test/run.mnd
+  → grep: src/test
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: stdlib/test.mnd
+Implementing the code fixes.
+  → edit: src/type/check.mnd
+  → edit: host/src/type/check.ts
+  → edit: src/mn.mnd
+  → edit: src/test/run.mnd
+  → edit: src/test/run.mnd
+  → edit: src/test/run.mnd
+  → edit: runtime/src/panic.c
+  → edit: runtime/src/panic.c
+Rewriting the span helper cleanly — the first draft was messy.
+  → edit: runtime/src/panic.c
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: tests/negative/type-orderable-fn-key.mnd
+  → shell: # Quick host verify for bare unknown ctor bun -e ' import { diagnose } from "./host/src/interp/index.ts"; const src = `type Color = | Red | …
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/format.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: docs/diagnostics.md
+  → grep: docs/guide.md
+  → grep: src/type/check.test.mnd
+  → todos
+  → edit: docs/guide.md
+  → shell: make mn 2>&1
+[21:50:49 +20:04]   … still running (0m35s)
+[21:51:09 +20:24]   … still running (0m55s)
+[21:51:29 +20:44]   … still running (1m15s)
+[21:51:49 +21:04]   … still running (1m35s)
+[21:52:09 +21:24]   … still running (1m55s)
+  → shell: TMP=$(mktemp /tmp/pXXXX.mnd); printf 'let main() -> Int {\n println("out-ok")\n 1 / 0\n}\n' > "$TMP"; ./mn run --json "$TMP" 2>/tmp/panic-er…
+  → shell: # Debug: does open work and what's the line content? TMP=$(mktemp /tmp/pXXXX.mnd); printf 'let main() -> Int {\n println("out-ok")\n 1 / 0\n…
+Cached user binaries may still link an old `panic.o`. Checking how the runtime is linked into programs:
+  → grep: src/cache/sep.mnd
+  → shell: # Force clean rebuild of the panic program TMP=$(mktemp /tmp/pXXXX.mnd); printf 'let main() -> Int {\n println("out-ok")\n 1 / 0\n}\n' > "$T…
+Cached binaries were linking the old runtime. Updating the native panic test to use `--clean`.
+  → edit: tests/unit/diagnostic/json.test.ts
+  → shell: bun test tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts tests/unit/type/nullary-call.test.ts 2>&1
+  → shell: # mn test --json should flush diagnostics for a fixture with a type error # Use a tiny temp dir with one bad .mnd that has @test... actually…
+  → shell: DIR=$(mktemp -d /tmp/mntestXXXX); cat > "$DIR/bad.test.mnd" <<'EOF' let main() -> Int = None() EOF echo '=== text ===' ./mn test "$DIR" 2>&1…
+  → shell: DIR=$(mktemp -d /tmp/mntestXXXX) cat > "$DIR/bad.test.mnd" <<'EOF' let main() -> Int = None() EOF ./mn check "$DIR/bad.test.mnd" 2>&1 | head…
+  → shell: DIR=$(mktemp -d /tmp/mntestXXXX) cat > "$DIR/x.test.mnd" <<'EOF' let main() -> Int = { EOF echo '=== text ===' ./mn test "$DIR" 2>&1 | head …
+  → edit: tests/unit/diagnostic/json.test.ts
+  → shell: bun test tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts 2>&1
+  → edit: src/type/check.mnd
+  → read: AGENTS.md
+  → edit: AGENTS.md
+  → shell: make mn 2>&1
+[21:54:49 +24:04]   … still running (0m23s)
+[21:55:09 +24:24]   … still running (0m43s)
+[21:55:29 +24:44]   … still running (1m03s)
+[21:55:49 +25:04]   … still running (1m23s)
+[21:56:09 +25:24]   … still running (1m43s)
+  → shell: bun test tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts 2>&1 | tail -30 mkdir -p .loop/tool-03 ls .loop/tool-03/age…
+  → edit: .loop/tool-03/agent-summary.md
+  → todos
+Closed the review gaps for TOOL-03.
+
+**AC2:** `./mn build|run|test --json` covered in `json.test.ts`; native panics now resolve real `span.start`/`end` from the source file (`panic.c`); `mn test --json` flushes buffered diagnostics and keeps stdout pure JSON.
+
+**AC4:** Unknown constructors in patterns emit `E_TYPE_UNBOUND` + help in both typers; orderable/arity/unbound help asserted in JSON and text. Operator-spacing / `?`-return remain LANG-09 (no codes yet).
+
+Summary: `.loop/tool-03/agent-summary.md`. Targeted diagnostic tests pass; no commit.
+  ← success in 732s
+
+=== gate + review (attempt 2) ===
+[21:56:49 +26:04] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[21:56:49 +26:04] $ make
+[21:58:39 +27:55]   ok in 1m50s
+[21:58:39 +27:55] $ make ci
+[22:03:51 +33:07]   FAILED: make ci
+
+=== fix (attempt 3) ===
+[22:03:51 +33:07] $ cursor-agent -p --force <21086 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and dig into the failing HTTP hygiene test that blocked the TOOL-03 gate.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → glob: **/tool-03/**
+  → grep: HTTP hygiene|Build F http
+  → todos
+  → read: tests/http/http.test.ts
+  → read: .loop/tool-03/fix-1.md
+  → grep: .loop/tool-03/gate-2-make-ci.log
+  → read: .loop/tool-03/gate-2-make-ci.log
+  → read: tests/http/hygiene.mnd
+  → shell: git diff --stat HEAD && git log -3 --oneline && git stash list | head -5; ls -la runtime/src/panic.c src/mn.mnd 2>/dev/null; git diff runtim…
+The hygiene test exited 1 without a panic — I'll reproduce it and inspect the TOOL-03 diffs that could affect the native build path.
+  → shell: bun test tests/http/http.test.ts -t "HTTP hygiene" 2>&1 | tee /tmp/hygiene-fail.log | tail -80
+  → shell: git diff src/mn.mnd src/emit/lower.mnd src/cache/sep.mnd src/modules/graph.mnd runtime/src/panic.c | head -400
+  → shell: git diff --cached src/mn.mnd src/emit/lower.mnd src/cache/sep.mnd src/modules/graph.mnd runtime/src/panic.c | head -500; echo '---'; git sta…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && DIR=$(mktemp -d) && BINARY="$DIR/out" && bun run host/src/cli/menard.ts run src/mn.mnd -- bu…
+Build fails on unbound `Timeout` in hygiene patterns — likely from the new constructor check. Checking whether patterns should resolve constructors from the expected type.
+  → grep: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → grep: Timeout|NetErr|defrec.*Error|variant
+  → grep: Timeout|NetErr
+  → grep: Timeout|NetErr|IoError
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → shell: git show HEAD:src/type/check.mnd | sed -n '1710,1780p'; echo '===='; git show HEAD:host/src/type/check.ts | sed -n '1880,2020p'
+The new unbound-constructor check is rejecting bare `Timeout` that the typer used to ignore. Checking how IoError constructors enter scope and what the fixture should use.
+  → read: src/type/check.mnd
+  → grep: Timeout|ctors\.set|addCtor|IoError
+  → grep: Http\.NetErr\(|NetErr\(Timeout\)|Err\(Timeout\)
+  → read: tests/http/hygiene.mnd
+  → glob: **/http*.mnd
+  → grep: NetErr|Unsupported|Timeout|type HttpError|pub import
+  → grep: NetErr|Unsupported|Timeout|HttpError|pub import
+  → grep: stdlib/http.mnd
+  → grep: stdlib
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+Bare `Timeout` slipped through the old silent ignore; I'll find the same pattern elsewhere and qualify it like `unsupported.mnd`.
+  → grep: NetErr\([A-Z][a-zA-Z]*\)|Err\((Timeout|Unsupported|NotFound|Permission|Tls)
+  → grep: Http\.(Timeout|Unsupported|NotFound)|Net\.(Timeout|Unsupported)
+  → shell: git diff --cached tests/unit/diagnostic/json.test.ts | rg -n "unknown constructor|unbound|Timeout|pattern" | head -40; rg -n "unknown constr…
+Updating `hygiene.mnd` to use `Http.Timeout`, matching other aliased-import fixtures.
+  → todos
+  → edit: tests/http/hygiene.mnd
+  → edit: tests/http/hygiene.mnd
+  → edit: tests/http/hygiene.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && DIR=$(mktemp -d) && BINARY="$DIR/out" && bun run host/src/cli/menard.ts run src/mn.mnd -- bu…
+  → shell: bun test tests/http/http.test.ts tests/unit/diagnostic/json.test.ts tests/unit/diagnostic/format.test.ts 2>&1 | tail -60
+  → todos
+  → edit: .loop/tool-03/agent-summary.md
+The gate failed because AC4’s unbound-constructor check made `Http.NetErr(Timeout)` a type error under `import std/http as Http` (bare `Timeout` is not in scope; it used to be silently ignored).
+
+**Fix:** qualify both sites in `tests/http/hygiene.mnd` as `Http.NetErr(Http.Timeout)`, matching `unsupported.mnd`.
+
+Hygiene, JSON, and format tests all pass. Summary is in `.loop/tool-03/agent-summary.md`.
+  ← success in 175s
+
+=== gate + review (attempt 3) ===
+[22:06:51 +36:06] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[22:06:51 +36:06] $ make
+[22:08:39 +37:55]   ok in 1m48s
+[22:08:39 +37:55] $ make ci
+[22:13:45 +43:01]   ok in 5m06s
+[22:13:45 +43:01] $ ./mn test
+[22:14:01 +43:17]   ok in 0m16s
+[22:14:01 +43:17] $ make check-fixed-point
+[22:17:10 +46:25]   ok in 3m09s
+[22:17:10 +46:25] $ cursor-agent -p --mode ask <30805 char prompt>
+  [cursor] model Auto
+I'll review the working tree against TOOL-03 acceptance criteria from the code and tests only.
+  → mcp
+  → read: host/src/diagnostic/json.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+Checking help coverage, emitted codes vs `errors.md`, byte-compat of text output, and native `--json` wiring.
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs/backlog.md
+  → read: runtime/src/panic.c
+  → read: host/src/type/check.ts
+  → read: src/diag/report.mnd
+  → read: host/src/type/check.ts
+  → grep: host/src/type/check.ts
+  → grep: docs/errors.md
+  → grep: src
+  → read: src/mn.mnd
+  → read: tests/unit/diagnostic/format.test.ts
+  → read: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → grep: tests
+  → grep: host
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: src/test/run.mnd
+  → read: src/test/run.mnd
+  → grep: src
+  → read: tests/unit/interp/eval.test.ts
+  → grep: tests
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: src/test/run.mnd
+  → read: src/mn.mnd
+  → grep: tests/http/hygiene.mnd
+  → grep: tests/unit/diagnostic
+  → read: host/src/cli/menard.ts
+  → read: src/test/run.mnd
+  → grep: src/type
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: tests/http/hygiene.mnd
+  → grep: host/src/type/check.ts
+  → read: docs/diagnostics.md
+Checking a few remaining AC4 edge cases and whether `errors.md` omits any emitted codes.
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: src/type/check.mnd
+  → grep: tests
+{"satisfied": false, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "host/src/cli/menard.ts:64-66; host/src/diagnostic/json.ts:99-106; tests/unit/diagnostic/json.test.ts:mn check --json: one JSON object on stdout, no human text"}, {"criterion": "AC2", "status": "met", "evidence": "src/mn.mnd:112-135,595-597,717-771; runtime/src/panic.c:195-259; tests/unit/diagnostic/json.test.ts:mn run --json… and ./mn build --json share the schema"}, {"criterion": "AC3", "status": "met", "evidence": "docs/diagnostics.md:23-85; docs/errors.md:## `E_*` sections (41 codes with sample objects); tests/unit/diagnostic/json.test.ts:docs/errors.md lists every catalogue code"}, {"criterion": "AC4", "status": "partial", "evidence": "docs/diagnostics.md:93-95 defers operator-spacing and `?` return help to LANG-09; host/src/type/check.ts:2068-2123 and src/type/check.mnd:2047-2139 only attach help for nullary/orderable/arity/unbound-ctor"}, {"criterion": "AC5", "status": "met", "evidence": "tests/unit/diagnostic/json.test.ts:every field…; multi-error file…; parse error…; panic JSON…; user type errors have no stack trace"}, {"criterion": "AC6", "status": "met", "evidence": "AGENTS.md:1-23; docs/guide.md:573-585; docs/diagnostics.md:97-100 (TOOL-04 same model)"}, {"criterion": "AC7", "status": "met", "evidence": "host/src/diagnostic/format.ts:87-89; src/diag/report.mnd:103-106,194-195; docs/diagnostics.md:20-21; tests/unit/diagnostic/format.test.ts:formats a parse error with underline (golden)"}], "gaps": ["AC4 lists operator spacing and `?` return-type help as required actionable cases; neither emits help today (glued ops stay bare E_TYPE_UNBOUND / parse; no E_TYPE_QUESTION_RETURN), and docs/diagnostics.md explicitly parks them on LANG-09 / related items."], "notes": "JSON mode is wired end-to-end on host check/run and native check/build/test/run, with versioned stdout diagnostics, stderr panic objects (MENARD_JSON_DIAG), schema docs, a full errors.md catalogue, and solid json.test.ts coverage including no JS stacks. Help plumbing exists and is applied to nullary, orderable, function/closure arity, and unbound-constructor on both typers and in text+JSON, but AC4 is not fully satisfied while the AC’s named operator-spacing and `?` return cases remain deferred."}
+  ← success in 149s
+[22:19:43 +48:58]   met      AC1
+[22:19:43 +48:58]   met      AC2
+[22:19:43 +48:58]   met      AC3
+[22:19:43 +48:58]   partial  AC4
+[22:19:43 +48:58]   met      AC5
+[22:19:43 +48:58]   met      AC6
+[22:19:43 +48:58]   met      AC7
+[22:19:43 +48:58]   gap: AC4 lists operator spacing and `?` return-type help as required actionable cases; neither emits help today (glued ops stay bare E_TYPE_UNBOUND / parse; no E_TYPE_QUESTION_RETURN), and docs/diagnostics.md explicitly parks them on LANG-09 / related items.
+
+=== summary ===
+[22:19:43 +48:58] TOOL-03 gate 1    11m12s
+[22:19:43 +48:58] TOOL-03 review 1  2m33s
+[22:19:43 +48:58] TOOL-03 fix 1     12m20s
+[22:19:43 +48:58] TOOL-03 gate 2    7m02s
+[22:19:43 +48:58] TOOL-03 fix 2     3m00s
+[22:19:43 +48:58] TOOL-03 gate 3    10m19s
+[22:19:43 +48:58] TOOL-03 review 3  2m33s
+[22:19:43 +48:58] total             48m58s
+[22:19:43 +48:58] FAILED: not green after 3 attempt(s). Artifacts: /Users/graemelockley/Projects/menard-lang/.loop/tool-03/gate-*.log, review.json. Fix by hand, then rerun with --resume.
+[05:41:01 +00:00] Menard loop — TOOL-03: Machine-readable diagnostics: --json and a stable schema
+[05:41:01 +00:00] driver 44141891 · base origin/main
+[05:41:01 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7
+
+=== gate + review (attempt 2) ===
+[05:41:01 +00:00] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[05:41:01 +00:00] $ make
+[05:42:53 +01:51]   ok in 1m52s
+[05:42:53 +01:51] $ make ci
+[05:48:25 +07:23]   ok in 5m32s
+[05:48:25 +07:23] $ ./mn test
+[05:48:38 +07:37]   ok in 0m14s
+[05:48:38 +07:37] $ make check-fixed-point
+[05:52:01 +11:00]   ok in 3m23s
+[05:52:01 +11:00] $ cursor-agent -p --mode ask <31209 char prompt>
+  [cursor] model Auto
+I'll verify TOOL-03 against the repo and tests, not the implementer's narrative. Reading the implementation, docs, and test coverage next.
+  → mcp
+  → read: host/src/diagnostic/json.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: host/src/cli/menard.ts
+  → read: docs/diagnostics.md
+  → grep: src
+  → grep: host
+  → grep: src
+  → read: runtime/src/panic.c
+  → grep: docs/backlog.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → read: host/src/type/check.ts
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: docs/errors.md
+  → grep: src
+  → grep: tests
+  → read: host/src/type/check.ts
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/diag/report.mnd
+  → read: tests/unit/host/seam.test.ts
+  → read: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → read: tests/unit/interp/eval.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs/errors.md
+  → read: src/test/run.mnd
+  → grep: host/src/type/check.ts
+  → read: tests/http/hygiene.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: host/src/type/check.ts
+  → grep: host
+  → read: tests/unit/host/seam.test.ts
+  → grep: tests
+  → read: host/src/diagnostic/format.ts
+  → read: tests/unit/type/nullary-call.test.ts
+  → grep: src
+  → read: src/type/check.mnd
+  → grep: docs/errors.md
+  → read: docs/guide.md
+  → grep: src/type
+  → grep: host/src/type/check.ts
+  → grep: src/desugar
+  → grep: host/src/desugar
+  → grep: src/desugar
+  → read: docs/errors.md
+  → grep: src/modules
+  → read: AGENTS.md
+  → grep: host/src/diagnostic
+  → grep: host/src
+  → read: host/src/diagnostic/diagnostic.ts
+  → grep: host/src/interp
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: tests
+  → read: src/cache/sep.mnd
+  → grep: src/test/run.mnd
+  → read: src/test/run.mnd
+[05:54:41 +13:40]   … still running (0m23s)
+Checking `Map.set` argument order — a possible bug in the JSON help path:
+  → grep: src/std
+  → glob: **/map*.mnd
+  → grep: src
+  → read: stdlib/map.mnd
+  → grep: tests/unit/diagnostic/json.test.ts
+  → grep: docs/errors.md
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "host/src/cli/menard.ts:64-66; host/src/diagnostic/json.ts:99-106; tests/unit/diagnostic/json.test.ts \"mn check --json: one JSON object on stdout, no human text\""}, {"criterion": "AC2", "status": "met", "evidence": "src/mn.mnd:112-136,595-597,717-777; runtime/src/panic.c:237-259; tests/unit/diagnostic/json.test.ts \"mn run --json…\" and describe.skipIf(!hasMn) \"./mn check --json and ./mn build --json…\" / \"./mn run --json: compile errors and native panic…\""}, {"criterion": "AC3", "status": "met", "evidence": "docs/diagnostics.md (schema version 1 + examples); docs/errors.md (## `E_*` catalogue with sample objects); json.test.ts \"docs/errors.md lists every catalogue code…\""}, {"criterion": "AC4", "status": "met", "evidence": "host/src/type/check.ts nullary/orderable/arity/unbound + checkLambdaAgainst help; src/type/check.mnd err-help! same codes; host/src/diagnostic/format.ts:87-89; format.test.ts \"formats help…\" / \"text help for orderable…\"; json.test.ts \"actionable help present…\""}, {"criterion": "AC5", "status": "met", "evidence": "tests/unit/diagnostic/json.test.ts: every-field, multi-error, parse error, panic shape, \"no stack trace\" / \"PanicError\" / \"at \" assertions; native panic + build/test --json under skipIf(!hasMn)"}, {"criterion": "AC6", "status": "met", "evidence": "AGENTS.md; docs/guide.md:580-584; docs/diagnostics.md LSP section; json.test.ts \"AGENTS.md and guide.md document JSON mode\""}, {"criterion": "AC7", "status": "met", "evidence": "format.ts / report.mnd emit help: only when help is Some/defined; docs/diagnostics.md:19-21; non-help path unchanged; gate reported passed"}], "gaps": ["docs/errors.md sample messages drift from emitters for some codes (e.g. E_DESUGAR_PIPE sample \"pipe requires a call on the right\" vs emit \"pipe expects a call\"; E_DESUGAR_WHEN/WHILE similar)", "closure-arity help is wired in checkLambdaAgainst/check-lambda-against but json tests only exercise call-site E_TYPE_ARITY, not a closure-param mismatch", "text help is asserted via hand-built Diagnostic objects in format.test.ts, not diagnose→formatDiagnostics end-to-end"], "notes": "Host and native both implement the versioned `{version,diagnostics}` stdout schema, panic JSON on stderr under --json/MENARD_JSON_DIAG, and help for the four in-scope actionable families; docs and AGENTS cover the contract for TOOL-04 without claiming an implemented LSP. backlog.md still marks TOOL-03 todo (not falsely done). Soft doc/test gaps above do not break the acceptance bar."}
+  ← success in 190s
+[05:55:16 +14:14]   met      AC1
+[05:55:16 +14:14]   met      AC2
+[05:55:16 +14:14]   met      AC3
+[05:55:16 +14:14]   met      AC4
+[05:55:16 +14:14]   met      AC5
+[05:55:16 +14:14]   met      AC6
+[05:55:16 +14:14]   met      AC7
+[05:55:16 +14:14]   gap: docs/errors.md sample messages drift from emitters for some codes (e.g. E_DESUGAR_PIPE sample "pipe requires a call on the right" vs emit "pipe expects a call"; E_DESUGAR_WHEN/WHILE similar)
+[05:55:16 +14:14]   gap: closure-arity help is wired in checkLambdaAgainst/check-lambda-against but json tests only exercise call-site E_TYPE_ARITY, not a closure-param mismatch
+[05:55:16 +14:14]   gap: text help is asserted via hand-built Diagnostic objects in format.test.ts, not diagnose→formatDiagnostics end-to-end
+[05:55:16 +14:14] marked TOOL-03 done in docs/backlog.md
+
+=== commit ===
+[05:55:16 +14:14] [fix/tool-03-machine-readable-diagnostics-json-and-a-stable a8100c8] feat(tooling): machine-readable diagnostics: --json and a stable schema (TOOL-03)
+
+=== pull request ===
+[05:55:22 +14:20] https://github.com/graeme-lockley/menard-lang/pull/73
+[05:55:22 +14:20] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/tool-03
+
+=== summary ===
+[05:55:22 +14:20] TOOL-03 gate 2        11m00s
+[05:55:22 +14:20] TOOL-03 review 2      3m15s
+[05:55:22 +14:20] TOOL-03 commit        0m00s
+[05:55:22 +14:20] TOOL-03 pull request  0m06s
+[05:55:22 +14:20] total                 14m21s

@@ -1,0 +1,50 @@
+[
+  {
+    "id": "AC1",
+    "text": "Native and interpreted `show` agree byte for byte for: `None`, `Some(1)`, `Ok(3)`, `Err(\"x\")`, `Red`, `Rgb(1, 2, 3)`, `Point(1, 2)`, `[]`, `[1, 2, 3]`, `{}`, `{\"a\" => 1}`, `(1, \"a\", true)`, nested values (`[Some(1)]`, `Box(None)`, `Point(1, [2])`), and an empty record/variant where the language has one."
+  },
+  {
+    "id": "AC2",
+    "text": "`show([1, 2])`, `show(Some(1))`, `show(Ok(1))`, `show((1, 2))` and `show(Map.set(1, 10, Map.empty()))` are correct in the native build, not `#<obj>`."
+  },
+  {
+    "id": "AC3",
+    "text": "A user record or variant containing a built-in composite shows it correctly: `show(Box([1, 2]))` is `Box([1, 2])`, not `Box(#<obj>)`."
+  },
+  {
+    "id": "AC4",
+    "text": "Every `show` output re-parses to a value equal to the original; a test parses each output and compares, covering nullary, payload, record, list, map, tuple and nested values."
+  },
+  {
+    "id": "AC5",
+    "text": "`println` and `print` use the same text; `println(Some(1))` prints `Some(1)`, and `println((1, 2))` prints `(1, 2)` without the current `print: type Int * Int is not supported` panic."
+  },
+  {
+    "id": "AC6",
+    "text": "`show` remains a compile error for `Ref`, `StringBuffer` and `Fn`, in both hosts."
+  },
+  {
+    "id": "AC7",
+    "text": "The derive plan records built-in instantiation needs (`(List Int)`, `(Maybe Int)`, `(Map Str (Maybe Int))`, products), and the emitter deduplicates them per instantiation; user types call the type-directed `show` of each field, not `mn_show` unconditionally."
+  },
+  {
+    "id": "AC8",
+    "text": "`tests/corpus/show.mnd` prints every case above and is run interpreted, stage0 and stage1 by `tests/corpus/oracle.test.ts`; `tests/phase2/print-values.test.ts` gains a `show` section, not only `println`."
+  },
+  {
+    "id": "AC9",
+    "text": "`docs/menard-spec.md` §2.13 is rewritten with the table above and the round-trip rule; §2.12 names the built-in composites as derived; §2.14 notes that the `#<obj>` class is invisible to the gate."
+  },
+  {
+    "id": "AC10",
+    "text": "`docs/guide.md` \"Values and functions\" and \"Lists, maps, strings, characters\" show the new text and `println` behaviour; `docs/stdlib.md` references the table; `docs/decisions.md` records the canonical-text change and the edition/migration."
+  },
+  {
+    "id": "AC11",
+    "text": "A codemod (TOOL-12) or a documented edition (OTH-10) migrates tests/docs that depend on the old `(Some 1)` text; the migration is listed in `docs/migration.md`."
+  },
+  {
+    "id": "AC12",
+    "text": "`make check-fixed-point` is green; the compiler's own output does not depend on `show` for its artifact, so the gate alone does not prove this."
+  }
+]

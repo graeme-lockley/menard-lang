@@ -1,0 +1,566 @@
+[06:18:05 +00:00] Menard loop — LANG-09: Operator-spacing diagnostics, and a real help: line
+[06:18:06 +00:00] fetched origin/main
+[06:18:06 +00:00] fast-forwarded main
+[06:18:06 +00:00] driver 44141891 · base origin/main
+[06:18:06 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7
+
+=== select LANG-09 ===
+[06:18:06 +00:00] LANG-09 — Operator-spacing diagnostics, and a real help: line (Language, P1, #16)
+
+=== branch fix/lang-09-operator-spacing-diagnostics-and-a-real-help ===
+
+=== plan ===
+[06:18:06 +00:00] $ cursor-agent -p --plan <3945 char prompt>
+  [cursor] model Auto
+I'll read the planning skill and gather the backlog/spec context for LANG-09.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+Gathering scope files, backlog/decisions, and nearest diagnostic patterns in parallel.
+  → task
+  → task
+  → task
+[06:19:06 +01:00]   … still running (0m34s)
+[06:19:26 +01:20]   … still running (0m54s)
+[06:20:06 +02:00]   … still running (0m35s)
+[06:20:26 +02:20]   … still running (0m55s)
+I need to pin down the `x-1` vs `f-1` heuristic and how AC7 interacts with TOOL-01 before drafting the plan.
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs
+  → grep: docs/backlog.md
+  → read: docs/syntax.md
+  → shell: gh issue view 16 --json title,body,comments 2>/dev/null | head -c 8000; echo; ls /Users/graemelockley/Projects/menard-lang/host/src/diagnost…
+  → read: host/src/type/check.ts
+  → read: host/src/diagnostic/diagnostic.ts
+  → read: docs/reviews/2026-10-24-build-f.md
+  → shell: rg -n "err-help!|unbound variable|infer-sym-global" /Users/graemelockley/Projects/menard-lang/src/type/check.mnd | head -40; rg -n "unexpect…
+  → read: tests/unit/diagnostic/format.test.ts
+  → grep: tests
+  → read: docs/diagnostics.md
+  → grep: src/type/check.mnd
+  → grep: src/reader/read.mnd
+  → grep: src/mn.mnd
+  → grep: host/src/cli
+  → read: tests/unit/diagnostic/json.test.ts
+  → grep: docs/errors.md
+  → read: host/src/reader/lex.ts
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: host/src/cli/menard.ts
+  → read: host/src/cli/args.ts
+  → read: host/src/reader/print.ts
+  → grep: src
+  → grep: docs/decisions.md
+  → grep: host/src/reader
+  → read: src/mn.mnd
+  → read: src/reader/read.mnd
+  → read: src/reader/read.mnd
+  → glob: **/both-typers*
+  → grep: tests
+  → read: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → read: tests/negative/both-typers.test.ts
+  → grep: docs/guide.md
+  → read: docs/guide.md
+[06:23:26 +05:20]   … still running (0m22s)
+I have enough to lock the heuristic and file the plan in the skill’s required shape.
+  → plan
+  ← success in 337s
+
+=== implement ===
+[06:23:48 +05:42] $ cursor-agent -p --force <10560 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and follow it for LANG-09.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → todos
+  → glob: **/diagnostic/**/*.{ts,mnd}
+  → grep: operatorSpacing|operator-spacing|E_TYPE_UNBOUND|err-help!
+  → glob: **/type/check.{ts,mnd}
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → grep: host/src/reader/lex.ts
+  → grep: src/reader/read.mnd
+  → glob: **/src/diag/**/*
+I'll inspect existing help/diagnostic patterns and nearby modules so the heuristic matches the codebase.
+  → read: host/src/diagnostic/diagnostic.ts
+  → read: host/src/diagnostic/format.ts
+  → read: host/src/reader/lex.ts
+  → read: host/src/reader/lex.ts
+  → read: src/reader/read.mnd
+  → read: src/reader/read.mnd
+  → grep: host/src/type/check.ts
+  → read: host/src/cli/args.ts
+  → grep: host/src/cli/menard.ts
+  → grep: src/mn.mnd
+  → read: tests/unit/diagnostic/format.test.ts
+  → glob: tests/unit/cli/**/*
+  → grep: a==b|glued|unexpected character|did you mean
+  → read: host/src/cli/menard.ts
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → read: tests/unit/cli/guard.test.ts
+  → read: host/src/type/check.ts
+  → grep: host/src/reader
+  → read: src/diag/report.mnd
+  → grep: src
+  → read: tests/unit/reader/surface.test.ts
+  → glob: tests/negative/bad-type*.mnd
+  → read: host/src/reader/lex.ts
+  → read: host/src/reader/parse.ts
+  → read: tests/negative/bad-type-unbound.mnd
+  → read: tests/negative/both-typers.test.ts
+  → grep: host/src/type/check.ts
+  → read: src/type/check.mnd
+  → glob: src/**/*.mnd
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: host/src/reader/lex.ts
+  → grep: src/reader/print.mnd
+  → grep: host/src/reader/print.ts
+  → read: docs/diagnostics.md
+  → grep: docs
+  → grep: std
+  → read: docs/syntax.md
+  → grep: docs/guide.md
+  → read: docs/diagnostics.md
+  → grep: docs/errors.md
+  → glob: **/string.mnd
+  → read: host/src/reader/lex.ts
+  → read: src/reader/read.mnd
+  → grep: src/reader/read.mnd
+  → read: stdlib/string.mnd
+  → read: docs/guide.md
+  → read: docs/errors.md
+  → read: docs/errors.md
+  → grep: host/src/reader/print.ts
+  → read: tests/unit/reader/roundtrip.test.ts
+  → grep: host/src/diagnostic/index.ts
+  → grep: src/reader/read.mnd
+  → grep: src
+  → read: host/src/reader/print.ts
+  → grep: tests
+  → read: src/diag/report.mnd
+  → grep: src/type/check.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: **/cli*.mnd
+  → grep: stdlib
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: src/syntax.md
+  → grep: src/reader/read.mnd
+  → grep: host/src/reader
+  → read: host/src/reader/index.ts
+  → grep: host/src/interp
+  → read: src/cache/sep.mnd
+  → read: host/src/reader/read.ts
+  → grep: host/src/reader/parse.ts
+  → read: src/reader/ast.mnd
+  → grep: src/type/check.mnd
+  → read: docs/syntax.md
+Starting with the AC3 heuristic tests, then implementing the shared helper.
+  → edit: tests/unit/diagnostic/operator-spacing.test.ts
+  → edit: host/src/diagnostic/operator-spacing.ts
+  → edit: src/diag/operator-spacing.mnd
+  → shell: bun test tests/unit/diagnostic/operator-spacing.test.ts
+  → edit: host/src/diagnostic/index.ts
+Heuristic tests are green. Wiring the typer next.
+  → todos
+  → edit: host/src/type/check.ts
+  → read: host/src/type/check.ts
+  → edit: host/src/type/check.ts
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: tests/unit/type/operator-spacing.test.ts
+  → edit: tests/negative/bad-op-spacing-plus.mnd
+  → read: host/src/interp/pipeline.ts
+  → shell: bun test tests/unit/type/operator-spacing.test.ts
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; for (const name of ["is-negative", "f+", "github:owner/repo@v1", "std/list",…
+  → shell: bun -e ' import { readAll } from "./host/src/reader/index.ts"; import { diagnose } from "./host/src/interp/index.ts"; console.log(JSON.strin…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; console.log(diagnose("let x = f+\n")); console.log(diagnose("f+ + 1")); cons…
+  → shell: bun -e ' import { diagnose } from "./host/src/interp/index.ts"; for (const name of ["g+", "let x = g+", "let x = is-negative", "let x = f-1"…
+  → edit: tests/unit/type/operator-spacing.test.ts
+  → shell: bun test tests/unit/type/operator-spacing.test.ts
+Next up: lex/parse help for glued `==` / `!=`.
+  → todos
+  → edit: host/src/reader/lex.ts
+  → edit: host/src/reader/lex.ts
+  → edit: host/src/reader/lex.ts
+  → edit: host/src/reader/lex.ts
+  → edit: host/src/reader/parse.ts
+  → edit: host/src/reader/read.ts
+  → edit: host/src/diagnostic/diagnostic.ts
+  → edit: src/reader/read.mnd
+  → edit: src/reader/read.mnd
+  → edit: src/reader/read.mnd
+  → read: src/reader/read.mnd
+  → grep: src/reader/read.mnd
+  → grep: src
+  → edit: src/mn.mnd
+  → edit: src/cache/sep.mnd
+  → edit: src/reader/read.mnd
+  → grep: src/cache/sep.mnd
+  → grep: src
+  → shell: bun -e ' import { read, diagnose } from "./host/src/interp/index.ts"; import { read as r } from "./host/src/reader/index.ts"; import { forma…
+  → edit: src/tools/pool-dump.mnd
+  → edit: src/tools/read-roundtrip.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: tests/unit/reader/surface.test.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/reader/surface.test.ts
+  → edit: tests/unit/diagnostic/format.test.ts
+  → edit: tests/unit/diagnostic/format.test.ts
+  → edit: tests/unit/diagnostic/format.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → edit: tests/negative/bad-op-spacing-eq.mnd
+  → read: tests/unit/diagnostic/json.test.ts
+  → edit: tests/unit/diagnostic/json.test.ts
+  → shell: bun test tests/unit/reader/surface.test.ts tests/unit/diagnostic/format.test.ts tests/unit/diagnostic/json.test.ts tests/unit/type/operator-…
+`a!=b` was absorbing `!` into the ident — I'll stop that when `=` follows so glued `!=` can be diagnosed.
+  → edit: host/src/reader/lex.ts
+  → read: src/reader/read.mnd
+  → edit: src/reader/read.mnd
+  → shell: bun -e ' import { read } from "./host/src/reader/index.ts"; console.log(read("a!=b")); ' && ls -la mn && head -5 Makefile 2>/dev/null; rg -n…
+  → read: Makefile
+  → shell: # Agreement via host-interpreted src/mn.mnd (like both-typers), without rebuilding ./mn bun -e ' import { readFileSync } from "fs"; import {…
+Rebuilding `./mn` so the native JSON parity tests pick up the Menard changes.
+  → shell: make mn
+  → edit: tests/unit/reader/surface.test.ts
+[06:29:28 +11:22]   … still running (0m27s)
+[06:29:48 +11:42]   … still running (0m47s)
+[06:30:08 +12:02]   … still running (1m07s)
+[06:30:28 +12:22]   … still running (1m27s)
+[06:30:48 +12:42]   … still running (1m47s)
+  → read: tests/unit/reader/roundtrip.test.ts
+  → shell: bun test tests/unit/reader/surface.test.ts tests/unit/diagnostic/format.test.ts tests/unit/diagnostic/json.test.ts tests/unit/type/operator-…
+Implementing CLI `--help` next.
+  → todos
+  → edit: tests/unit/reader/roundtrip.test.ts
+  → edit: host/src/cli/args.ts
+  → edit: host/src/cli/menard.ts
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → grep: src
+  → grep: stdlib
+  → edit: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: stdlib/io.mnd
+  → grep: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: tests/unit/cli/help.test.ts
+  → shell: # Quick check via host interpreter before full rebuild bun run host/src/cli/menard.ts run src/mn.mnd -- --help 2>&1 | head -20 echo EXIT:$? …
+  → grep: src/mn.mnd
+  → read: src/mn.mnd
+  → edit: src/mn.mnd
+  → shell: bun run host/src/cli/menard.ts run src/mn.mnd -- --help 2>&1 echo EXIT:$? bun run host/src/cli/menard.ts run src/mn.mnd -- check --help 2>&1…
+  → shell: make mn && bun test tests/unit/cli/help.test.ts
+[06:33:28 +15:22]   … still running (0m37s)
+[06:33:48 +15:42]   … still running (0m57s)
+[06:34:08 +16:02]   … still running (1m17s)
+[06:34:28 +16:22]   … still running (1m37s)
+[06:34:48 +16:42]   … still running (1m57s)
+Updating the docs next.
+  → todos
+  → edit: docs/syntax.md
+  → edit: docs/syntax.md
+  → edit: docs/guide.md
+  → edit: docs/diagnostics.md
+  → edit: docs/errors.md
+  → edit: docs/errors.md
+  → grep: tests/unit/diagnostic/json.test.ts
+  → shell: rg -n "did you mean|operators need a space|n\\+1" docs/syntax.md docs/guide.md docs/diagnostics.md docs/errors.md bun test tests/unit/diagno…
+  → shell: make typecheck && mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/lang-09 && ls /Users/graemelockley/Projects/menard-lang/.loop/lan…
+  → edit: .loop/lang-09/agent-summary.md
+  → todos
+LANG-09 is implemented; summary is at `.loop/lang-09/agent-summary.md`.
+
+**What landed**
+- Shared `operatorSpacingHelp` / `operator-spacing-help` heuristic (host + Menard)
+- Unbound vars like `n+1` get `E_TYPE_UNBOUND` + spacing `help:`; glued `a==b` / `a!=b` get `E_PARSE` + `did you mean …?`
+- Both CLIs support `--help` / `<cmd> --help` (exit 0); unknown flags still usage exit 2
+- Docs updated; printer contract tests lock spaced ops vs preserved idents
+- Negative fixtures `bad-op-spacing-plus.mnd` / `bad-op-spacing-eq.mnd` for both-typers
+
+Focused tests and `make typecheck` are green. No commit/PR (driver owns that).
+  ← success in 713s
+
+=== gate + review (attempt 1) ===
+[06:35:46 +17:40] $ rm -rf ~/.menard (cold gate)
+[06:35:46 +17:40] $ make
+[06:37:35 +19:29]   ok in 1m49s
+[06:37:35 +19:29] $ make ci
+[06:42:57 +24:52]   ok in 5m22s
+[06:42:57 +24:52] $ ./mn test
+[06:43:22 +25:16]   ok in 0m25s
+[06:43:22 +25:16] $ make check-fixed-point
+[06:46:35 +28:29]   ok in 3m13s
+[06:46:35 +28:29] $ cursor-agent -p --mode ask <31785 char prompt>
+  [cursor] model Auto
+I'll verify each acceptance criterion against the actual code and tests, not the commit narrative.
+  → mcp
+  → read: host/src/diagnostic/operator-spacing.ts
+  → read: tests/unit/diagnostic/operator-spacing.test.ts
+  → read: tests/unit/type/operator-spacing.test.ts
+  → read: tests/negative/bad-op-spacing-eq.mnd
+  → read: tests/negative/bad-op-spacing-plus.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: tests/unit/diagnostic/format.test.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: tests/unit/cli/help.test.ts
+AC7 looks like the likely gap — checking whether `mn fmt` exists and how the Menard-side help plumbing lines up.
+  → glob: **/fmt/**
+  → grep: src/mn.mnd
+  → grep: docs/backlog.md
+  → read: src/reader/read.mnd
+  → read: src/type/check.mnd
+  → grep: tests
+  → read: src/mn.mnd
+  → grep: src
+  → read: tests/unit/reader/surface.test.ts
+  → grep: host/src/cli
+  → read: src/mn.mnd
+  → read: host/src/diagnostic/format.ts
+  → read: src/diag/report.mnd
+  → grep: host/src/fix
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: tests
+  → grep: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: src
+  → read: docs/syntax.md
+  → read: docs/guide.md
+  → grep: stdlib
+  → glob: **/cli*.mnd
+  → read: host/src/type/check.ts
+  → grep: host/src/type/check.ts
+  → read: tests/unit/reader/roundtrip.test.ts
+  → read: stdlib/cli.mnd
+  → grep: src/mn.mnd
+  → read: host/src/type/check.ts
+  → read: docs/diagnostics.md
+  → read: docs/errors.md
+  → read: docs/errors.md
+  → grep: host/src/reader
+  → grep: host/src/reader/print.ts
+{"satisfied": false, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "tests/unit/type/operator-spacing.test.ts:5-16; host/src/type/check.ts:1216-1219; src/type/check.mnd:1133"}, {"criterion": "AC2", "status": "met", "evidence": "tests/unit/reader/surface.test.ts:200-212; host/src/reader/lex.ts:638-660; src/reader/read.mnd:783-793"}, {"criterion": "AC3", "status": "met", "evidence": "tests/unit/diagnostic/operator-spacing.test.ts:4-27; tests/unit/type/operator-spacing.test.ts:18-40; host/src/diagnostic/operator-spacing.ts:21-47"}, {"criterion": "AC4", "status": "met", "evidence": "tests/unit/diagnostic/format.test.ts:75-94; tests/unit/diagnostic/json.test.ts:74-88,261-291; src/diag/report.mnd:103-117"}, {"criterion": "AC5", "status": "met", "evidence": "tests/unit/cli/help.test.ts:23-65; src/mn.mnd:227-289,843-850; host/src/cli/args.ts:35-74"}, {"criterion": "AC6", "status": "met", "evidence": "docs/syntax.md:42-66; docs/guide.md:80-84; docs/diagnostics.md:92-96; docs/errors.md:279-733"}, {"criterion": "AC7", "status": "missing", "evidence": "no mn fmt / src/fmt; docs/backlog.md TOOL-01 still todo; only print round-trip in tests/unit/reader/surface.test.ts:218-225 and roundtrip.test.ts:47-52"}], "gaps": ["AC7 requires a `mn fmt` (TOOL-01) pass that spaces real binary operators and never rewrites identifier bytes; this change only keeps that contract in the reader printer, with no fmt command or TOOL-01 implementation."], "notes": "Operator-spacing diagnostics and CLI `--help` are implemented on both hosts with matching help strings, dual-host JSON coverage via the negative fixtures, and docs updated. The item fails only on AC7: TOOL-01 is still a separate backlog dependency, and nothing here ships `mn fmt`."}
+  ← success in 122s
+[06:48:41 +30:36]   met      AC1
+[06:48:41 +30:36]   met      AC2
+[06:48:41 +30:36]   met      AC3
+[06:48:41 +30:36]   met      AC4
+[06:48:41 +30:36]   met      AC5
+[06:48:41 +30:36]   met      AC6
+[06:48:41 +30:36]   missing  AC7
+[06:48:41 +30:36]   gap: AC7 requires a `mn fmt` (TOOL-01) pass that spaces real binary operators and never rewrites identifier bytes; this change only keeps that contract in the reader printer, with no fmt command or TOOL-01 implementation.
+
+=== fix (attempt 2) ===
+[06:48:41 +30:36] $ cursor-agent -p --force <10801 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and the LANG-09 review context, then fix the AC7 `mn fmt` gap the review flagged.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → glob: **/lang-09/**
+  → grep: docs/reviews/2026-10-24-build-f.md
+AC7 wins over the plan’s “printer-only” note — I’ll implement a real `mn fmt` that spaces AST binary ops and leaves identifier bytes alone. Checking what’s already in place.
+  → todos
+  → glob: **/*fmt*
+  → glob: **/print.*
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop/lang-09/ 2>/dev/null; ls /Users/graemelockley/Projects/menard-lang/host/src/cli/; hea…
+  → grep: host/src/cli
+  → grep: src/mn.mnd
+  → read: .loop/lang-09/review-1.raw.md
+  → read: .loop/lang-09/summary.md
+  → read: host/src/reader/print.ts
+  → grep: tests
+  → grep: /Users/graemelockley/Projects/menard-lang
+There's already a `fix` CLI — I'll mirror that pattern for a minimal `mn fmt` backed by the existing printer.
+  → read: host/src/cli/fix.ts
+  → read: host/src/cli/menard.ts
+  → read: tests/unit/cli/help.test.ts
+  → read: tests/unit/reader/surface.test.ts
+  → grep: src/mn.mnd
+  → read: src/mn.mnd
+  → grep: src/reader/print.mnd
+  → grep: host/src/reader
+  → glob: **/tests/tool/**/*
+  → read: src/reader/print.mnd
+  → grep: src
+  → grep: src
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: src/tools/read-roundtrip.mnd
+  → read: host/src/reader/index.ts
+  → read: src/reader/print.mnd
+  → grep: host/src/reader/print.ts
+  → read: host/src/reader/print.ts
+  → read: src/mn.mnd
+  → grep: docs
+  → shell: ls /Users/graemelockley/Projects/menard-lang/tests/; ls /Users/graemelockley/Projects/menard-lang/host/src/
+  → glob: **/tests/tooling/**/*
+  → grep: host/src/reader/print.ts
+  → grep: src/reader/print.mnd
+  → read: .loop/lang-09/acs.json
+  → grep: docs/guide.md
+  → grep: docs/backlog.md
+  → grep: Makefile
+  → read: tests/unit/reader/roundtrip.test.ts
+  → shell: ls /Users/graemelockley/Projects/menard-lang/host/src/fix/; head -5 /Users/graemelockley/Projects/menard-lang/Makefile; rg -n "^[a-z].*:" /U…
+  → read: Makefile
+  → todos
+Implementing a minimal dual-host `mn fmt` backed by the existing printer, starting with failing AC7 tests.
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/host/src/fmt /Users/graemelockley/Projects/menard-lang/src/fmt /Users/graemelockley/Proje…
+  → read: host/src/reader/print.ts
+  → grep: host/src/reader/ast.ts
+  → edit: tests/tool/fmt.test.ts
+  → edit: host/src/fmt/format.ts
+  → edit: host/src/cli/fmt.ts
+  → edit: src/fmt/format.mnd
+  → edit: host/src/cli/args.ts
+  → edit: host/src/cli/menard.ts
+  → grep: src
+  → grep: src/mn.mnd
+  → read: src/mn.mnd
+  → read: src/reader/read.mnd
+  → read: src/reader/casing.mnd
+  → grep: stdlib
+  → grep: src
+  → edit: src/fmt/format.mnd
+Wiring `fmt` into the native driver next.
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: src/mn.mnd
+  → grep: src/mn.mnd
+  → grep: docs/syntax.md
+  → read: docs/syntax.md
+  → read: src/mn.mnd
+  → read: src/mn.mnd
+  → edit: src/mn.mnd
+  → grep: src/mn.mnd
+  → grep: src/mn.mnd
+  → edit: src/mn.mnd
+  → edit: docs/syntax.md
+  → edit: tests/unit/cli/help.test.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/tool/fmt.test.ts tests/unit/cli/help.test.ts 2>&1
+Fixing the brittle assertion, then rebuilding native `./mn` so `fmt` is available.
+  → edit: tests/tool/fmt.test.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && make mn 2>&1
+[06:53:01 +34:56]   … still running (0m20s)
+[06:53:21 +35:16]   … still running (0m40s)
+[06:53:41 +35:36]   … still running (1m00s)
+[06:54:01 +35:56]   … still running (1m20s)
+[06:54:21 +36:16]   … still running (1m40s)
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/tool/fmt.test.ts tests/unit/cli/help.test.ts 2>&1 && bun test tests/unit/type…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn --help && ./mn fmt --help && make typecheck 2>&1
+  → edit: tests/unit/cli/help.test.ts
+  → todos
+  → edit: .loop/lang-09/agent-summary.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/unit/cli/help.test.ts tests/tool/fmt.test.ts 2>&1
+  → todos
+AC7 was the only gap: the plan treated it as printer tests, but the criterion requires a real `mn fmt`.
+
+Shipped a LANG-09 slice of TOOL-01 on both hosts:
+- `menard fmt` / `mn fmt` — read → print rewrite
+- Spaces AST binary ops (`1  +  2` → `1 + 2`)
+- Leaves identifier bytes alone (`n+1` stays `n+1`)
+- Locked by `tests/tool/fmt.test.ts` (host + native)
+
+Full TOOL-01 leftovers (`--check`, comments, `make fmt-check`, mass format) stay out of scope. Summary is in `.loop/lang-09/agent-summary.md`.
+  ← success in 386s
+
+=== gate + review (attempt 2) ===
+[06:55:12 +37:06] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[06:55:12 +37:06] $ make
+[06:57:03 +38:58]   ok in 1m52s
+[06:57:03 +38:58] $ make ci
+[07:02:24 +44:18]   ok in 5m20s
+[07:02:24 +44:18] $ ./mn test
+[07:02:36 +44:31]   ok in 0m13s
+[07:02:36 +44:31] $ make check-fixed-point
+[07:05:50 +47:45]   ok in 3m14s
+[07:05:50 +47:45] $ cursor-agent -p --mode ask <32085 char prompt>
+  [cursor] model Auto
+I'll verify each LANG-09 acceptance criterion against the actual code and tests in the working tree.
+  → mcp
+  → read: host/src/diagnostic/operator-spacing.ts
+  → read: tests/unit/diagnostic/operator-spacing.test.ts
+  → read: tests/unit/type/operator-spacing.test.ts
+  → read: tests/negative/bad-op-spacing-eq.mnd
+  → read: tests/negative/bad-op-spacing-plus.mnd
+  → read: tests/unit/cli/help.test.ts
+  → read: tests/tool/fmt.test.ts
+  → read: tests/unit/diagnostic/json.test.ts
+  → read: tests/unit/diagnostic/format.test.ts
+  → read: src/diag/operator-spacing.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: src
+  → grep: docs/backlog.md
+Checking dual-host parity, the native help/`fmt` path, and whether tests assert the real behavior.
+  → read: src/reader/read.mnd
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: tests/unit/reader/surface.test.ts
+  → grep: tests
+  → read: docs/syntax.md
+  → read: docs/guide.md
+  → read: docs/diagnostics.md
+  → grep: tests
+  → read: src/mn.mnd
+  → read: src/type/check.mnd
+  → read: src/fmt/format.mnd
+  → read: host/src/reader/lex.ts
+  → grep: host/src/diagnostic/format.ts
+  → read: src/diag/report.mnd
+  → grep: tests
+  → grep: src
+  → read: src/mn.mnd
+  → grep: src/cache/sep.mnd
+  → read: src/type/check.mnd
+  → read: src/type/check.mnd
+  → grep: host/src/type/check.ts
+  → read: tests/unit/reader/surface.test.ts
+  → grep: docs/errors.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: src
+  → read: src/mn.mnd
+  → grep: host/src/cli/menard.ts
+  → read: docs/errors.md
+  → read: host/src/diagnostic/format.ts
+  → grep: tests
+  → glob: **/negative*.ts
+  → read: host/src/cli/args.ts
+  → read: tests/negative/both-typers.test.ts
+  → read: tests/negative/diagnostics.test.ts
+  → grep: tests/negative
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "tests/unit/type/operator-spacing.test.ts:5 (E_TYPE_UNBOUND + help + span); host/src/type/check.ts:1216; src/type/check.mnd:1133; tests/negative/bad-op-spacing-plus.mnd"}, {"criterion": "AC2", "status": "met", "evidence": "tests/unit/reader/surface.test.ts:200; host/src/reader/lex.ts:639; src/reader/read.mnd:783; tests/negative/bad-op-spacing-eq.mnd"}, {"criterion": "AC3", "status": "met", "evidence": "tests/unit/diagnostic/operator-spacing.test.ts; tests/unit/type/operator-spacing.test.ts:18–40; host/src/diagnostic/operator-spacing.ts:21; src/diag/operator-spacing.mnd:51"}, {"criterion": "AC4", "status": "met", "evidence": "tests/unit/diagnostic/format.test.ts:75–94; host/src/diagnostic/format.ts:87; src/diag/report.mnd:103–117; tests/unit/diagnostic/json.test.ts:74–88,261–291"}, {"criterion": "AC5", "status": "met", "evidence": "tests/unit/cli/help.test.ts; host/src/cli/args.ts:35–78; src/mn.mnd:234–304,910–912"}, {"criterion": "AC6", "status": "met", "evidence": "docs/syntax.md:42–68; docs/guide.md:80–84; docs/diagnostics.md:92–96; docs/errors.md:279–298,693–733"}, {"criterion": "AC7", "status": "met", "evidence": "tests/tool/fmt.test.ts; host/src/fmt/format.ts; src/fmt/format.mnd; host/src/cli/fmt.ts; src/mn.mnd:862"}], "gaps": [], "notes": "Dual-host spacing help is implemented in parallel (TS + Menard twins for the heuristic, lexer glued-eq path, typer unbound path, fmt via read→print). Negative fixtures plus `both-typers` cover code/message agreement; JSON host/native help equality is asserted for the two LANG-09 fixtures. Backlog still lists LANG-09 as ready (not falsely done). No stubs, skips, or weak asserts found in the LANG-09 tests."}
+  ← success in 123s
+[07:07:59 +49:53]   met      AC1
+[07:07:59 +49:53]   met      AC2
+[07:07:59 +49:53]   met      AC3
+[07:07:59 +49:53]   met      AC4
+[07:07:59 +49:53]   met      AC5
+[07:07:59 +49:53]   met      AC6
+[07:07:59 +49:53]   met      AC7
+[07:07:59 +49:53] marked LANG-09 done in docs/backlog.md
+
+=== commit ===
+[07:07:59 +49:53] [fix/lang-09-operator-spacing-diagnostics-and-a-real-help 2c0cac9] fix(lang): operator-spacing diagnostics, and a real help: line (LANG-09)
+
+=== pull request ===
+[07:08:05 +49:59] https://github.com/graeme-lockley/menard-lang/pull/74
+[07:08:05 +49:59] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/lang-09
+
+=== summary ===
+[07:08:05 +49:59] LANG-09 plan          5m42s
+[07:08:05 +49:59] LANG-09 implement     11m58s
+[07:08:05 +49:59] LANG-09 gate 1        10m49s
+[07:08:05 +49:59] LANG-09 review 1      2m06s
+[07:08:05 +49:59] LANG-09 fix 1         6m30s
+[07:08:05 +49:59] LANG-09 gate 2        10m39s
+[07:08:05 +49:59] LANG-09 review 2      2m09s
+[07:08:05 +49:59] LANG-09 commit        0m00s
+[07:08:05 +49:59] LANG-09 pull request  0m06s
+[07:08:05 +49:59] total                 49m59s

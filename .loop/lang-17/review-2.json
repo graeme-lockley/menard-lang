@@ -1,0 +1,34 @@
+{
+  "satisfied": true,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "host/src/fix/apply-rewrites.ts:19-33; host/src/fix/nullary-ctor.ts:156-159; host/src/cli/fix.ts:55-70"
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"preserves comments, string literals, and CRLF around rewrites\"; apply-rewrites.ts subarray copy"
+    },
+    {
+      "criterion": "AC3",
+      "status": "met",
+      "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"applies rewrites on UTF-8 bytes…\" and \"Unicode before, between, and after multiple constructor rewrites\""
+    },
+    {
+      "criterion": "AC4",
+      "status": "met",
+      "evidence": "tests/unit/fix/nullary-ctor.test.ts: \"is idempotent\"; \"Unicode migration is idempotent and typechecks\" (parseProgram + diagnose)"
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "docs/migration.md:33-38"
+    }
+  ],
+  "gaps": [
+    "Working tree also reverts CONC-18 (stdlib/http.mnd, tests/http/*, docs/stdlib.md, docs/security.md, backlog CONC-18 ready); strip before merge — unrelated to LANG-17"
+  ],
+  "notes": "LANG-17 itself is solid: CLI reads/writes raw bytes, fixNullaryCtor applies UTF-8 span edits via applyByteRewrites, migration.md documents the TOOL-12 contract, and the new unit tests would fail under the old string.slice applicator (café/𝄞 before edits; multi-rewrite with Unicode between). Backlog correctly leaves LANG-17 as ready, not falsely done. Do not treat the contaminated HTTP/CONC-18 rollback as part of this fix."
+}

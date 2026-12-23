@@ -1,0 +1,362 @@
+[17:44:41 +00:00] Menard loop — LANG-01: show must be human-readable and correct for every showable type
+[17:44:42 +00:00] fetched origin/main
+[17:44:42 +00:00] fast-forwarded main
+[17:44:42 +00:00] driver 44141891 · base origin/main
+[17:44:42 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6, AC7, AC8, AC9, AC10, AC11, AC12
+
+=== select LANG-01 ===
+[17:44:42 +00:00] LANG-01 — show must be human-readable and correct for every showable type (Language, P0, #12)
+
+=== branch fix/lang-01-show-must-be-human-readable-and-correct ===
+
+=== plan ===
+[17:44:42 +00:00] $ cursor-agent -p --plan <7134 char prompt>
+  [cursor] model Auto
+I'll read the menard-plan skill and gather the LANG-01 context it needs.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+  → mcp
+  → mcp
+Gathering scope files, backlog, decisions, and the nearest existing patterns.
+  → task
+  → task
+[17:45:22 +00:40]   … still running (0m23s)
+[17:45:42 +01:00]   … still running (0m43s)
+[17:46:02 +01:20]   … still running (1m03s)
+[17:46:22 +01:40]   … still running (1m23s)
+Checking a few implementation details so the plan can name exact evidence for each AC.
+  → read: src/type/check.mnd
+  → read: src/derive/derive.mnd
+  → read: tests/corpus/show.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs/backlog.md
+  → grep: src/type/check.mnd
+  → grep: src/type/check.mnd
+  → read: src/derive/plan.mnd
+  → read: tests/phase2/float-text.test.ts
+  → grep: tests
+  → read: docs/migration.md
+  → grep: src/type/check.mnd
+  → read: src/derive/derive.mnd
+  → grep: src
+  → read: tests/unit/type/typecheck.test.ts
+  → read: host/src/interp/derive.ts
+  → grep: tests
+  → read: docs/menard-spec.md
+  → read: src/derive/derive.mnd
+  → read: tests/phase2/derive.test.ts
+  → grep: src/type
+  → read: docs/menard-spec.md
+  → grep: host
+  → read: src/derive/plan.mnd
+  → read: tests/phase2/print-values.test.ts
+  → read: src/mn.mnd
+  → grep: src/mn.mnd
+  → read: tests/phase2/fixtures/derive-show-int.mnd
+  → grep: src/type/check.mnd
+  → read: src/derive/plan.test.mnd
+  → read: src/type/check.mnd
+[17:49:22 +04:40]   … still running (0m24s)
+I have enough to draft the plan: constructor-call formatting in the typer printer and host, plan/instantiation recording, tests, and docs/migration.
+  → plan
+  ← success in 285s
+
+=== implement ===
+[17:49:32 +04:50] $ cursor-agent -p --force <10106 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and start LANG-01 from there.
+  → read: .agents/skills/menard-implement/SKILL.md
+Next I'll inspect the current show/print implementation and the related tests so we can change them to constructor-call form.
+  → mcp
+  → grep: src/type/check.mnd
+  → grep: host/src/interp/derive.ts
+  → grep: src/derive
+  → read: docs/reviews/2026-10-24-build-f.md
+  → todos
+  → read: src/type/check.mnd
+  → read: host/src/interp/derive.ts
+  → read: src/derive/derive.mnd
+  → grep: docs/reviews/2026-10-24-build-f.md
+I'll start the format-core changes and pull up the related test/docs patterns in parallel.
+  → edit: src/type/check.mnd
+  → edit: src/type/check.mnd
+  → edit: host/src/interp/derive.ts
+  → edit: src/derive/derive.mnd
+  → grep: docs/migration.md
+  → glob: **/float*roundtrip*
+  → glob: **/show*.mnd
+  → grep: src/derive/plan.mnd
+  → read: src/derive/plan.mnd
+  → read: src/derive/plan.test.mnd
+  → read: tests/corpus/show.mnd
+  → glob: **/float-text*
+  → grep: tests
+  → read: src/derive/plan.mnd
+  → read: tests/phase2/print-values.test.ts
+  → read: tests/phase2/fixtures/print-values.mnd
+  → grep: tests/phase2/oracle.test.ts
+  → read: tests/unit/type/typecheck.test.ts
+  → grep: docs/menard-spec.md
+  → grep: src/type
+  → glob: **/derive*.mnd
+  → read: tests/phase2/oracle.test.ts
+  → read: examples/derive-show.mnd
+  → grep: tests/phase2
+  → read: docs/menard-spec.md
+  → read: src/type/types.mnd
+  → read: docs/migration.md
+  → grep: docs/guide.md
+  → grep: docs/stdlib.md
+  → grep: docs/decisions.md
+  → read: tests/phase2/float-text.test.ts
+  → grep: host/src
+  → grep: host/src
+  → grep: tests
+  → grep: host/src/cli
+  → read: docs/guide.md
+  → read: docs/guide.md
+  → read: docs/menard-spec.md
+  → grep: host/src/interp
+  → read: host/src/interp/index.ts
+  → grep: tests
+  → read: host/src/interp/value.ts
+  → grep: host/src/interp/value.ts
+  → read: host/src/interp/eval.ts
+  → read: host/src/interp/pipeline.ts
+  → grep: host/src/interp/eval.ts
+  → read: tests/unit/reader/roundtrip.test.ts
+  → grep: host/src/reader
+I'll check how products, maps, and lists show up in the AST so the derive plan can classify them correctly.
+  → grep: host/src/desugar
+  → grep: src/desugar
+  → read: tests/phase2/fixtures/derive-show-int.mnd
+  → read: tests/phase2/fixtures/derive-show-variant.mnd
+  → read: tests/phase2/derive.test.ts
+  → grep: docs/decisions.md
+  → grep: src/reader
+  → grep: host/src/reader
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun -e ' import { readAll } from "./host/src/reader/read.ts"; import { print } from "./host/…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun -e ' import { readAll } from "./host/src/reader/read.ts"; function dump(ast, indent=0) {…
+  → read: host/src/interp/derive.ts
+  → grep: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → grep: tests/corpus/oracle.test.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ls .loop/lang-01 2>/dev/null; ls docs/decisions.md | head -1; head -40 docs/decisions.md
+  → grep: src/derive/derive.mnd
+  → read: tests/corpus/oracle.test.ts
+  → grep: docs/guide.md
+  → read: docs/guide.md
+  → read: tests/corpus/oracle.test.ts
+  → grep: tests/unit/type/typecheck.test.ts
+  → grep: docs/menard-spec.md
+  → read: host/src/interp/derive.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { showValue, equalValue…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { showValue, equalValue…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun -e ' import { run } from "./host/src/interp/pipeline.ts"; import { showValue, equalValue…
+Round-trip works with Cons/Nil and multiline record decls. Implementing the remaining changes now.
+  → todos
+  → read: src/derive/plan.mnd
+  → read: tests/phase2/variant-order.test.ts
+  → grep: tests/unit/type/qualified-ctor.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+[17:53:12 +08:30]   … still running (0m24s)
+  → edit: src/derive/plan.mnd
+I'll simplify the Result and map-entry classification to avoid fragile product typing.
+  → grep: src
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/plan.mnd 2>&1 | head -40
+  → edit: src/derive/plan.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/plan.mnd 2>&1 | head -40
+  → edit: tests/phase2/fixtures/derive-show-list.mnd
+  → edit: tests/phase2/fixtures/derive-show-maybe.mnd
+  → edit: tests/phase2/fixtures/derive-show-map.mnd
+  → edit: tests/phase2/fixtures/derive-show-product.mnd
+  → read: src/derive/plan.mnd
+  → edit: src/derive/plan.mnd
+  → read: src/derive/plan.mnd
+  → edit: src/derive/plan.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/plan.mnd 2>&1 | head -40
+  → read: src/derive/plan.mnd
+  → edit: src/derive/plan.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/plan.mnd 2>&1 | head -40
+  → edit: src/derive/plan.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/plan.mnd 2>&1 | head -40
+Plan typechecks. Updating tests, corpus, and docs next.
+  → edit: src/derive/plan.test.mnd
+  → edit: tests/corpus/show.mnd
+  → edit: tests/phase2/print-values.test.ts
+  → edit: tests/phase2/fixtures/print-values.mnd
+  → edit: tests/phase2/oracle.test.ts
+  → edit: tests/phase2/variant-order.test.ts
+  → edit: tests/unit/type/qualified-ctor.test.ts
+  → edit: tests/unit/type/qualified-ctor.test.ts
+  → edit: tests/phase2/show-roundtrip.test.ts
+  → edit: tests/unit/type/typecheck.test.ts
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: tests
+  → grep: stdlib
+  → read: tests/unit/interp/eval.test.ts
+  → grep: host/src/type
+  → grep: tests/unit/type/typecheck.test.ts
+  → read: tests/unit/type/typecheck.test.ts
+  → grep: stdlib
+  → edit: tests/unit/type/typecheck.test.ts
+Updating the docs next.
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → edit: docs/guide.md
+  → edit: docs/guide.md
+  → edit: docs/stdlib.md
+  → edit: docs/decisions.md
+  → edit: docs/migration.md
+  → edit: docs/guide.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/type/check.mnd 2>&1 | head -20 && bun run host/src/…
+Running the targeted tests from the evidence table.
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/phase2/show-roundtrip.test.ts 2>&1
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/unit/type/typecheck.test.ts 2>&1 | tail -40
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/phase2/print-values.test.ts 2>&1 | tail -50
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/phase2/oracle.test.ts 2>&1 | tail -60
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/phase2/variant-order.test.ts 2>&1 | tail -40
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/unit/type/qualified-ctor.test.ts 2>&1 | tail -40
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/phase2/derive.test.ts 2>&1 | tail -40
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts test src/derive/plan.test.mnd 2>&1 | tail -40
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run tests/corpus/show.mnd 2>&1
+  → mcp
+  → shell: cd /Users/graemelockley/Projects/menard-lang && head -n 15 /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/te…
+  → await
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/terminals/213359.txt
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn test --help 2>&1 | head -30; ./mn test src/derive 2>&1 | tail -50
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun test tests/corpus/oracle.test.ts 2>&1 | tail -40
+[17:57:52 +13:10]   … still running (0m22s)
+  → grep: tests
+  → grep: docs
+  → await
+  → read: /Users/graemelockley/.cursor/projects/Users-graemelockley-Projects-menard-lang/terminals/213360.txt
+  → grep: stdlib
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/lang-01 && ls /Users/graemelockley/Projects/menard-lang/.loop/lang-01/
+  → todos
+  → edit: .loop/lang-01/agent-summary.md
+  → todos
+LANG-01 is done: `show` now uses constructor-call text (`Some(1)`, `Point(1, 2)`, …) in the typer, host, and derive paths.
+
+**Core:** `print-ctor-body` / host `showValue` / derive `show-of-ctor` emit call syntax; derive plan classifies `(List Int)`, `(Maybe Int)`, Map, and products.
+
+**Evidence:** Corpus expanded; print-values gained a `show` section; round-trip + StringBuffer/Fn reject tests added; docs/migration updated. Targeted checks are green (oracle, print-values, round-trip, plan tests). Summary is at `.loop/lang-01/agent-summary.md`.
+
+Driver owns commit/PR and `make check-fixed-point`.Both background checks finished clean: phase2 oracle (23 tests) and the corpus oracle (including `show.mnd`) agreed interp↔stage0.
+  ← success in 583s
+
+=== gate + review (attempt 1) ===
+[17:59:19 +14:37] $ rm -rf ~/.menard (cold gate)
+[17:59:19 +14:37] $ make
+[18:01:04 +16:22]   ok in 1m45s
+[18:01:04 +16:22] $ make ci
+[18:06:03 +21:21]   ok in 4m59s
+[18:06:03 +21:21] $ ./mn test
+[18:06:27 +21:46]   ok in 0m25s
+[18:06:27 +21:46] $ make check-fixed-point
+[18:09:35 +24:53]   ok in 3m07s
+[18:09:35 +24:53] $ cursor-agent -p --mode ask <34316 char prompt>
+  [cursor] model Auto
+I'll review the working-tree changes against each LANG-01 acceptance criterion from the code and tests only.
+  → mcp
+  → mcp
+I'll inspect the key implementation and test files against each AC.
+  → task
+  → read: tests/corpus/show.mnd
+  → read: tests/phase2/show-roundtrip.test.ts
+  → read: tests/phase2/print-values.test.ts
+[18:10:35 +25:53]   … still running (0m26s)
+[18:10:55 +26:13]   … still running (0m46s)
+[18:11:15 +26:33]   … still running (1m06s)
+[18:11:35 +26:53]   … still running (1m26s)
+[18:11:55 +27:13]   … still running (1m46s)
+[18:12:15 +27:33]   … still running (2m06s)
+[18:12:35 +27:53]   … still running (2m26s)
+Digging into Result/empty planning, the typer print path, and corpus oracle wiring.
+  → read: tests/phase2/fixtures/print-values.mnd
+  → grep: src/type/check.mnd
+  → grep: tests
+  → grep: tests/corpus
+  → read: src/derive/plan.mnd
+  → read: src/type/check.mnd
+  → read: src/derive/derive.mnd
+  → read: tests/unit/type/typecheck.test.ts
+  → read: tests/corpus/oracle.test.ts
+  → grep: docs/backlog.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: host/src/interp/derive.ts
+  → grep: src
+  → read: docs/menard-spec.md
+  → read: docs/menard-spec.md
+  → read: tests/phase2/oracle.test.ts
+  → grep: tests/phase2
+  → grep: src
+  → read: src/derive/plan.mnd
+  → grep: host
+  → read: docs/migration.md
+  → read: docs/guide.md
+  → read: tests/phase2/variant-order.test.ts
+  → read: src/derive/derive.mnd
+  → grep: src
+  → grep: src/mn.mnd
+  → read: src/type/check.mnd
+  → grep: tests
+[18:14:15 +29:33]   … still running (0m25s)
+  → grep: src/derive/derive.mnd
+  → read: src/derive/derive.mnd
+  → read: src/derive/plan.mnd
+  → grep: tests/unit
+  → read: src/derive/derive.mnd
+  → grep: src/type/check.mnd
+  → read: src/type/check.mnd
+  → read: tests/unit/type/qualified-ctor.test.ts
+  → grep: tests
+  → read: docs/decisions.md
+  → read: src/type/check.mnd
+  → read: tests/corpus/nullary.mnd
+  → read: tests/semantic/nullary-constructors.mnd
+  → grep: tests
+  → grep: docs
+  → grep: host/src
+  → grep: src/type
+  → grep: src/type
+  → read: host/src/type/check.ts
+  → glob: tests/negative/*show*
+  → grep: tests/negative
+Checking whether `print` is covered and whether product panic is gone:
+  → grep: src/type/check.mnd
+  → read: docs/stdlib.md
+  → read: tests/phase2/fixtures/derive-show-list.mnd
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "tests/corpus/show.mnd:28-51 + tests/corpus/oracle.test.ts hermeticPrograms/stdout agree (Empty at :10-11,:43; no empty record in language)"}, {"criterion": "AC2", "status": "met", "evidence": "tests/corpus/show.mnd:44-47; absolute native text tests/phase2/fixtures/print-values.mnd:47-52 + print-values.test.ts:26-33"}, {"criterion": "AC3", "status": "met", "evidence": "tests/corpus/show.mnd:51; print-values.mnd:50 + expected Box([true, false]) print-values.test.ts:31"}, {"criterion": "AC4", "status": "met", "evidence": "tests/phase2/show-roundtrip.test.ts:35-96 (nullary/payload/record/list/map/tuple/nested via showValue→run→equalValue)"}, {"criterion": "AC5", "status": "met", "evidence": "print-values.mnd:33-52 (println + show section); show.mnd:55-57 println((1, 2))/Some(1); TProduct in print-format-body check.mnd:2726"}, {"criterion": "AC6", "status": "met", "evidence": "tests/unit/type/typecheck.test.ts:47-66; src/type/types.mnd:211-215; host/src/type/check.ts:576-582"}, {"criterion": "AC7", "status": "met", "evidence": "plan.test.mnd:28-46; print-names dedupe check.mnd:2586-2600; print-payloads→print-format check.mnd:2604-2609,:2715-2726"}, {"criterion": "AC8", "status": "met", "evidence": "tests/corpus/show.mnd; oracle.test.ts:81-95,:126-191; print-values.mnd:46-52 + print-values.test.ts:26-33 show section"}, {"criterion": "AC9", "status": "met", "evidence": "docs/menard-spec.md:1495-1502 (§2.12), :1603-1617 (§2.13+round-trip), :1659-1663 (§2.14)"}, {"criterion": "AC10", "status": "met", "evidence": "docs/guide.md:306-313,:369-370,:392-393,:435-437; docs/stdlib.md:9-13; docs/decisions.md:31-61"}, {"criterion": "AC11", "status": "met", "evidence": "docs/migration.md:7-29 (TOOL-12 deferred; OTH-10 editions; hand rewrite)"}, {"criterion": "AC12", "status": "met", "evidence": "driver gate green; docs/menard-spec.md:1659-1663 notes gate blind to show #<obj>"}], "gaps": [], "notes": "Constructor-call spelling is wired on both hosts (host showValue; native via typer rewrite-show/print-format with print-names memoisation). Corpus show.mnd covers the AC1–AC3 matrix under the hermetic oracle; print-values adds absolute native expects including a dedicated show section. Round-trip is host-side only but covers every required shape. Residual non-blockers: describe-derives still omits Result and empty []/{}; derive.mnd field printers still call bare show (superseded for formattables by print-format); show.mnd is agreement-only without golden lines."}
+  ← success in 382s
+[18:16:02 +31:21]   met      AC1
+[18:16:02 +31:21]   met      AC2
+[18:16:02 +31:21]   met      AC3
+[18:16:02 +31:21]   met      AC4
+[18:16:02 +31:21]   met      AC5
+[18:16:02 +31:21]   met      AC6
+[18:16:02 +31:21]   met      AC7
+[18:16:02 +31:21]   met      AC8
+[18:16:02 +31:21]   met      AC9
+[18:16:02 +31:21]   met      AC10
+[18:16:02 +31:21]   met      AC11
+[18:16:02 +31:21]   met      AC12
+[18:16:02 +31:21] marked LANG-01 done in docs/backlog.md
+
+=== commit ===
+[18:16:02 +31:21] [fix/lang-01-show-must-be-human-readable-and-correct 47ee8ba] fix(lang): show must be human-readable and correct for every showable type (LANG-01)
+
+=== pull request ===
+[18:16:09 +31:27] https://github.com/graeme-lockley/menard-lang/pull/72
+[18:16:09 +31:27] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/lang-01
+
+=== summary ===
+[18:16:09 +31:27] LANG-01 plan          4m50s
+[18:16:09 +31:27] LANG-01 implement     9m47s
+[18:16:09 +31:27] LANG-01 gate 1        10m16s
+[18:16:09 +31:27] LANG-01 review 1      6m28s
+[18:16:09 +31:27] LANG-01 commit        0m00s
+[18:16:09 +31:27] LANG-01 pull request  0m06s
+[18:16:09 +31:27] total                 31m27s

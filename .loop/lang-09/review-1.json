@@ -1,0 +1,44 @@
+{
+  "satisfied": false,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "tests/unit/type/operator-spacing.test.ts:5-16; host/src/type/check.ts:1216-1219; src/type/check.mnd:1133"
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "tests/unit/reader/surface.test.ts:200-212; host/src/reader/lex.ts:638-660; src/reader/read.mnd:783-793"
+    },
+    {
+      "criterion": "AC3",
+      "status": "met",
+      "evidence": "tests/unit/diagnostic/operator-spacing.test.ts:4-27; tests/unit/type/operator-spacing.test.ts:18-40; host/src/diagnostic/operator-spacing.ts:21-47"
+    },
+    {
+      "criterion": "AC4",
+      "status": "met",
+      "evidence": "tests/unit/diagnostic/format.test.ts:75-94; tests/unit/diagnostic/json.test.ts:74-88,261-291; src/diag/report.mnd:103-117"
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "tests/unit/cli/help.test.ts:23-65; src/mn.mnd:227-289,843-850; host/src/cli/args.ts:35-74"
+    },
+    {
+      "criterion": "AC6",
+      "status": "met",
+      "evidence": "docs/syntax.md:42-66; docs/guide.md:80-84; docs/diagnostics.md:92-96; docs/errors.md:279-733"
+    },
+    {
+      "criterion": "AC7",
+      "status": "missing",
+      "evidence": "no mn fmt / src/fmt; docs/backlog.md TOOL-01 still todo; only print round-trip in tests/unit/reader/surface.test.ts:218-225 and roundtrip.test.ts:47-52"
+    }
+  ],
+  "gaps": [
+    "AC7 requires a `mn fmt` (TOOL-01) pass that spaces real binary operators and never rewrites identifier bytes; this change only keeps that contract in the reader printer, with no fmt command or TOOL-01 implementation."
+  ],
+  "notes": "Operator-spacing diagnostics and CLI `--help` are implemented on both hosts with matching help strings, dual-host JSON coverage via the negative fixtures, and docs updated. The item fails only on AC7: TOOL-01 is still a separate backlog dependency, and nothing here ships `mn fmt`."
+}

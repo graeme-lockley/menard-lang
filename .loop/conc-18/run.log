@@ -1,0 +1,240 @@
+[14:51:26 +00:00] Menard loop — CONC-18: Close remaining HTTP limit and serialization holes (corrective for CONC-04)
+[14:51:26 +00:00] driver 62957b90 · base origin/main
+[14:51:26 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5, AC6
+
+=== select CONC-18 ===
+[14:51:26 +00:00] CONC-18 — Close remaining HTTP limit and serialization holes (corrective for CONC-04) (Concurrency, P1, #59)
+
+=== branch fix/conc-18-close-remaining-http-limit-and-serialization ===
+
+=== plan ===
+[14:51:26 +00:00] $ cursor-agent -p --plan <3624 char prompt>
+  [cursor] model Auto
+I'll read the menard-plan skill and pull the CONC-18 review/backlog context so the plan matches the driver's required shape.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+  → mcp
+Next I'll inspect the HTTP stdlib, related tests, and backlog/decision notes the review points at.
+  → task
+  → task
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → glob: **/http*.mnd
+[14:52:06 +00:40]   … still running (0m21s)
+[14:52:26 +01:00]   … still running (0m41s)
+I'll confirm the exact APIs and test patterns so each AC maps to a concrete change and command.
+  → read: stdlib/http.mnd
+  → read: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → grep: docs/stdlib.md
+  → grep: stdlib
+  → read: tests/http/http.test.ts
+  → grep: stdlib/map.mnd
+  → read: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: docs/stdlib.md
+  → grep: package.json
+  → read: docs/security.md
+  → grep: docs/security.md
+  → glob: **/.loop/**/plan.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs
+  → read: examples/http-user-manager.mnd
+[14:54:26 +03:00]   … still running (0m24s)
+I have enough to lock the API shape and AC evidence; writing the plan in the skill’s required form.
+  → plan
+  ← success in 184s
+
+=== implement ===
+[14:54:35 +03:08] $ cursor-agent -p --force <8369 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and the review anchor, then work through the CONC-18 plan.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: .agents/skills/tdd/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → mcp
+  → grep: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → grep: tests/http
+  → todos
+  → read: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → read: tests/http/http.test.ts
+  → read: .agents/skills/$1/tdd/SKILL.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs/stdlib.md
+  → grep: docs/security.md
+  → grep: stdlib/map.mnd
+  → read: .agents/skills/$1/tdd/SKILL.md
+  → read: docs/stdlib.md
+  → read: docs/security.md
+  → read: stdlib/map.mnd
+  → grep: tests
+  → glob: **/.loop/**/*
+I'll check how `Timeout` is brought into scope and how similar tests are structured, then implement the changes.
+  → grep: stdlib
+  → grep: stdlib/string.mnd
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop 2>/dev/null; ls /Users/graemelockley/Projects/menard-lang/tests/http/
+  → shell: ls -la /Users/graemelockley/Projects/menard-lang/.loop/conc-18/
+  → grep: docs
+  → read: stdlib/io.mnd
+Implementing the `http.mnd` fixes and CONC-18 regressions next.
+  → edit: stdlib/http.mnd
+  → edit: stdlib/http.mnd
+  → edit: stdlib/http.mnd
+  → edit: stdlib/http.mnd
+  → edit: stdlib/http.mnd
+  → grep: stdlib
+  → todos
+Updating the hygiene fixture and docs.
+  → edit: tests/http/hygiene.mnd
+  → edit: tests/http/hygiene.mnd
+  → edit: tests/http/hygiene.mnd
+  → edit: tests/http/http.test.ts
+  → edit: docs/stdlib.md
+  → edit: docs/security.md
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/http/http.test.ts
+  → read: stdlib/string.mnd
+  → grep: stdlib/string.mnd
+Oversized-header looks wrong — I'll debug the near-cap wire length.
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cat > /tmp/near-cap-debug.mnd << 'EOF' import std/string as String let near-cap-post(block-c…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cat > /tmp/near-cap-debug.mnd << 'EOF' import std/string as String import std/int as Int let…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cat > tests/http/_near_cap_debug.mnd << 'EOF' import std/string as String let near-cap-post(…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cat > tests/http/_near_cap_debug.mnd << 'EOF' import std/string as String let main() -> Int …
+The terminator was overlapping the last header's CRLF — fixing `near-cap-post` construction.
+  → edit: tests/http/hygiene.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && cat > tests/http/_near_cap_debug.mnd << 'EOF' import std/string as String let near-cap-post(…
+  → shell: rm -f /Users/graemelockley/Projects/menard-lang/tests/http/_near_cap_debug.mnd && cd /Users/graemelockley/Projects/menard-lang/host && bun t…
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → shell: cd /Users/graemelockley/Projects/menard-lang && ./mn test stdlib/http.mnd 2>&1 | tail -40
+  → todos
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/conc-18 && cat > /Users/graemelockley/Projects/menard-lang/.loop/conc-18/agent-summ…
+  → todos
+CONC-18 is done. Summary is at `.loop/conc-18/agent-summary.md`.
+
+**Fixes in `stdlib/http.mnd`:** header budget measured through `\r\n\r\n` only; public `read-request*` paths are timed+limited; client parsing uses `Limits.max-headers`; serializer-owned headers are replaced case-insensitively.
+
+**Proof:** `cd host && bun test ../tests/http/http.test.ts` — 3 pass (hygiene now expects 16 ones). Docs updated in `stdlib.md` / `security.md`. No commit/PR.
+  ← success in 434s
+
+=== gate + review (attempt 1) ===
+[15:01:53 +10:27] $ rm -rf ~/.menard (cold gate)
+[15:01:53 +10:27] $ make
+[15:03:39 +12:12]   ok in 1m46s
+[15:03:39 +12:12] $ make ci
+[15:08:48 +17:21]   ok in 5m09s
+[15:08:48 +17:21] $ ./mn test
+[15:09:12 +17:46]   ok in 0m25s
+[15:09:13 +17:46] $ cursor-agent -p --mode ask <25438 char prompt>
+  [cursor] model Auto
+I'll inspect the changed HTTP stdlib, docs, and hygiene tests against each CONC-18 acceptance criterion—not the implementer's claims.
+  → mcp
+  → read: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: stdlib/map.mnd
+  → read: docs/security.md
+  → read: docs/stdlib.md
+  → grep: stdlib/http.mnd
+  → grep: docs/backlog.md
+  → grep: stdlib/http.mnd
+  → grep: tests/http
+  → read: stdlib/map.mnd
+{"satisfied": false, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "stdlib/http.mnd:379-403 read-request→read-request-timeout-limits via read-headers-until; unbounded read-headers/read-body removed"}, {"criterion": "AC2", "status": "met", "evidence": "stdlib/http.mnd:116-119 at+4 vs max-block; hygiene.mnd near-cap-post + cases 11–12"}, {"criterion": "AC3", "status": "met", "evidence": "hygiene.mnd:284-297 combined vs split at head-end=256 both expect 200"}, {"criterion": "AC4", "status": "met", "evidence": "stdlib/http.mnd:521,552-562 finish-response(max-headers); hygiene.mnd:368-380 Limits(...,5,...) → HeaderLimit"}, {"criterion": "AC5", "status": "met", "evidence": "stdlib/http.mnd:298-301,337-365 set-owned-header; hygiene.mnd:241-264 + format-* @tests"}, {"criterion": "AC6", "status": "partial", "evidence": "hygiene.mnd:241-381 covers five named cases; slow-peer soft"}], "gaps": ["hygiene.mnd slow-peer (≈322-326) treats any Err as success and the peer closes after 400ms, so the old unbounded read-headers/Net.read path that blocks until close would still print 1 — it does not prove the 50ms deadline"], "notes": "The four CONC-18 holes are closed in stdlib/http.mnd: public read accumulates under Limits+deadline, header budget stops at the terminator, client finish-response uses Limits.max-headers, and serializers strip case-variants of Host/Content-Length. Exact-boundary, oversized, partition, conflict-case, and client header-count regressions would fail on the pre-fix behaviour; only the slow-peer case is an ineffective deadline regression. backlog.md still lists CONC-18 as ready (not falsely done). Docs match the new read-request-* surface."}
+  ← success in 115s
+[15:11:11 +19:45]   met      AC1
+[15:11:11 +19:45]   met      AC2
+[15:11:11 +19:45]   met      AC3
+[15:11:11 +19:45]   met      AC4
+[15:11:11 +19:45]   met      AC5
+[15:11:11 +19:45]   partial  AC6
+[15:11:11 +19:45]   gap: hygiene.mnd slow-peer (≈322-326) treats any Err as success and the peer closes after 400ms, so the old unbounded read-headers/Net.read path that blocks until close would still print 1 — it does not prove the 50ms deadline
+
+=== fix (attempt 2) ===
+[15:11:11 +19:45] $ cursor-agent -p --force <8593 char prompt>
+  [cursor] model Auto
+I'll follow the menard-implement skill and fix the CONC-18 gaps, starting with the skill instructions and the review findings.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → mcp
+The review gap is clear: the slow-peer test accepts any `Err` and the peer closes after 400ms, so an unbounded read that waits for close would still pass. I'll inspect that test and the public read path next.
+  → todos
+  → read: tests/http/hygiene.mnd
+  → grep: stdlib/http.mnd
+  → glob: .loop/conc-18/**
+  → read: stdlib/http.mnd
+  → read: stdlib/http.mnd
+  → grep: tests
+  → read: tests/http/hygiene.mnd
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: tests/http/hygiene.mnd
+  → read: tests/net/tls-stall.mnd
+  → grep: stdlib
+  → read: tests/http/http.test.ts
+The implementation looks mostly in place; the slow-peer test is the hole — I'll tighten it to require `Timeout` and a short elapsed time so a close-driven `Err` can't pass.
+  → grep: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → glob: .loop/**/*
+  → grep: docs/stdlib.md
+  → grep: docs/security.md
+Tightening the slow-peer assertion now: require `Timeout` and elapsed time under 200ms so a close after sleep can't fake a pass.
+  → edit: tests/http/hygiene.mnd
+  → todos
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/http/http.test.ts
+[15:12:31 +21:05]   … still running (0m21s)
+Tests passed. Writing the agent summary next.
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/conc-18 && ls -la /Users/graemelockley/Projects/menard-lang/.loop/conc-18/
+  → read: .loop/conc-18/summary.md
+  → read: .loop/conc-18/review-1.json
+  → grep: .agents
+  → edit: .loop/conc-18/agent-summary.md
+  → todos
+The review gap was only in the slow-peer regression — the stdlib work was already sound.
+
+**Fix:** `tests/http/hygiene.mnd` now requires `Err(Http.NetErr(Timeout))` with elapsed `< 200` ms under a 50 ms budget, while the silent peer holds for 2000 ms. An unbounded read that waits for close can no longer pass as “any Err.”
+
+`cd host && bun test ../tests/http/http.test.ts` passed. Summary written to `.loop/conc-18/agent-summary.md`.
+  ← success in 98s
+
+=== gate + review (attempt 2) ===
+[15:12:55 +21:28] cache warm: ~/.menard kept (pass --cold for a cold gate)
+[15:12:55 +21:28] $ make
+[15:14:39 +23:13]   ok in 1m44s
+[15:14:39 +23:13] $ make ci
+[15:19:36 +28:09]   ok in 4m57s
+[15:19:36 +28:09] $ ./mn test
+[15:19:49 +28:22]   ok in 0m13s
+[15:19:49 +28:22] $ cursor-agent -p --mode ask <25762 char prompt>
+  [cursor] model Auto
+I'll inspect the changed HTTP code, tests, and docs against each CONC-18 acceptance criterion and report a JSON verdict.
+  → mcp
+  → read: stdlib/http.mnd
+  → read: tests/http/hygiene.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → grep: docs
+  → read: docs/security.md
+  → grep: stdlib/http.mnd
+  → read: tests/http/http.test.ts
+  → grep: docs/backlog.md
+  → grep: stdlib/http.mnd
+  → read: docs/stdlib.md
+  → grep: stdlib/map.mnd
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "stdlib/http.mnd:379-403 — read-request(-timeout(-limits)) all route through read-headers-until + complete-request with deadline; unbounded read-headers/read-body removed; hygiene.mnd:301-332 slow-peer NetErr(Timeout)<200ms"}, {"criterion": "AC2", "status": "met", "evidence": "stdlib/http.mnd:116-119 — Some(at) checks at+4>max-block (not length(acc)); parse-request-head:231-235 block-len=head+4; body via parse-content-length/read-body-until; hygiene.mnd:274-282 exact 200 vs over 431"}, {"criterion": "AC3", "status": "met", "evidence": "hygiene.mnd:284-297 — exact near-cap wire combined vs split at head-end=256 both 200; tests/http/http.test.ts:75-77 counts that case"}, {"criterion": "AC4", "status": "met", "evidence": "stdlib/http.mnd:504-521,552-562 — finish-response takes max-headers from Limits (no 1000); hygiene.mnd:373-385 Limits(...,5,...) → HeaderLimit"}, {"criterion": "AC5", "status": "met", "evidence": "stdlib/http.mnd:296-301,337-365 set-owned-header; format-request/response @tests + hygiene.mnd:241-264 conflicting-case Host/Content-Length"}, {"criterion": "AC6", "status": "met", "evidence": "hygiene.mnd:241-387 + http.test.ts:73-77 — conflicting-case, exact-boundary, oversized-header, combined-vs-split, slow-peer, client-response-limit (16 ones)"}], "gaps": [], "notes": "All four CONC-18 holes are closed in stdlib/http.mnd: public read-request* use timed limited accumulation; header budget is terminator-relative; client finish-response uses Limits.max-headers; serializers strip case-variants via set-owned-header. Regressions in hygiene.mnd would fail under the old behaviours (combined near-cap HeaderLimit, soft any-Err timeout, surviving host/CONTENT-LENGTH, hardcoded 1000). backlog.md still lists CONC-18 as ready (not prematurely done). Docs match the code. No stubs/TODOs/@test true found on the changed path."}
+  ← success in 95s
+[15:21:28 +30:02]   met      AC1
+[15:21:28 +30:02]   met      AC2
+[15:21:28 +30:02]   met      AC3
+[15:21:28 +30:02]   met      AC4
+[15:21:28 +30:02]   met      AC5
+[15:21:28 +30:02]   met      AC6
+[15:21:28 +30:02] marked CONC-18 done in docs/backlog.md
+
+=== commit ===
+[15:21:28 +30:02] [fix/conc-18-close-remaining-http-limit-and-serialization 52b16bc] fix(runtime): close remaining HTTP limit and serialization holes (corrective for CONC-04) (CONC-18)
+
+=== pull request ===
+[15:21:34 +30:08] https://github.com/graeme-lockley/menard-lang/pull/67
+[15:21:34 +30:08] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/conc-18

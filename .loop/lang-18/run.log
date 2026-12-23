@@ -1,0 +1,259 @@
+[12:44:32 +00:00] Menard loop — LANG-18: Variant constructor order must agree across hosts (corrective for LIB-06)
+[12:44:32 +00:00] driver 60b5c25b · base origin/main
+[12:44:32 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5
+
+=== select LANG-18 ===
+[12:44:32 +00:00] LANG-18 — Variant constructor order must agree across hosts (corrective for LIB-06) (Language, P0, #58)
+
+=== branch fix/lang-18-variant-constructor-order-must-agree-across ===
+
+=== plan ===
+[12:44:32 +00:00] $ cursor-agent -p --plan <3632 char prompt>
+  [cursor] model Auto
+I'll read the planning skill and pull the LANG-18 review, backlog, and relevant code so the plan matches the required shape.
+  → read: .agents/skills/menard-plan/SKILL.md
+  → mcp
+  → mcp
+Gathering the review scope files, backlog/decisions, and how compare is implemented on host and native.
+  → task
+  → task
+  → task
+[12:45:12 +00:40]   … still running (0m22s)
+[12:45:32 +01:00]   … still running (0m42s)
+Checking how the host registers variant constructors and how Result compares today, so the plan can name a concrete fix.
+  → grep: host/src
+  → read: host/src/interp/derive.ts
+  → read: tests/corpus/map-keys.mnd
+  → grep: docs/decisions.md
+  → read: host/src/interp/eval.ts
+  → grep: host
+  → read: src/emit/lower.mnd
+  → grep: tests
+  → read: docs/menard-spec.md
+  → grep: tests/corpus
+  → read: docs/decisions.md
+  → read: tests/phase2/float-order.test.ts
+  → grep: tests/corpus/oracle.test.ts
+  → grep: host/src/interp
+  → read: docs/reviews/2026-10-24-build-f.md
+  → mcp
+  → read: host/src/interp/value.ts
+  → grep: stdlib
+Choosing declaration order (native already matches). Drafting the plan in the skill’s required shape.
+  → plan
+  ← success in 207s
+
+=== implement ===
+[12:48:03 +03:31] $ cursor-agent -p --force <7192 char prompt>
+  [cursor] model Auto
+I'll read the implement skill and start executing the LANG-18 plan.
+  → read: .agents/skills/menard-implement/SKILL.md
+  → mcp
+  → todos
+  → read: host/src/interp/derive.ts
+  → grep: src/emit/lower.mnd
+  → grep: host/src/interp
+  → glob: **/float-order.test.ts
+  → read: tests/corpus/map-keys.mnd
+  → grep: docs/menard-spec.md
+  → read: src/emit/lower.mnd
+  → read: host/src/interp/eval.ts
+  → read: tests/phase2/float-order.test.ts
+  → read: docs/menard-spec.md
+  → read: docs/decisions.md
+  → glob: **/float-order.mnd
+  → read: host/src/interp/derive.ts
+  → grep: src
+  → read: tests/corpus/float-order.mnd
+  → grep: docs/reviews/2026-10-24-build-f.md
+  → read: host/src/interp/eval.ts
+  → grep: runtime/src
+I'll implement `ctor-tags.ts` and wire it through eval and derive, following the plan's TDD seam.
+  → grep: src/emit/llvm-ir.mnd
+  → read: docs/menard-spec.md
+  → glob: **/host/src/interp/*.ts
+  → grep: tests/corpus
+Implementing the host ctor-tag module and wiring it up.
+  → edit: host/src/interp/ctor-tags.ts
+  → edit: host/src/interp/derive.ts
+  → edit: host/src/interp/derive.ts
+  → edit: host/src/interp/eval.ts
+  → edit: host/src/interp/eval.ts
+  → todos
+  → grep: tests
+  → read: host/src/interp/value.ts
+  → grep: tests
+  → read: tests/corpus/oracle.test.ts
+  → grep: stdlib
+  → edit: tests/phase2/variant-order.test.ts
+  → edit: tests/corpus/variant-order.mnd
+  → edit: tests/corpus/map-keys.mnd
+  → grep: host/src
+  → grep: host/src/desugar
+  → grep: host/src/reader
+  → edit: docs/menard-spec.md
+  → edit: docs/menard-spec.md
+  → edit: docs/decisions.md
+  → todos
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/phase2/variant-order.test.ts
+Fixing the unit test expects for `vInt` bigint and `Some` lookup show format.
+  → edit: tests/phase2/variant-order.test.ts
+  → edit: tests/phase2/variant-order.test.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/phase2/variant-order.test.ts
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test --timeout 120000 ../tests/corpus/oracle.test.ts
+[12:51:23 +06:51]   … still running (0m22s)
+[12:51:43 +07:11]   … still running (0m42s)
+Native Map.keys agree with declaration order, but surface `compare` disagrees — investigating that path.
+  → grep: runtime/src
+  → grep: stdlib
+  → grep: host/src
+  → read: runtime/src/equal.c
+  → grep: stdlib/list.mnd
+  → grep: src
+  → grep: src/derive
+  → read: src/emit/lower.mnd
+  → grep: src/derive/derive.mnd
+  → read: runtime/src/variants.c
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → read: src/derive/derive.mnd
+  → grep: src/derive
+Derived `compare_*` returns `1` for unequal constructors — that breaks surface `compare` while Map still uses `mn_compare`. Inspecting how to fix declaration-order in derive.
+  → read: src/derive/derive.mnd
+  → grep: tests
+  → glob: **/derive*.test.ts
+  → read: tests/corpus/oracle.test.ts
+Oracle “stage0” is the interpreter running current `src/mn.mnd`, so fixing `derive.mnd` will take effect.
+  → read: src/derive/derive.mnd
+  → edit: src/derive/derive.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test ../tests/phase2/variant-order.test.ts && bun test --timeout 120000 ../tests/co…
+The `|` at column 0 is parsed as a top-level variant arm — fixing indentation in `derive.mnd`.
+  → edit: src/derive/derive.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- emit tests/corpus/variant-order.mnd /tmp/vo…
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/derive.mnd 2>&1 | head -50
+  → read: src/derive/derive.mnd
+  → edit: src/derive/derive.mnd
+  → edit: src/derive/derive.mnd
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts check src/derive/derive.mnd 2>&1 | head -30
+  → shell: cd /Users/graemelockley/Projects/menard-lang && bun run host/src/cli/menard.ts run src/mn.mnd -- emit tests/corpus/variant-order.mnd /tmp/vo…
+  → shell: cd /Users/graemelockley/Projects/menard-lang/host && bun test --timeout 120000 ../tests/corpus/oracle.test.ts
+[12:56:03 +11:31]   … still running (0m25s)
+[12:56:23 +11:51]   … still running (0m45s)
+  → shell: mkdir -p /Users/graemelockley/Projects/menard-lang/.loop/lang-18 && ls /Users/graemelockley/Projects/menard-lang/.loop/lang-18 2>/dev/null; …
+  → todos
+  → edit: docs/decisions.md
+  → edit: .loop/lang-18/agent-summary.md
+LANG-18 is done. Summary is at `.loop/lang-18/agent-summary.md`.
+
+**Chosen order:** declaration-order numeric tags (native shape tags). Host was wrong; derived native `compare_T` was also wrong (`_ -> 1` for unequal ctors).
+
+**Host:** `ctor-tags.ts` + registration in `eval.ts`; `derive.ts` compares by `ctorTag` (lists still Cons/Nil lexicographic).
+
+**Native derive:** `src/derive/derive.mnd` orders unequal constructors by declaration index so surface `compare(Z, A)` matches `mn_compare` / Map.
+
+**Docs/tests:** §2.12 + decisions entry; `variant-order` corpus/unit tests with hardcoded expects; `map-keys.mnd` uses reverse-alpha `Z | A | B | C`.
+
+Evidence commands passed; full suite left to the driver.
+  ← success in 532s
+
+=== gate + review (attempt 1) ===
+[12:56:59 +12:27] $ rm -rf ~/.menard (cold gate)
+[12:56:59 +12:27] $ make
+[12:58:46 +14:13]   ok in 1m46s
+[12:58:46 +14:13] $ make ci
+[13:03:46 +19:13]   ok in 5m00s
+[13:03:46 +19:13] $ ./mn test
+[13:04:11 +19:38]   ok in 0m25s
+[13:04:11 +19:38] $ make check-fixed-point
+[13:07:16 +22:43]   ok in 3m05s
+[13:07:16 +22:43] $ cursor-agent -p --mode ask <23861 char prompt>
+  [cursor] model Auto
+I'll verify LANG-18 against the repo itself—spec, host/native compare paths, and tests—without trusting the implementer's write-up.
+  → mcp
+  → read: host/src/interp/ctor-tags.ts
+  → read: tests/phase2/variant-order.test.ts
+  → read: tests/corpus/variant-order.mnd
+  → read: tests/corpus/map-keys.mnd
+  → grep: /Users/graemelockley/Projects/menard-lang
+Next I'll check how corpus oracles cover stage0/stage1 and whether expected outputs match declaration-order semantics.
+  → grep: tests
+  → glob: **/map-keys*
+  → glob: **/variant-order*
+  → read: runtime/src/equal.c
+  → read: src/emit/lower.mnd
+  → read: src/derive/derive.mnd
+  → read: tests/corpus/oracle.test.ts
+  → grep: docs/backlog.md
+  → read: host/src/interp/eval.ts
+  → read: docs/menard-spec.md
+  → read: docs/decisions.md
+  → grep: host/src/interp/derive.ts
+  → grep: host/src/interp
+  → grep: src
+  → read: tests/phase2/float-order.test.ts
+  → grep: docs
+  → read: host/src/interp/derive.ts
+  → read: src/derive/derive.mnd
+  → grep: src
+  → grep: tests
+  → grep: host/src/interp/ctor-tags.ts
+  → read: docs/reviews/2026-10-24-build-f.md
+  → grep: host/src
+  → grep: host/src/desugar
+  → read: tests/phase2/variant-order.test.ts
+  → grep: docs/backlog.md
+  → read: docs/backlog.md
+  → grep: src/emit/lower.mnd
+  → read: src/emit/lower.mnd
+  → grep: host/src/interp/pipeline.ts
+  → grep: host/src/interp
+  → grep: /Users/graemelockley/Projects/menard-lang
+  → read: host/src/interp/eval.ts
+  → grep: host/src/interp/modules.ts
+  → read: host/src/interp/eval.ts
+  → grep: stdlib
+  → grep: stdlib
+  → read: host/src/interp/pipeline.ts
+{"satisfied": true, "criteria": [{"criterion": "AC1", "status": "met", "evidence": "docs/menard-spec.md:1471-1485; docs/decisions.md:31-56; host/src/interp/derive.ts:231-234 + ctor-tags.ts; native already tag-orders in runtime/src/equal.c:288-291; derived compare_T fixed in src/derive/derive.mnd:167-195"}, {"criterion": "AC2", "status": "met", "evidence": "tests/corpus/variant-order.mnd:6-10 (Z|A nullary, B/C payloads); tests/phase2/variant-order.test.ts user ctors + List.sort expect [Z, A, (B 1), (C 1 2)]"}, {"criterion": "AC3", "status": "met", "evidence": "tests/corpus/variant-order.mnd exercises compare/List.sort/Map set-lookup-replace/keys; picked up by tests/corpus/oracle.test.ts hermeticPrograms() for interp↔stage0 (+stage1 bitcode when MENARD_STAGE1 set)"}, {"criterion": "AC4", "status": "met", "evidence": "tests/phase2/variant-order.test.ts hardcoded expects for nested Outer/Inner Map.keys, [None,(Some 1)], [(Ok 0),(Err 0)], and unit Ok<Err / None<Some / Wrap<Box"}, {"criterion": "AC5", "status": "met", "evidence": "tests/corpus/map-keys.mnd:12-16 Color | Z | A | … plus compare(Z,A); tests/corpus/variant-order.mnd reverse-alpha counterexample"}], "gaps": [], "notes": "Declaration-order tags are documented and wired on the host (registerUserCtor at variant/defrec + compareValue via ctorTag); native mn_compare was already tag-based; the real native hole was derive.mnd’s `_ -> 1` cross-ctor fallback, now index-ordered. Corpus + phase2 asserts pin Z-before-A outcomes that alphabetical name order would invert. Minor non-blockers: unused hasBuiltinCtorTag; corpus runner assert toContain(\"-1\\n\") alone is weak but Map.keys/List.sort strings are not; §2.12’s appositive slightly muddles fixed Maybe/Result tags with user successive tags. backlog LANG-18 still ready (not falsely marked done)."}
+  ← success in 137s
+[13:09:37 +25:04]   met      AC1
+[13:09:37 +25:04]   met      AC2
+[13:09:37 +25:04]   met      AC3
+[13:09:37 +25:04]   met      AC4
+[13:09:37 +25:04]   met      AC5
+
+=== commit ===
+[13:09:37 +25:04] [fix/lang-18-variant-constructor-order-must-agree-across fa8d1be] fix(lang): variant constructor order must agree across hosts (corrective for LIB-06) (LANG-18)
+
+=== pull request ===
+
+=== summary ===
+[13:10:03 +25:31] LANG-18 plan          3m31s
+[13:10:03 +25:31] LANG-18 implement     8m56s
+[13:10:03 +25:31] LANG-18 gate 1        10m17s
+[13:10:03 +25:31] LANG-18 review 1      2m21s
+[13:10:03 +25:31] LANG-18 commit        0m00s
+[13:10:03 +25:31] LANG-18 pull request  0m26s
+[13:10:03 +25:31] total                 25m31s
+[13:10:03 +25:31] FAILED: gh pr create failed:
+
+pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between origin/main and fix/lang-18-variant-constructor-order-must-agree-across, Base ref must be a branch (createPullRequest)
+[14:21:08 +00:00] Menard loop — LANG-18: Variant constructor order must agree across hosts (corrective for LIB-06)
+[14:21:08 +00:00] driver 31c6d6af · base origin/main
+[14:21:08 +00:00] previous failure: gh pr create failed:
+
+pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between origin/main and fix/lang-18-variant-constructor-order-must-agree-across, Base ref must be a branch (createPullRequest)
+[14:21:08 +00:00] acceptance criteria: AC1, AC2, AC3, AC4, AC5
+[14:21:08 +00:00] resuming after the gate: commit and PR only
+
+=== commit ===
+[14:21:08 +00:00] nothing to commit: the work is already committed
+
+=== pull request ===
+[14:21:12 +00:03] https://github.com/graeme-lockley/menard-lang/pull/64
+[14:21:12 +00:03] done — artifacts in /Users/graemelockley/Projects/menard-lang/.loop/lang-18
+
+=== summary ===
+[14:21:12 +00:03] LANG-18 commit        0m00s
+[14:21:12 +00:03] LANG-18 pull request  0m04s
+[14:21:12 +00:03] total                 0m04s

@@ -1,0 +1,43 @@
+==> stage0 emit src/mn.mnd → bc0
+stage0 emit took 96s
+==> link stage1
+cp build/fp/bc0.bc build/fp/mod.bc
+clang -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -I/opt/homebrew/Cellar/openssl@4/4.1.0/include -Iruntime/third_party -Iruntime/include build/fp/mod.bc runtime/src/alloc.c runtime/src/gc.c runtime/src/panic.c runtime/src/print.c runtime/src/shadow.c runtime/src/variants.c runtime/src/str.c runtime/src/float_text.c runtime/src/char_text.c runtime/third_party/ryu/d2s.c runtime/src/map.c runtime/src/closure.c runtime/src/io.c runtime/src/equal.c runtime/src/task.c runtime/src/net.c runtime/src/tls.c -o build/fp/stage -lm -L/opt/homebrew/Cellar/openssl@4/4.1.0/lib -lssl -lcrypto
+cp build/fp/stage build/fp/stage1
+==> stage1 emit src/mn.mnd → bc1
+build/fp/stage1 emit src/mn.mnd build/fp/bc1.bc
+==> cmp bc0 bc1
+cmp build/fp/bc0.bc build/fp/bc1.bc && echo "bc0 == bc1 OK"
+bc0 == bc1 OK
+==> corpus: interpreter, stage0, and stage1
+cd host && MENARD_STAGE1=/Users/graemelockley/Projects/menard-lang/build/fp/stage1 bun test --timeout 120000 ../tests/corpus/oracle.test.ts
+bun test v1.4.4 (5d9cc0f4f)
+==> link stage2
+cp build/fp/bc1.bc build/fp/mod.bc
+clang -std=c11 -Wall -Wextra -O2 -D_DEFAULT_SOURCE -I/opt/homebrew/Cellar/openssl@4/4.1.0/include -Iruntime/third_party -Iruntime/include build/fp/mod.bc runtime/src/alloc.c runtime/src/gc.c runtime/src/panic.c runtime/src/print.c runtime/src/shadow.c runtime/src/variants.c runtime/src/str.c runtime/src/float_text.c runtime/src/char_text.c runtime/third_party/ryu/d2s.c runtime/src/map.c runtime/src/closure.c runtime/src/io.c runtime/src/equal.c runtime/src/task.c runtime/src/net.c runtime/src/tls.c -o build/fp/stage -lm -L/opt/homebrew/Cellar/openssl@4/4.1.0/lib -lssl -lcrypto
+cp build/fp/stage build/fp/stage2
+==> cmp stage1 stage2
+cmp build/fp/stage1 build/fp/stage2 && echo "stage1 == stage2 OK"
+stage1 == stage2 OK
+==> install ./mn from the stage1 link
+cp build/fp/stage1 mn
+==> installed mn vs stage1 artifact
+./mn build examples/loop-sum.mnd -o build/fp/art
+cp build/fp/art build/fp/art-mn
+build/fp/stage1 build examples/loop-sum.mnd -o build/fp/art
+cmp build/fp/art-mn build/fp/art && echo "driver artifact == mn OK"
+driver artifact == mn OK
+
+
+../tests/corpus/oracle.test.ts:
+(pass) hermetic corpus oracle > interpreter, stage0 bitcode, and stage1 bitcode agree [61879.93ms]
+(pass) oracle exclusion table (CONC-10) > lists network programs with reasons and existing paths [11.03ms]
+
+ 2 pass
+ 0 fail
+ 28 expect() calls
+Ran 2 tests across 1 file. [61.90s]
+wrote build/fp/art
+wrote build/fp/art
+
+# exit 0

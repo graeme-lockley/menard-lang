@@ -1,0 +1,34 @@
+[
+  {
+    "id": "AC1",
+    "text": "`SECURITY.md` states the supported versions, the disclosure process, the threat model (memory safety inside Menard; C/FFI and OpenSSL are trusted; dependencies are checksummed), and what is out of scope."
+  },
+  {
+    "id": "AC2",
+    "text": "`docs/security.md` documents the unsafe boundary: pointer lifetimes, `Str` bytes, buffer ownership, the no-shell-string rule, TLS verification/SNI, HTTP limits, and the native-only interpreter boundary."
+  },
+  {
+    "id": "AC3",
+    "text": "Every `extern` in `stdlib/` is in `sys`, `io`, `fs`, `proc`, `time`, `sched` or `net` (and `/ffi/`), as the lint allows; the list is reconciled with `docs/menard-spec.md` §2.7 (DOC-02)."
+  },
+  {
+    "id": "AC4",
+    "text": "The TLS policy is stated: peer verification and hostname checking by default; `-insecure` is an explicit, documented opt-out; the system trust store is used; SNI is sent (CONC-03)."
+  },
+  {
+    "id": "AC5",
+    "text": "The HTTP policy is stated: request-line/header/body limits, duplicate-header policy, timeouts, and the DoS model (CONC-04)."
+  },
+  {
+    "id": "AC6",
+    "text": "The SQLite FFI example is documented as a proving ground, with a note on the C library's own safety; `docs/design/ffi.md` is consistent."
+  },
+  {
+    "id": "AC7",
+    "text": "Dependencies are checksummed (OTH-04); no network at compile time by default."
+  },
+  {
+    "id": "AC8",
+    "text": "`README.md` links `SECURITY.md`; a test asserts that every `extern` is in a seam module and that no new `extern` was added without a doc entry."
+  }
+]

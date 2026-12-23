@@ -1,0 +1,30 @@
+[
+  {
+    "id": "AC1",
+    "text": "`mn --version` prints at least `menard <semver> (<git-sha>[, dirty])`, the project name/version when inside a `project.mnd`, `bun <version>`, `clang <version>`, `openssl <version>`, and the target triple; it exits 0."
+  },
+  {
+    "id": "AC2",
+    "text": "`mn --print-toolchain` prints the exact `cc` path it will use, the runtime include/lib paths, the Bun path, the LLVM version, and the OpenSSL include/lib paths/version; it exits 0."
+  },
+  {
+    "id": "AC3",
+    "text": "`mn --help` prints the command list and `mn <command> --help` prints per-command flags; `mn --bogus` exits 2 with a usage line."
+  },
+  {
+    "id": "AC4",
+    "text": "The version metadata is compiled in or read from a single source (`MENARD_VERSION` in the build), not duplicated in three files; `make` and `make bootstrap` produce the same version string."
+  },
+  {
+    "id": "AC5",
+    "text": "`README.md` documents the commands; `docs/guide.md` \"mn\" section updates; `docs/menard-spec.md` §3.4/§6 references are satisfied."
+  },
+  {
+    "id": "AC6",
+    "text": "`tests/unit/cli/version.test.ts` asserts the shape (not the exact commit) and the exit codes."
+  },
+  {
+    "id": "AC7",
+    "text": "The host CLI (`bun run host/src/cli/menard.ts --version`) has the same shape, so the interpreter and native agree."
+  }
+]

@@ -1,0 +1,46 @@
+{
+  "satisfied": true,
+  "criteria": [
+    {
+      "criterion": "AC1",
+      "status": "met",
+      "evidence": "host/src/cli/menard.ts:64-66; host/src/diagnostic/json.ts:99-106; tests/unit/diagnostic/json.test.ts \"mn check --json: one JSON object on stdout, no human text\""
+    },
+    {
+      "criterion": "AC2",
+      "status": "met",
+      "evidence": "src/mn.mnd:112-136,595-597,717-777; runtime/src/panic.c:237-259; tests/unit/diagnostic/json.test.ts \"mn run --json…\" and describe.skipIf(!hasMn) \"./mn check --json and ./mn build --json…\" / \"./mn run --json: compile errors and native panic…\""
+    },
+    {
+      "criterion": "AC3",
+      "status": "met",
+      "evidence": "docs/diagnostics.md (schema version 1 + examples); docs/errors.md (## `E_*` catalogue with sample objects); json.test.ts \"docs/errors.md lists every catalogue code…\""
+    },
+    {
+      "criterion": "AC4",
+      "status": "met",
+      "evidence": "host/src/type/check.ts nullary/orderable/arity/unbound + checkLambdaAgainst help; src/type/check.mnd err-help! same codes; host/src/diagnostic/format.ts:87-89; format.test.ts \"formats help…\" / \"text help for orderable…\"; json.test.ts \"actionable help present…\""
+    },
+    {
+      "criterion": "AC5",
+      "status": "met",
+      "evidence": "tests/unit/diagnostic/json.test.ts: every-field, multi-error, parse error, panic shape, \"no stack trace\" / \"PanicError\" / \"at \" assertions; native panic + build/test --json under skipIf(!hasMn)"
+    },
+    {
+      "criterion": "AC6",
+      "status": "met",
+      "evidence": "AGENTS.md; docs/guide.md:580-584; docs/diagnostics.md LSP section; json.test.ts \"AGENTS.md and guide.md document JSON mode\""
+    },
+    {
+      "criterion": "AC7",
+      "status": "met",
+      "evidence": "format.ts / report.mnd emit help: only when help is Some/defined; docs/diagnostics.md:19-21; non-help path unchanged; gate reported passed"
+    }
+  ],
+  "gaps": [
+    "docs/errors.md sample messages drift from emitters for some codes (e.g. E_DESUGAR_PIPE sample \"pipe requires a call on the right\" vs emit \"pipe expects a call\"; E_DESUGAR_WHEN/WHILE similar)",
+    "closure-arity help is wired in checkLambdaAgainst/check-lambda-against but json tests only exercise call-site E_TYPE_ARITY, not a closure-param mismatch",
+    "text help is asserted via hand-built Diagnostic objects in format.test.ts, not diagnose→formatDiagnostics end-to-end"
+  ],
+  "notes": "Host and native both implement the versioned `{version,diagnostics}` stdout schema, panic JSON on stderr under --json/MENARD_JSON_DIAG, and help for the four in-scope actionable families; docs and AGENTS cover the contract for TOOL-04 without claiming an implemented LSP. backlog.md still marks TOOL-03 todo (not falsely done). Soft doc/test gaps above do not break the acceptance bar."
+}

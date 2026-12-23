@@ -1,0 +1,22 @@
+[
+  {
+    "id": "AC1",
+    "text": "Source edits are applied to bytes, or byte offsets are translated explicitly and correctly to string indices before slicing."
+  },
+  {
+    "id": "AC2",
+    "text": "Unrelated bytes are preserved exactly, including comments, strings and line endings (`\\n` / `\\r\\n`)."
+  },
+  {
+    "id": "AC3",
+    "text": "Tests cover accented characters and non-BMP characters before, between and after multiple constructor rewrites."
+  },
+  {
+    "id": "AC4",
+    "text": "Re-running the migration makes no further changes; migrated fixtures parse and typecheck as intended."
+  },
+  {
+    "id": "AC5",
+    "text": "`docs/migration.md` (or the LANG-07 migration note) states that rewrites are byte-accurate; TOOL-12 inherits the same contract."
+  }
+]
