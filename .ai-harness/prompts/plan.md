@@ -53,9 +53,12 @@ Do **not** tick Tasks or Quality — those gates run later.
 6. **Declare dependencies.** Fill the frontmatter `depends_on` with the ids (or unique
    prefixes) of cards this one builds on: the cards for the item's prerequisites (the review's
    **Depends on.**) that are not `closed`, and any card whose files this one must build on.
-   A drafted card already names the hard prerequisites; add, do not drop. Never name a
-   `closed` card. The appendix carries each dependency's Solution and Task graph: read them
-   before designing.
+   `depends_on` holds **card ids only** — never commits, branches, PRs, issue numbers or
+   review item names; those belong in Scope's `Builds on:` line. A drafted card's list is the
+   author's assumption: add or drop entries when the plan shows it is wrong, and record every
+   change in **Approach** (`Dependencies: added <id> because …; dropped <id> because …`) so
+   release can judge it. Never name a `closed` card. The appendix carries each dependency's
+   Solution and Task graph: read them before designing.
 7. **Tasks** is the graph in checklist form, same text, in an order that respects the edges.
    Leave every box unticked.
 8. **Acceptance criteria** is the table `| AC | Criterion | Evidence (file:test) | Command |`,

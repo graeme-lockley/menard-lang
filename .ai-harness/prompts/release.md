@@ -18,7 +18,9 @@ Pass only if **all** of the following are true. Otherwise fail with a note the p
 6. The card is one you want started now: its `phase` is the open phase, or you are
    deliberately working ahead of the phase gate.
 7. **`depends_on`** names every open card this one builds on (the item's prerequisites that are
-   not closed, and shared files), and no `closed` card. Fix ids in place with `harness card edit`.
+   not closed, and shared files), holds card ids only (no commits, branches or item names), and
+   no `closed` card. Any dependency the planner added or dropped is explained in Approach and
+   the reason holds. Fix ids in place with `harness card edit`.
 8. **`pr_title`** is a Conventional Commits title (≤100 chars) ending `(ITEM)` for a review-item
    card, whose type matches `kind`. Fix wording in place with `harness card edit`.
 9. **Risks** are honest: fixed point, bitcode, agreement, docs.
