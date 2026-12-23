@@ -193,7 +193,9 @@ describe.skipIf(clang === null)("hermetic corpus oracle", () => {
         rmSync(dir, { recursive: true, force: true });
       }
     },
-    120000,
+    /* ~34 hermetic programs, each stage0-emitted by interpreting src/mn.mnd (~3s);
+     * 120s was enough before tests/semantic joined the directory list. */
+    300000,
   );
 });
 
