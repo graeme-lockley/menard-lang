@@ -62,7 +62,7 @@ kind: defect
 
 ## Scope
 
-Implements [LANG-08](../docs/reviews/2026-10-24-build-f.md#lang-08) from the Build F review.
+Implements [LANG-08](https://github.com/graeme-lockley/menard-lang/blob/main/docs/reviews/2026-10-24-build-f.md#lang-08) from the Build F review.
 EOF
 harness card new --project graeme-lockley/menard-lang --board build --template story --from /tmp/lang-08.md
 harness card submit <id>
