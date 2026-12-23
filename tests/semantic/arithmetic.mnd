@@ -1,0 +1,19 @@
+; LANG-12: integer and Float arithmetic boundaries. Expected values are
+; written as literals, not recomputed by the implementation under test.
+import std/basics as Basics
+
+let main() -> Int {
+  if (7 / 2 == 3) -> 0 | panic("7 / 2")
+  if (-7 / 2 == -3) -> 0 | panic("-7 / 2")
+  if (-7 % 3 == -1) -> 0 | panic("-7 % 3")
+  if (7 % -3 == 1) -> 0 | panic("7 % -3")
+  if (0 - 0 == 0) -> 0 | panic("0 - 0")
+  if (4611686018427387903 + 1 == -4611686018427387904) -> 0 | panic("max-int + 1")
+  if (-4611686018427387904 - 1 == 4611686018427387903) -> 0 | panic("min-int - 1")
+  if (-4611686018427387904 / -1 == -4611686018427387904) -> 0 | panic("min-int / -1")
+  if (Basics.abs(-4611686018427387904) == -4611686018427387904) -> 0 | panic("abs(min-int)")
+  if (show(f/(1.0, 0.0)) == "inf") -> 0 | panic("f/(1.0, 0.0)")
+  if (show(f/(-1.0, 0.0)) == "-inf") -> 0 | panic("f/(-1.0, 0.0)")
+  if (show(f/(0.0, 0.0)) == "nan") -> 0 | panic("f/(0.0, 0.0)")
+  0
+}

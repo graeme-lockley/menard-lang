@@ -1269,8 +1269,42 @@ let file-gid-of(pool: StrPool, origin: Int) -> Int {
       }
 }
 
+; Every explicit `(panic "message")` needs its NUL-terminated copy as a
+; module string global: `mn_panic_at` takes a C string. Only string-literal
+; panic arguments are supported by the instruction lowerer for now.
+let add-panic-cstrs-list(xs: List Ast, p: StrPool) -> StrPool =
+  match (xs)
+    | [] -> p
+    | a :: rest -> add-panic-cstrs-list(rest, add-panic-cstrs-ast(a, p))
+
+let add-panic-cstrs-args(args: List Ast, p: StrPool) -> StrPool =
+  match (args)
+    | a :: rest ->
+      match (a)
+        | StrNode(s, _) -> add-panic-cstrs-list(args, str-pool-add(p, c-str(s)))
+        | _ -> add-panic-cstrs-list(args, p)
+    | [] -> p
+
+let add-panic-cstrs-ast(ast: Ast, p: StrPool) -> StrPool =
+  match (ast)
+    | ParenNode(elems, _) ->
+      match (elems)
+        | head :: rest ->
+          match (sym-str(head))
+            | Some(hn) ->
+              if (hn == "panic") -> add-panic-cstrs-args(rest, p) | add-panic-cstrs-list(elems, p)
+            | None -> add-panic-cstrs-list(elems, p)
+        | [] -> p
+    | BracketNode(elems, _) -> add-panic-cstrs-list(elems, p)
+    | _ -> p
+
+let add-panic-cstrs(forms: List Ast, p: StrPool) -> StrPool =
+  match (forms)
+    | [] -> p
+    | f :: rest -> add-panic-cstrs(rest, add-panic-cstrs-ast(f, p))
+
 let collect-str-pool(forms: List Ast, paths: List Str) -> StrPool =
-  add-origin-cstrs(paths, str-pool-add(str-pool-add(str-pool-from-list(pool-string-literals(forms), str-pool-new(paths)), "\n"), div-zero-msg()))
+  add-origin-cstrs(paths, add-panic-cstrs(forms, str-pool-add(str-pool-add(str-pool-from-list(pool-string-literals(forms), str-pool-new(paths)), "\n"), div-zero-msg())))
 
 record PoolLine {
   kind: Int
@@ -1570,6 +1604,7 @@ let lower-apply-clo(clo: Int, args: List Ast, sp: Span, env: Map Str Int, b: Bui
   Result.and-then(fn (vs) = Result.and-then(fn (abs) = Ok(emit-traced-call!(b, pool, sp, abs, get-words!(b, clo :: vs))), apply-extern-abs(length(args), str-pool-extern-base(pool))), lower-args(args, env, b, funcs, noop, pool))
 
 let lower-named(hn: Str, rest: List Ast, sp: Span, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+  if (hn == "panic") -> lower-panic(rest, sp, b, pool) |
   if (hn == "quote") -> lower-quote(rest, b, pool) |
   if (hn == "char") -> lower-char-lit(rest, b) |
   if (hn == "if") -> lower-if(rest, env, b, funcs, noop, pool) |
@@ -1588,6 +1623,19 @@ let lower-named(hn: Str, rest: List Ast, sp: Span, env: Map Str Int, b: Builder,
     | Some(_) -> lower-call(hn, rest, sp, env, b, funcs, noop, pool)
     | None ->
       if (is-runtime-op(hn)) -> lower-runtime-op(hn, rest, env, b, funcs, noop, pool) | if (is-effect-head(hn)) -> Result.and-then(fn (_) = Ok(const-unit!(b)), lower-effect-op(hn, rest, env, b, funcs, noop, pool)) | if (is-unsupported-form(hn)) -> Err(String.concat("cannot lower `", hn, "` with the real instruction lowerer yet")) | lower-call(hn, rest, sp, env, b, funcs, noop, pool)
+
+let lower-panic(rest: List Ast, sp: Span, b: Builder, pool: StrPool) -> Result Int Str =
+  match (rest)
+    | [StrNode(s, _)] ->
+      {
+        let msg-gid = str-pool-get(pool, c-str(s))
+        let file-gid = file-gid-of(pool, sp.origin)
+        let line = const-i64!(b, span-line-clamped(sp))
+        emit-call-void!(b, extern-kind-panic-at, extern-panic-at-abs(str-pool-extern-base(pool)), [file-gid, line, msg-gid])
+        emit-unreachable!(b)
+        Ok(const-tagged!(b, 0))
+      }
+    | _ -> Err("cannot lower a call to panic with a non-literal message")
 
 let lower-char-lit(rest: List Ast, b: Builder) -> Result Int Str =
   match (rest)
