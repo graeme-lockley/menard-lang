@@ -1,0 +1,95 @@
+; LANG-12 — `return` exits its enclosing function once, runs the `defer`
+; cleanups of every exited block in LIFO order, and skips the rest.
+let from-loop(seen: Ref Int) -> Int {
+  loop (i = 0)
+    if (i == 2) ->
+      {
+        set!(seen, 1)
+        return 11
+        set!(seen, 2)
+        0
+      } | recur(i + 1)
+  99
+}
+
+let from-match(seen: Ref Int) -> Int {
+  match (1)
+    | 0 -> 0
+    | _ ->
+      {
+        set!(seen, 1)
+        return 12
+        set!(seen, 2)
+        0
+      }
+  99
+}
+
+let from-block(seen: Ref Int) -> Int {
+  {
+    set!(seen, 1)
+    return 13
+    set!(seen, 2)
+    0
+  }
+  set!(seen, 99)
+  0
+}
+
+let from-nested(seen: Ref Int, outer-done: Ref Int) -> Int {
+  let inner =
+    fn () {
+      set!(seen, 1)
+      return 14
+      set!(seen, 2)
+      0
+    }
+  let v = inner()
+  set!(outer-done, 1)
+  v
+}
+
+let from-defer(seen: Ref Int) -> Int {
+  {
+    defer set!(seen, 1)
+    return 15
+    set!(seen, 2)
+    0
+  }
+  set!(seen, 99)
+  0
+}
+
+let defer-order(r: Ref Int) -> Int {
+  {
+    defer set!(r, deref(r) * 10 + 1)
+    {
+      defer set!(r, deref(r) * 10 + 2)
+      {
+        defer set!(r, deref(r) * 10 + 3)
+        return 0
+        set!(r, 99)
+        0
+      }
+    }
+  }
+  99
+}
+
+let main() -> Int {
+  let loop-seen = ref(0)
+  if (from-loop(loop-seen) == 11 && deref(loop-seen) == 1) -> 0 | panic("return from loop")
+  let match-seen = ref(0)
+  if (from-match(match-seen) == 12 && deref(match-seen) == 1) -> 0 | panic("return from match arm")
+  let block-seen = ref(0)
+  if (from-block(block-seen) == 13 && deref(block-seen) == 1) -> 0 | panic("return from block")
+  let nested-seen = ref(0)
+  let outer-done = ref(0)
+  if (from-nested(nested-seen, outer-done) == 14 && deref(nested-seen) == 1 && deref(outer-done) == 1) -> 0 | panic("return from nested function")
+  let defer-seen = ref(0)
+  if (from-defer(defer-seen) == 15 && deref(defer-seen) == 1) -> 0 | panic("return from defer block")
+  let order = ref(0)
+  defer-order(order)
+  println(deref(order))
+  if (deref(order) == 321) -> 0 | panic("defer LIFO order")
+}

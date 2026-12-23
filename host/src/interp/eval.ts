@@ -461,6 +461,7 @@ type LoopCtx = { names: string[]; env: Env };
 type Cont =
   | { tag: "seq"; forms: Ast[]; i: number; env: Env; loop: LoopCtx | null }
   | { tag: "defer-leave" }
+  | { tag: "return" }
   | { tag: "if"; then: Ast; else_: Ast; env: Env; loop: LoopCtx | null }
   | { tag: "let"; binder: Ast; rest: Ast[]; env: Env; loop: LoopCtx | null }
   | {
@@ -897,8 +898,11 @@ function beginEval(
             return { tag: "eval", ast: ast.elems[1]!, env, loop };
           }
           case Sf.Return:
-            if (ast.elems[1]) return { tag: "eval", ast: ast.elems[1]!, env, loop };
-            return { tag: "value", value: vUnit() };
+            if (ast.elems[1]) {
+              stack.push({ tag: "return" });
+              return { tag: "eval", ast: ast.elems[1]!, env, loop };
+            }
+            return unwindReturn(stack, vUnit(), host);
           case Sf.Match: {
             stack.push({
               tag: "match",
@@ -1075,6 +1079,8 @@ function resume(c: Cont, value: Value, stack: Cont[], host: Host): Step {
     case "defer-leave":
       taskDeferLeave(host);
       return { tag: "value", value };
+    case "return":
+      return unwindReturn(stack, value, host);
     case "seq": {
       // Finished forms[c.i]. Binding-style (let x e) extends the sequence env.
       let e = c.env;
@@ -1272,6 +1278,25 @@ function applyNow(
     stack.push({ tag: "seq", forms, i: 0, env: opened.env, loop });
   }
   return { tag: "eval", ast: forms[0]!, env: opened.env, loop };
+}
+
+/** `return` unwinds every enclosing continuation to this function's `call`
+ * (or the empty stack for the synchronous `applyFn` driver), running each
+ * exited `defer` scope in LIFO order on the way out. */
+function unwindReturn(stack: Cont[], value: Value, host: Host): Step {
+  while (stack.length > 0) {
+    const top = stack.pop()!;
+    if (top.tag === "defer-leave") {
+      taskDeferLeave(host);
+      continue;
+    }
+    if (top.tag === "call") {
+      if (panicCalls.length > 0) panicCalls.pop();
+      evalPath = top.callerPath;
+      return { tag: "value", value };
+    }
+  }
+  return { tag: "value", value };
 }
 
 function restartLoop(stack: Cont[], args: Value[], span?: Span): Step {

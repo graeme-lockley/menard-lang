@@ -660,57 +660,72 @@ record Builder {
   root-ns: Ref Int
   slots: Ref (List Str)
   slot-arm: Ref Bool
+  return-bb: Ref BB
+  return-slot: Ref Int
+  defer-depth: Ref Int
 }
 
 let b-closed(b: Builder) -> Ref (List (Ref (List PendingItem))) =
   match (b)
-    | Builder(c, _, _, _, _, _, _, _, _, _, _) -> c
+    | Builder(c, _, _, _, _, _, _, _, _, _, _, _, _, _) -> c
 
 let b-cur(b: Builder) -> Ref BB =
   match (b)
-    | Builder(_, c, _, _, _, _, _, _, _, _, _) -> c
+    | Builder(_, c, _, _, _, _, _, _, _, _, _, _, _, _) -> c
 
 let b-next-val(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, n, _, _, _, _, _, _, _, _) -> n
+    | Builder(_, _, n, _, _, _, _, _, _, _, _, _, _, _) -> n
 
 let b-closed-count(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, n, _, _, _, _, _, _, _) -> n
+    | Builder(_, _, _, n, _, _, _, _, _, _, _, _, _, _) -> n
 
 let b-terminated(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, t, _, _, _, _, _, _) -> t
+    | Builder(_, _, _, _, t, _, _, _, _, _, _, _, _, _) -> t
 
 let b-loops(b: Builder) -> Ref (List LoopFrame) =
   match (b)
-    | Builder(_, _, _, _, _, l, _, _, _, _, _) -> l
+    | Builder(_, _, _, _, _, l, _, _, _, _, _, _, _, _) -> l
 
 let b-rooting(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, _, _, r, _, _, _, _) -> r
+    | Builder(_, _, _, _, _, _, r, _, _, _, _, _, _, _) -> r
 
 let b-root-base(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, r, _, _, _) -> r
+    | Builder(_, _, _, _, _, _, _, r, _, _, _, _, _, _) -> r
 
 let b-root-ns(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, n, _, _) -> n
+    | Builder(_, _, _, _, _, _, _, _, n, _, _, _, _, _) -> n
 
 let b-slots(b: Builder) -> Ref (List Str) =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, s, _) -> s
+    | Builder(_, _, _, _, _, _, _, _, _, s, _, _, _, _) -> s
 
 let b-slot-arm(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, _, a) -> a
+    | Builder(_, _, _, _, _, _, _, _, _, _, a, _, _, _) -> a
+
+let b-return-bb(b: Builder) -> Ref BB =
+  match (b)
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, r, _, _) -> r
+
+let b-return-slot(b: Builder) -> Ref Int =
+  match (b)
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, s, _) -> s
+
+let b-defer-depth(b: Builder) -> Ref Int =
+  match (b)
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, _, d) -> d
 
 let new-bb() -> BB =
   BB(ref(-1), ref([]))
 
 let builder-new(start-val: Int) -> Builder =
-  Builder(ref([]), ref(new-bb()), ref(start-val), ref(0), ref(false), ref([]), ref(false), ref(0), ref(0), ref([]), ref(false))
+  Builder(ref([]), ref(new-bb()), ref(start-val), ref(0), ref(false), ref([]), ref(false), ref(0), ref(0), ref([]), ref(false), ref(new-bb()), ref(0), ref(0))
 
 let block-terminated(b: Builder) -> Bool =
   deref(b-terminated(b))
@@ -1604,6 +1619,7 @@ let lower-apply-clo(clo: Int, args: List Ast, sp: Span, env: Map Str Int, b: Bui
   Result.and-then(fn (vs) = Result.and-then(fn (abs) = Ok(emit-traced-call!(b, pool, sp, abs, get-words!(b, clo :: vs))), apply-extern-abs(length(args), str-pool-extern-base(pool))), lower-args(args, env, b, funcs, noop, pool))
 
 let lower-named(hn: Str, rest: List Ast, sp: Span, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+  if (hn == "return") -> lower-return(rest, env, b, funcs, noop, pool) |
   if (hn == "panic") -> lower-panic(rest, sp, b, pool) |
   if (hn == "quote") -> lower-quote(rest, b, pool) |
   if (hn == "char") -> lower-char-lit(rest, b) |
@@ -1662,6 +1678,35 @@ let lower-slot-index(obj: Ast, idx: Ast, env: Map Str Int, b: Builder, funcs: Ma
     | IntNode(n, _) -> Result.and-then(fn (val) = Ok(emit-call!(b, extern-slot-abs(str-pool-extern-base(pool)), [get!(b, val), const-i64!(b, n)])), lower-expr(obj, env, b, funcs, noop, pool))
     | _ -> Err("slot index must be an integer")
 
+; Emit one `mn_task_defer_leave` for each lexically-active `do` scope
+; we are escaping. Each leave runs the defers registered in that scope,
+; so repeating it from innermost out is LIFO order.
+let emit-defer-leaves!(b: Builder, n: Int, ns: Int) -> Unit =
+  if (n <= 0) -> () |
+  {
+    emit-call!(b, extern-task-defer-leave-abs(ns), [])
+    emit-defer-leaves!(b, n - 1, ns)
+  }
+
+let lower-return-result(v: Int, b: Builder, pool: StrPool) -> Result Int Str {
+  emit-store!(b, deref(b-return-slot(b)), v)
+  emit-defer-leaves!(b, deref(b-defer-depth(b)), str-pool-extern-base(pool))
+  emit-br!(b, deref(b-return-bb(b)))
+  Ok(v)
+}
+
+let lower-return(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+  match (rest)
+    | [] -> lower-return-result(keep!(b, const-unit!(b)), b, pool)
+    | [e] ->
+      Result.and-then(
+        fn (v) {
+          if (block-terminated(b)) -> Ok(v) | lower-return-result(v, b, pool)
+        },
+        lower-expr(e, env, b, funcs, noop, pool)
+      )
+    | _ -> Err("return expects at most one expression")
+
 let lower-if(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
   match (rest)
     | [test, then, els] -> Result.and-then(fn (cond-abs) = lower-if-branches(cond-abs, then, els, env, b, funcs, noop, pool), lower-cond(test, env, b, funcs, noop, pool))
@@ -1677,9 +1722,16 @@ let lower-if-branches(cond-abs: Int, then: Ast, els: Ast, env: Map Str Int, b: B
   let then-bb = fresh-bb!(b)
   let else-bb = fresh-bb!(b)
   let join-bb = fresh-bb!(b)
+  let saved-depth = deref(b-defer-depth(b))
   emit-condbr!(b, then-bb, else-bb, cond-abs)
   switch-to!(b, then-bb)
-  Result.and-then(fn (then-val) = lower-if-then-done(then-val, els, result-slot, else-bb, join-bb, env, b, funcs, noop, pool), lower-expr(then, env, b, funcs, noop, pool))
+  Result.and-then(
+    fn (then-val) {
+      set!(b-defer-depth(b), saved-depth)
+      lower-if-then-done(then-val, els, result-slot, else-bb, join-bb, env, b, funcs, noop, pool)
+    },
+    lower-expr(then, env, b, funcs, noop, pool)
+  )
 }
 
 ; `maybe-store-and-br!`: if `then` ended in `recur` (block already
@@ -1772,11 +1824,13 @@ let lower-loop-run(body: Ast, result-slot: Int, names: List Str, slots: List Int
   let exit-bb = fresh-bb!(b)
   let mark =
     if (is-rooting(b)) -> emit-root-save!(b) | 0
+  let saved-depth = deref(b-defer-depth(b))
   emit-br!(b, header)
   switch-to!(b, header)
   push-loop-frame!(b, LoopFrame(header, exit-bb, result-slot, slots, names, mark))
   Result.and-then(
     fn (body-val) {
+      set!(b-defer-depth(b), saved-depth)
       maybe-store-and-br!(b, result-slot, body-val, exit-bb)
       pop-loop-frame!(b)
       switch-to!(b, exit-bb)
@@ -2051,8 +2105,28 @@ let runtime-op-arity(hn: Str) -> Int =
 let runtime-op-arity-named(hn: Str) -> Int =
   if (hn == "cwd" || hn == "now-ms" || hn == "mn_mono_ms" || hn == "mn_task_self" || hn == "mn_task_suspend_for_test" || hn == "mn_task_yield" || hn == "mn_task_wait_new" || hn == "mn_task_defer_enter" || hn == "mn_task_defer_leave") -> 0 | if (hn == "mn_udp_send" || hn == "mn_tls_server_timeout") -> 4 | if (hn == "mn_tls_server" || hn == "mn_tcp_connect_timeout" || hn == "mn_tcp_read_timeout" || hn == "mn_tcp_write_timeout" || hn == "mn_tls_read_timeout" || hn == "mn_tls_write_timeout" || hn == "mn_tls_client_timeout" || hn == "mn_tls_client_insecure_timeout") -> 3 | if (hn == "mn_tcp_connect" || hn == "mn_tcp_read" || hn == "mn_tcp_write" || hn == "mn_udp_recv" || hn == "mn_tls_read" || hn == "mn_tls_write" || hn == "mn_task_wait_until" || hn == "mn_task_join_timeout" || hn == "mn_tcp_accept_timeout" || hn == "mn_tls_client" || hn == "mn_tls_client_insecure") -> 2 | if (hn == "mn_tcp_listen" || hn == "mn_tcp_accept" || hn == "mn_tcp_close" || hn == "mn_tcp_local_port" || hn == "mn_udp_bind" || hn == "mn_udp_close" || hn == "mn_tls_close") -> 1 | if (str-in-list(hn, ["isatty", "mtime", "ensure-dir", "list-dir", "realpath", "remove", "is-dir"])) -> 1 | if (hn == "sb-new" || hn == "map-new" || hn == "mn-env-0" || hn == "arg-count") -> 0 | if (str-in-list(hn, ["str-byte-length", "char->str", "ref", "deref", "sb-take-str!", "sb-clear!", "map-size", "map-keys", "mn-env-1", "mn-env-new", "arg", "read-file", "mn-apply-0", "show", "show-char", "sb-length", "sb-to-str", "dump", "spawn", "getenv", "exists", "mn_task_spawn", "mn_task_resume", "mn_task_join", "mn_task_cancel", "mn_task_wait", "mn_task_notify", "mn_task_notify_all", "mn_task_dict_get", "mn_task_defer_push", "mn_task_sleep_ms"])) -> 1 | if (hn == "str-slice" || hn == "map-set" || hn == "mn-apply-2" || hn == "mn-env-set") -> 3 | if (hn == "mn-apply-3") -> 4 | if (hn == "mn-apply-4") -> 5 | if (hn == "mn-apply-5") -> 6 | if (hn == "mn-apply-6") -> 7 | if (hn == "mn-apply-7") -> 8 | if (hn == "mn-apply-8") -> 9 | 2
 
+let lower-runtime-call(hn: Str, args: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+  if (length(args) == runtime-op-arity(hn)) -> Result.and-then(fn (avs) = Ok(emit-call-words!(b, runtime-op-abs(hn, str-pool-extern-base(pool)), avs)), lower-args(args, env, b, funcs, noop, pool)) | Err(String.concat("arity mismatch calling ", hn))
+
 let lower-runtime-op(hn: Str, args: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
-  if (hn == "mn-closure-new") -> lower-closure-new(args, env, b, funcs, noop, pool) | if (length(args) == runtime-op-arity(hn)) -> Result.and-then(fn (avs) = Ok(emit-call-words!(b, runtime-op-abs(hn, str-pool-extern-base(pool)), avs)), lower-args(args, env, b, funcs, noop, pool)) | Err(String.concat("arity mismatch calling ", hn))
+  if (hn == "mn-closure-new") -> lower-closure-new(args, env, b, funcs, noop, pool) |
+  if (hn == "mn_task_defer_enter") ->
+    Result.and-then(
+      fn (v) {
+        set!(b-defer-depth(b), deref(b-defer-depth(b)) + 1)
+        Ok(v)
+      },
+      lower-runtime-call(hn, args, env, b, funcs, noop, pool)
+    ) |
+  if (hn == "mn_task_defer_leave") ->
+    Result.and-then(
+      fn (v) {
+        let d = deref(b-defer-depth(b))
+        if (d > 0) -> set!(b-defer-depth(b), d - 1)
+        Ok(v)
+      },
+      lower-runtime-call(hn, args, env, b, funcs, noop, pool)
+    ) | lower-runtime-call(hn, args, env, b, funcs, noop, pool)
 
 ; `(mn-closure-new __lamN env)` — first arg is a FuncRef symbol; emit
 ; ptrtoint of that function's module-scope abs id, then call mn_closure_new.
@@ -2209,23 +2283,28 @@ let lower-match-clauses(sv: Int, clauses: List Ast, result-slot: Int, join-bb: B
       if (is-wildcard-pat(pat)) -> lower-match-wildcard-body(body, result-slot, join-bb, env, b, funcs, noop, pool) | lower-match-pat-clause(sv, pat, body, rest-clauses, result-slot, join-bb, env, b, funcs, noop, pool)
     | [_] -> Err("match clause missing a body")
 
-let lower-match-wildcard-body(body: Ast, result-slot: Int, join-bb: BB, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+let lower-match-wildcard-body(body: Ast, result-slot: Int, join-bb: BB, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str {
+  let saved-depth = deref(b-defer-depth(b))
   Result.and-then(
     fn (v) {
+      set!(b-defer-depth(b), saved-depth)
       maybe-store-and-br!(b, result-slot, v, join-bb)
       switch-to!(b, join-bb)
       Ok(get!(b, emit-load!(b, result-slot)))
     },
     lower-expr(body, env, b, funcs, noop, pool)
   )
+}
 
 let lower-match-pat-clause(sv: Int, pat: Ast, body: Ast, rest-clauses: List Ast, result-slot: Int, join-bb: BB, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str {
   let else-bb = fresh-bb!(b)
   let val = get!(b, sv)
+  let saved-depth = deref(b-defer-depth(b))
   Result.and-then(
     fn (env2) =
       Result.and-then(
         fn (v) {
+          set!(b-defer-depth(b), saved-depth)
           maybe-store-and-br!(b, result-slot, v, join-bb)
           switch-to!(b, else-bb)
           lower-match-clauses(sv, rest-clauses, result-slot, join-bb, env, b, funcs, noop, pool)
@@ -2330,10 +2409,13 @@ let lower-let-inline-named(name-ast: Ast, expr-ast: Ast, body: List Ast, env: Ma
     | Some(name) -> Result.and-then(fn (v) = lower-let-inline-bind(name, v, body, env, b, funcs, noop, pool), lower-expr(expr-ast, env, b, funcs, noop, pool))
 
 let lower-let-inline-bind(name: Str, v: Int, body: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str {
-  let w = get!(b, v)
-  let slot = root-alloca!(b)
-  emit-store!(b, slot, w)
-  lower-let-inline-continue(body, Map.set(name, slot, env), b, funcs, noop, pool, w)
+  if (block-terminated(b)) -> Ok(v) |
+  {
+    let w = get!(b, v)
+    let slot = root-alloca!(b)
+    emit-store!(b, slot, w)
+    lower-let-inline-continue(body, Map.set(name, slot, env), b, funcs, noop, pool, w)
+  }
 }
 
 let lower-let-inline-continue(body: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool, v: Int) -> Result Int Str =
@@ -2496,7 +2578,7 @@ let lower-sequence-let(sl: SimpleLet, rest: List Ast, env: Map Str Int, b: Build
         Result.and-then(
           fn (v) {
             set!(b-slot-arm(b), was)
-            lower-sequence-let-bind(name, v, rest, env, b, funcs, noop, pool)
+            if (block-terminated(b)) -> Ok(v) | lower-sequence-let-bind(name, v, rest, env, b, funcs, noop, pool)
           },
           lower-expr(expr, env, b, funcs, noop, pool)
         )
@@ -2510,17 +2592,21 @@ let slot-store(b: Builder, name: Str, env: Map Str Int) -> Bool =
         | Some(_) -> false | false | false
 
 let lower-sequence-let-bind(name: Str, v: Int, rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str {
-  let w = get!(b, v)
-  if (slot-store(b, name, env)) -> emit-slot-set!(b, pool, name, w)
-  let slot = root-alloca!(b)
-  emit-store!(b, slot, w)
-  lower-sequence-rest(rest, Map.set(name, slot, env), b, funcs, noop, pool, w)
+  if (block-terminated(b)) -> Ok(v) |
+  {
+    let w = get!(b, v)
+    if (slot-store(b, name, env)) -> emit-slot-set!(b, pool, name, w)
+    let slot = root-alloca!(b)
+    emit-store!(b, slot, w)
+    lower-sequence-rest(rest, Map.set(name, slot, env), b, funcs, noop, pool, w)
+  }
 }
 
 let lower-sequence-rest(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool, fallback: Int) -> Result Int Str =
   match (rest)
     | [] -> Ok(fallback)
-    | _ -> lower-sequence(rest, env, b, funcs, noop, pool)
+    | _ ->
+      if (block-terminated(b)) -> Ok(fallback) | lower-sequence(rest, env, b, funcs, noop, pool)
 
 let lower-sequence-plain(f: Ast, rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
   Result.and-then(fn (v) = lower-sequence-rest(rest, env, b, funcs, noop, pool, get!(b, v)), lower-expr(f, env, b, funcs, noop, pool))
@@ -2608,8 +2694,18 @@ let lower-one-func(ld: LDefn, num-globals: Int, funcs: Map Str FuncRef, noop: Ma
   if (flag) -> set!(b-root-base(b), emit-root-save!(b))
   let env0 = bind-params!(b, lparam-names(ldefn-params(ld)), num-globals, 0)
   emit-main-init-if-needed!(b, is-main, num-globals, pool)
+  let return-bb = fresh-bb!(b)
+  let return-slot = emit-alloca!(b)
+  set!(b-return-bb(b), return-bb)
+  set!(b-return-slot(b), return-slot)
   match (lower-sequence(ldefn-body(ld), env0, b, funcs, noop, pool))
-    | Ok(result-abs) -> lower-one-func-finish(ld, is-main, result-abs, b)
+    | Ok(result-abs) ->
+      {
+        maybe-store-and-br!(b, return-slot, keep!(b, result-abs), return-bb)
+        switch-to!(b, return-bb)
+        let final-abs = get!(b, emit-load!(b, return-slot))
+        lower-one-func-finish(ld, is-main, final-abs, b)
+      }
     | Err(msg) -> Err(String.concat(ldefn-name(ld), ": ", msg))
 }
 
