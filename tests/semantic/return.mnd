@@ -76,6 +76,45 @@ let defer-order(r: Ref Int) -> Int {
   99
 }
 
+let defer-loop-iter() -> Int {
+  let r = ref(0)
+  let v =
+    loop (i = 0)
+      if (i < 3) ->
+        {
+          defer set!(r, deref(r) * 10 + (3 - i))
+          recur(i + 1)
+        } | i
+  if (v == 3) -> deref(r) | 99
+}
+
+let defer-arm() -> Int {
+  let r = ref(0)
+  match (1)
+    | 0 -> 0
+    | _ ->
+      {
+        defer set!(r, deref(r) * 10 + 1)
+        let inner =
+          if (true) ->
+            {
+              defer set!(r, deref(r) * 10 + 2)
+              0
+            } | 0
+        inner
+      }
+  deref(r)
+}
+
+let defer-capture() -> Int {
+  let cell = ref(1)
+  {
+    defer set!(cell, deref(cell) + 10)
+    set!(cell, 5)
+  }
+  deref(cell)
+}
+
 let main() -> Int {
   let loop-seen = ref(0)
   if (from-loop(loop-seen) == 11 && deref(loop-seen) == 1) -> 0 | panic("return from loop")
@@ -92,4 +131,7 @@ let main() -> Int {
   defer-order(order)
   println(deref(order))
   if (deref(order) == 321) -> 0 | panic("defer LIFO order")
+  if (defer-loop-iter() == 321) -> 0 | panic("defer on recur exit")
+  if (defer-arm() == 21) -> 0 | panic("defer scoped to arm")
+  if (defer-capture() == 15) -> 0 | panic("defer captures by reference")
 }
