@@ -121,7 +121,7 @@ describe("guide propagation before fallback (AC3)", () => {
   });
 });
 
-describe("stdlib, README and examples references (AC4)", () => {
+describe("stdlib README examples (AC4)", () => {
   test("stdlib updates Maybe, Result, List.head, nth, Map.lookup and the top note", () => {
     const top = stdlib.slice(0, stdlib.indexOf("## Basics"));
     expect(top).toContain("`??` when you need a fallback");
