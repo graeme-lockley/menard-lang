@@ -1,0 +1,39 @@
+; LIB-08 corpus: Int.from-str accepts only an optional leading minus followed by
+; one or more ASCII digits, checks the 63-bit range during accumulation, and
+; rejects empty, lone minus, leading plus, whitespace, trailing junk and overflow.
+; The interpreter and stage0 native build must agree.
+import std/int as Int
+
+let is-some(v: Maybe Int, want: Int) -> Bool =
+  match (v)
+    | Some(n) -> n == want
+    | None -> false
+
+let is-none(v: Maybe Int) -> Bool =
+  match (v)
+    | None -> true
+    | Some(_) -> false
+
+let main() -> Int {
+  if (is-some(Int.from-str("123"), 123)) -> () | panic("123")
+  if (is-some(Int.from-str("-123"), -123)) -> () | panic("-123")
+  if (is-some(Int.from-str("0"), 0)) -> () | panic("0")
+  if (is-some(Int.from-str("-0"), 0)) -> () | panic("-0")
+  if (is-some(Int.from-str("00012"), 12)) -> () | panic("leading zeros")
+  if (is-none(Int.from-str(""))) -> () | panic("empty")
+  if (is-none(Int.from-str("-"))) -> () | panic("lone minus")
+  if (is-none(Int.from-str("+12"))) -> () | panic("leading plus")
+  if (is-none(Int.from-str(" 12"))) -> () | panic("leading space")
+  if (is-none(Int.from-str("12 "))) -> () | panic("trailing space")
+  if (is-none(Int.from-str("12x"))) -> () | panic("trailing junk")
+  if (is-none(Int.from-str("-12x"))) -> () | panic("negative trailing junk")
+  if (is-none(Int.from-str("abc"))) -> () | panic("letters")
+  if (show(Int.from-str("4611686018427387903")) == "Some(4611686018427387903)") -> () | panic("max-int")
+  if (is-none(Int.from-str("4611686018427387904"))) -> () | panic("max-int + 1")
+  if (show(Int.from-str("-4611686018427387904")) == "Some(-4611686018427387904)") -> () | panic("min-int")
+  if (is-none(Int.from-str("-4611686018427387905"))) -> () | panic("min-int - 1")
+  if (is-none(Int.from-str("99999999999999999999999999"))) -> () | panic("long positive overflow")
+  if (is-none(Int.from-str("-99999999999999999999999999"))) -> () | panic("long negative overflow")
+  println("ok")
+  0
+}
