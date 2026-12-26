@@ -1,0 +1,13 @@
+; A panicking defer propagates; later cleanups and the tail of the block
+; never run. The earlier cleanup still runs because defers are LIFO.
+let main() -> Int {
+  println("start")
+  {
+    defer println("never-later")
+    defer panic("boom")
+    defer println("runs-first")
+    println("body")
+  }
+  println("after-block")
+  0
+}

@@ -168,7 +168,7 @@ function byteAt(bytes: Uint8Array, i: bigint): number | null {
 
 const KEYWORDS = new Set([
   "alias", "cond", "else", "extern", "fn", "if", "import", "let", "loop", "match",
-  "panic", "pub", "record", "recur", "ref", "deref", "return", "set!",
+  "panic", "pub", "record", "recur", "ref", "deref", "return", "defer", "set!",
   "type", "while", "when",
 ]);
 
