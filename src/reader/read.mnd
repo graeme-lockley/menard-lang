@@ -2086,17 +2086,17 @@ let parse-defn(ps: Ps, kw: Tok, name: Tok, tp: Maybe Ast, indent: Int) -> Result
               match (parse-body(ps))
                 | Err(e) -> Err(e)
                 | Ok(body) ->
-                  if (indent > 0) -> Ok(local-fn-let(kw, name, params, body)) | Ok(paren-at(defn-elems(kw, name-ast(name, tp), params, ret, body), span-join(tok-span(kw), ast-span(body))))
+                  if (indent > 0) -> Ok(local-fn-let(kw, name, params, ret, body)) | Ok(paren-at(defn-elems(kw, name-ast(name, tp), params, ret, body), span-join(tok-span(kw), ast-span(body))))
 
 ; A nested local `let f(...)=…`'s `(param pat ty)` entries can't appear
 ; directly in a `fn` parameter list, so each becomes a synthetic
 ; `__p{i}` name and the body is wrapped in a `match __p{i} pat …` for
 ; it (mirrors host's `wrapPatternParams`; top-level `defn` does the same
 ; at desugar time instead — see `desugar.mnd`'s `desugar-defn`).
-let local-fn-let(kw: Tok, name: Tok, params: List Ast, body: Ast) -> Ast {
+let local-fn-let(kw: Tok, name: Tok, params: List Ast, ret: Ast, body: Ast) -> Ast {
   let names = param-names(params, 0)
   let wrapped = wrap-body-with-params(params, 0, body)
-  let fn-ast = paren-at([sym-at("fn", tok-span(kw)), paren-at(names, tok-span(name)), wrapped], span-join(tok-span(kw), ast-span(body)))
+  let fn-ast = paren-at([sym-at("fn", tok-span(kw)), paren-at(names, tok-span(name)), sym-at("->", ast-span(ret)), ret, wrapped], span-join(tok-span(kw), ast-span(body)))
   paren-at([sym-at("let", tok-span(kw)), sym-at(name.text, tok-span(name)), fn-ast], span-join(tok-span(kw), ast-span(body)))
 }
 
@@ -2107,12 +2107,7 @@ let param-names(params: List Ast, i: Int) -> List Ast =
 
 let param-name-at(p: Ast, i: Int) -> Ast =
   match (p)
-    | ParenNode(SymNode("param", sp) :: _, _) -> sym-at(String.concat("__p", show(i)), sp)
-    | _ -> bare-param(p)
-
-let bare-param(p: Ast) -> Ast =
-  match (p)
-    | ParenNode(SymNode(n, sp) :: _, _) -> sym-at(bare-name(n), sp)
+    | ParenNode([SymNode("param", sp), _pat, ty], _) -> paren-at([sym-at(String.concat("__p", show(i), ":"), sp), ty], span-join(sp, ast-span(ty)))
     | _ -> p
 
 let wrap-body-with-params(params: List Ast, i: Int, body: Ast) -> Ast =

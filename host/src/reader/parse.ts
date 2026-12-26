@@ -324,7 +324,10 @@ class P {
       if (indent > 0) {
         const { names, wrapped } = wrapPatternParams(params.asts, body.ast, name.span);
         const fnParams = paren(names, name.span);
-        const fnAst = paren([sym("fn", kw.span), fnParams, wrapped], join(kw.span, body.ast.span));
+        const fnAst = paren(
+          [sym("fn", kw.span), fnParams, sym("->", ret.ast.span), ret.ast, wrapped],
+          join(kw.span, body.ast.span),
+        );
         return {
           ok: true,
           ast: paren([sym("let", kw.span), sym(name.text, name.span), fnAst], join(kw.span, body.ast.span)),
@@ -1434,16 +1437,6 @@ class P {
 
 type TokKind = Tok["kind"];
 
-function bareParam(p: Ast): Ast {
-  if (p.tag !== "list" || p.elems[0]?.tag !== "sym") return p;
-  const raw = new TextDecoder().decode(p.elems[0].name);
-  if (raw === "param") {
-    return sym(`__p`, p.elems[0].span);
-  }
-  const bare = raw.endsWith(":") ? raw.slice(0, -1) : raw;
-  return sym(bare, p.elems[0].span);
-}
-
 /** Nested `let f((x, y): T) = body` → `fn (__p0) (match __p0 (tuple …) body)`. */
 function wrapPatternParams(
   params: Ast[],
@@ -1462,13 +1455,14 @@ function wrapPatternParams(
     ) {
       const pname = `__p${i}`;
       const psym = sym(pname, p.span);
-      names[i] = psym;
+      const ty = p.elems[2]!;
+      names[i] = paren([sym(`${pname}:`, p.span), ty], join(p.span, ty.span));
       wrapped = paren(
         [sym("match", p.span), psym, p.elems[1], wrapped],
         p.span,
       );
     } else {
-      names[i] = bareParam(p);
+      names[i] = p;
     }
   }
   void span;

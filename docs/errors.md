@@ -867,6 +867,39 @@ compare(fn (x) = x, fn (y) = y)
 }
 ```
 
+### `E_TYPE_QUESTION_RETURN`
+
+- **Severity:** error
+- **Meaning:** A `?` propagation does not match the enclosing function's
+  `Maybe`/`Result` return type, or the function does not return `Maybe`/`Result`.
+- **Example:**
+```menard
+let f() -> Int =
+  Some(1) ?
+```
+- **Fix:** Change the function's return type to `Maybe`/`Result` matching the `?`
+  operand, convert a `Result` error with `Result.map-error`, or handle the value
+  with `??` or `match`.
+- **Help:** "use ? only in a function returning Maybe or Result, or handle the value with ?? or match"
+- **Help:** "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match"
+- **Spec:** [menard-spec.md §2.5](menard-spec.md#25-evaluation)
+
+```json
+{
+  "code": "E_TYPE_QUESTION_RETURN",
+  "severity": "error",
+  "message": "? requires a function returning Maybe or Result, but this function returns Int",
+  "help": "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match",
+  "path": "a.mnd",
+  "span": {
+    "start": 19,
+    "end": 28,
+    "line": 2,
+    "column": 3
+  }
+}
+```
+
 ### `E_TYPE_RECUR`
 
 - **Severity:** error
@@ -1292,16 +1325,6 @@ ids rather than inventing new ones for the same meaning.
 
 Each entry below has the same fields a live `###` section will get when the
 owning item ships. Severity for `W_*` is warning; the rest are errors.
-
-#### `E_TYPE_QUESTION_RETURN`
-
-- **Severity:** error
-- **Meaning:** A `?` / `??` expression does not match the enclosing return type.
-- **Example:** (LANG-06) a `?` used where the function does not return `Maybe`/`Result`.
-- **Fix:** Align the return type with `?` propagation, or drop the `?`.
-- **Help:** (to be curated with LANG-06)
-- **Spec:** [menard-spec.md §2.5](menard-spec.md#25-evaluation) (LANG-06)
-- **Owning item:** LANG-06
 
 #### `E_OPERATOR_SPACING`
 

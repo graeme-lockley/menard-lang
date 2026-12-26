@@ -24,7 +24,6 @@ const HELP_CATALOGUE_FILES = new Set([
 ]);
 
 const RESERVED_SCOPE_CODES = [
-  "E_TYPE_QUESTION_RETURN",
   "E_OPERATOR_SPACING",
   "E_TYPE_LOCAL_POLY",
   "E_UNSUPPORTED",
@@ -281,6 +280,7 @@ describe("error-code catalogue (DOC-05)", () => {
       E_TYPE_EXHAUSTIVE: "non-exhaustive match:",
       E_TYPE_UNKNOWN: "unknown type",
       E_TYPE_ORDERABLE: "is not orderable",
+      E_TYPE_QUESTION_RETURN: "? requires a function returning Maybe or Result, but this function returns ${shown}",
       E_TYPE_SHOWABLE: "is not showable",
       E_TYPE_ARITY: "function arity mismatch:",
       E_TYPE_OCCURS: "infinite type",

@@ -92,8 +92,8 @@ User panics never include a JavaScript / `MENARD_STACK` interpreter dump.
 Every emitted `E_*` / `W_*` code — severity, meaning, example, fix, `help:`,
 sample JSON, and a spec link — lives in [errors.md](errors.md), grouped by
 phase. Actionable codes carry `help` in both text and JSON. Scope codes that
-are not emitted yet (`E_TYPE_QUESTION_RETURN`, `E_OPERATOR_SPACING`,
-`E_TYPE_LOCAL_POLY`, `E_UNSUPPORTED`, `W_PATTERN_*`) are documented under
+are not emitted yet (`E_OPERATOR_SPACING`, `E_TYPE_LOCAL_POLY`,
+`E_UNSUPPORTED`, `W_PATTERN_*`) are documented under
 [errors.md § Reserved](errors.md#reserved) with the same fields as live
 entries (under `####`, so they stay out of the emitted-set sync test) and
 gain `###` catalogue sections when their owning items land emit sites.

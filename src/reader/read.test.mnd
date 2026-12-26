@@ -272,3 +272,9 @@ test "a hash that is not the first two bytes is an error" =
       | Err(_) -> true
       | Ok(_) -> false
   }
+
+test "a nested let function keeps its parameter and return types" = {
+  match (read-all("let outer(x: Maybe Int) -> Maybe Int {\n  let inner(y: Maybe Int) -> Int =\n    y\n  inner(x)\n}"))
+    | Err(_) -> false
+    | Ok(forms) -> String.contains("fn (y: Maybe Int) -> Int = y", print-form-all(forms))
+}

@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { diagnose, run } from "../../../host/src/interp/index.ts";
 import { formatDiagnostics } from "../../../host/src/diagnostic/index.ts";
+
+const ROOT = join(import.meta.dir, "../../..");
 
 describe("typer", () => {
   test("type mismatch reports E_TYPE_MISMATCH with span", () => {
@@ -30,6 +34,97 @@ a + b + c + d`;
     expect(diagnose(src)).toEqual([]);
     const diags = diagnose('let f() -> Int =\n  Some(1) ?? "x"');
     expect(diags.some((d) => d.code === "E_TYPE_MISMATCH")).toBe(true);
+  });
+
+  test("question propagates through Maybe and Result return types", () => {
+    const src = `let f(x: Maybe Int) -> Maybe Int {
+  let n = x ?
+  Some(n + 1)
+}
+let g(r: Result Int Str) -> Result Int Str {
+  let n = r ?
+  Ok(n + 1)
+}
+let h() -> Result Int Str {
+  let n = Ok(4) ?
+  Ok(n)
+}`;
+    expect(diagnose(src)).toEqual([]);
+  });
+
+  test("question return context nests across scopes and lambdas", () => {
+    const valid = `let wrap(n: Int) -> Maybe Int = Some(n)
+let f = fn (x: Maybe Int) -> Maybe Int = wrap(x ?)
+let g(x: Maybe Int) -> Maybe Int =
+  match (x)
+    | Some(v) -> wrap(Some(v) ?)
+    | None -> None
+let outer(x: Maybe Int) -> Maybe Int {
+  let inner(y: Maybe Int) -> Maybe Int =
+    Some(y ?)
+  inner(x)
+}`;
+    expect(diagnose(valid)).toEqual([]);
+
+    const nested = `let outer(x: Maybe Int) -> Maybe Int {
+  let inner(y: Maybe Int) -> Int =
+    y ?
+  let n = x ?
+  Some(n)
+}`;
+    const diags = diagnose(nested);
+    expect(diags.filter((d) => d.code === "E_TYPE_QUESTION_RETURN")).toHaveLength(1);
+    expect(diags[0]!.help).toContain("this function returns Int");
+
+    const lambda = `let outer(x: Maybe Int) -> Maybe Int {
+  let g = fn (y: Maybe Int) -> Int = y ?
+  Some(1)
+}`;
+    const ldiags = diagnose(lambda);
+    expect(ldiags.filter((d) => d.code === "E_TYPE_QUESTION_RETURN")).toHaveLength(1);
+    expect(ldiags[0]!.help).toContain("this function returns Int");
+  });
+
+  test("question negative fixtures pin span, code, message and help", () => {
+    const cases = [
+      {
+        path: "tests/negative/bad-ques-return.mnd",
+        code: "E_TYPE_QUESTION_RETURN",
+        message: "? requires a function returning Maybe or Result, but this function returns Int",
+        help: "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match",
+        span: { start: 19, end: 28 },
+      },
+      {
+        path: "tests/negative/bad-ques-error-type.mnd",
+        code: "E_TYPE_QUESTION_RETURN",
+        message: "? propagates (Result Int Bool), but this function returns (Result Int Str)",
+        help: "this function returns (Result Int Str); match the return type to the ? operand, or convert a Result error with Result.map-error",
+        span: { start: 56, end: 59 },
+      },
+      {
+        path: "tests/negative/bad-ques-in-main.mnd",
+        code: "E_TYPE_QUESTION_RETURN",
+        message: "? requires a function returning Maybe or Result, but this function returns Int",
+        help: "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match",
+        span: { start: 22, end: 31 },
+      },
+    ] as const;
+    for (const c of cases) {
+      const src = readFileSync(join(ROOT, c.path), "utf8");
+      const diags = diagnose(src, { path: c.path });
+      expect(diags).toHaveLength(1);
+      expect(diags[0]!.code).toBe(c.code);
+      expect(diags[0]!.message).toBe(c.message);
+      expect(diags[0]!.help).toBe(c.help);
+      expect(diags[0]!.span.start).toBe(c.span.start);
+      expect(diags[0]!.span.end).toBe(c.span.end);
+    }
+  });
+
+  test("question on a non-container operand is a type mismatch", () => {
+    const diags = diagnose("let f() -> Maybe Int {\n  let n = 1 ?\n  Some(n)\n}");
+    expect(diags.some((d) => d.code === "E_TYPE_MISMATCH")).toBe(true);
+    expect(diags.every((d) => d.code !== "E_TYPE_QUESTION_RETURN")).toBe(true);
   });
 
   test("unbound variable", () => {

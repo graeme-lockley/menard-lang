@@ -41,6 +41,8 @@ export type TypeEnv = {
   modules: Map<string, ImportBundle>;
   /** nominals brought in by import, so a pub signature may name them */
   importedTypes: Set<string>;
+  /** return type of the innermost enclosing function/lambda; null at top level */
+  returnType: Type | null;
 };
 
 export function emptyEnv(): TypeEnv {
@@ -55,6 +57,7 @@ export function emptyEnv(): TypeEnv {
     loopBindings: null,
     modules: new Map(),
     importedTypes: new Set(),
+    returnType: null,
   };
   installBuiltins(env);
   return env;
@@ -1069,10 +1072,13 @@ function typecheckDefn(env: TypeEnv, ast: Ast & { tag: "list" }): void {
     local.set(parsed.paramNames[i]!, parsed.paramTypes[i]!);
   }
   const subst: Subst = new Map();
+  const prevRet = env.returnType;
+  env.returnType = parsed.retType;
   const bodyType =
     parsed.body.length === 0
       ? prim("Unit")
       : inferSequence(env, parsed.body, local, subst);
+  env.returnType = prevRet;
   expectType(
     env,
     bodyType,
@@ -1281,38 +1287,148 @@ function infer(
   }
 }
 
-/** `(? lhs rhs)` — unwrap Maybe/Result; `rhs` runs only on None/Err. */
+const QUESTION_RETURN_FALLBACK_HELP =
+  "use ? only in a function returning Maybe or Result, or handle the value with ?? or match";
+
+function questionReturnIncompatible(env: TypeEnv, rt: Type | null, span: Span): void {
+  if (!rt) {
+    err(
+      env,
+      "E_TYPE_QUESTION_RETURN",
+      "? requires an enclosing function returning Maybe or Result",
+      span,
+      undefined,
+      QUESTION_RETURN_FALLBACK_HELP,
+    );
+    return;
+  }
+  const shown = typeShow(rt);
+  err(
+    env,
+    "E_TYPE_QUESTION_RETURN",
+    `? requires a function returning Maybe or Result, but this function returns ${shown}`,
+    span,
+    undefined,
+    `this function returns ${shown}; change its return type to Maybe or Result, or handle the value with ?? or match`,
+  );
+}
+
+function questionReturnMismatch(
+  env: TypeEnv,
+  lhs: Type,
+  rt: Type,
+  span: Span,
+): void {
+  const l = typeShow(lhs);
+  const r = typeShow(rt);
+  err(
+    env,
+    "E_TYPE_QUESTION_RETURN",
+    `? propagates ${l}, but this function returns ${r}`,
+    span,
+    undefined,
+    `this function returns ${r}; match the return type to the ? operand, or convert a Result error with Result.map-error`,
+  );
+}
+
+/** `(? expr)` — propagate None/Err from the enclosing function. */
 function inferQues(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
   local: Map<string, Type>,
   subst: Subst,
 ): Type {
-  if (ast.elems.length !== 3 || !ast.elems[1] || !ast.elems[2]) {
-    err(env, "E_TYPE_ARITY", "? expects a Maybe or Result and a default", ast.span);
+  if (ast.elems.length !== 2 || !ast.elems[1]) {
+    err(env, "E_TYPE_ARITY", "? expects a Maybe or Result", ast.span);
     return freshVar(env);
   }
-  const lhs = applySubst(infer(env, ast.elems[1], local, subst), subst);
-  let payload: Type;
+  const operand = ast.elems[1];
+  const lhs = applySubst(infer(env, operand, local, subst), subst);
+  const rt = env.returnType === null ? null : applySubst(env.returnType, subst);
   if (lhs.tag === "maybe") {
-    payload = lhs.elem;
-  } else if (lhs.tag === "result") {
-    payload = lhs.ok;
-  } else if (lhs.tag === "var") {
-    payload = freshVar(env);
-    expectType(env, lhs, tMaybe(payload), subst, ast.elems[1].span);
-  } else {
-    err(
-      env,
-      "E_TYPE_MISMATCH",
-      `expected a Maybe or Result, found ${typeShow(lhs)}`,
-      ast.elems[1].span,
-    );
+    if (!rt) {
+      questionReturnIncompatible(env, null, ast.span);
+      return freshVar(env);
+    }
+    if (rt.tag === "maybe") {
+      unify(env, lhs.elem, rt.elem, subst, operand.span);
+      return applySubst(lhs.elem, subst);
+    }
+    if (rt.tag === "var") {
+      unify(env, rt, lhs, subst, ast.span);
+      return applySubst(lhs.elem, subst);
+    }
+    if (rt.tag === "result") {
+      questionReturnMismatch(env, lhs, rt, ast.span);
+      return freshVar(env);
+    }
+    questionReturnIncompatible(env, rt, ast.span);
     return freshVar(env);
   }
-  const rhs = infer(env, ast.elems[2], local, subst);
-  expectType(env, rhs, applySubst(payload, subst), subst, ast.elems[2].span);
-  return applySubst(payload, subst);
+  if (lhs.tag === "result") {
+    if (!rt) {
+      questionReturnIncompatible(env, null, ast.span);
+      return freshVar(env);
+    }
+    if (rt.tag === "result") {
+      unify(env, lhs.ok, rt.ok, subst, operand.span);
+      const diagLen = env.diagnostics.length;
+      const saved = new Map(subst);
+      if (!unify(env, lhs.err, rt.err, subst, ast.span)) {
+        env.diagnostics.length = diagLen;
+        subst.clear();
+        for (const [k, v] of saved) subst.set(k, v);
+        questionReturnMismatch(
+          env,
+          applySubst(lhs, subst),
+          applySubst(rt, subst),
+          ast.span,
+        );
+        return freshVar(env);
+      }
+      return applySubst(lhs.ok, subst);
+    }
+    if (rt.tag === "var") {
+      unify(env, rt, lhs, subst, ast.span);
+      return applySubst(lhs.ok, subst);
+    }
+    if (rt.tag === "maybe") {
+      questionReturnMismatch(env, lhs, rt, ast.span);
+      return freshVar(env);
+    }
+    questionReturnIncompatible(env, rt, ast.span);
+    return freshVar(env);
+  }
+  if (lhs.tag === "var") {
+    if (!rt) {
+      questionReturnIncompatible(env, null, ast.span);
+      return freshVar(env);
+    }
+    if (rt.tag === "maybe") {
+      unify(env, lhs, rt, subst, ast.span);
+      return applySubst(rt.elem, subst);
+    }
+    if (rt.tag === "result") {
+      unify(env, lhs, rt, subst, ast.span);
+      return applySubst(rt.ok, subst);
+    }
+    if (rt.tag === "var") {
+      const payload = freshVar(env);
+      const container = tMaybe(payload);
+      unify(env, lhs, container, subst, ast.span);
+      unify(env, rt, container, subst, ast.span);
+      return applySubst(payload, subst);
+    }
+    questionReturnIncompatible(env, rt, ast.span);
+    return freshVar(env);
+  }
+  err(
+    env,
+    "E_TYPE_MISMATCH",
+    `expected a Maybe or Result, found ${typeShow(lhs)}`,
+    operand.span,
+  );
+  return freshVar(env);
 }
 
 /** `(?? lhs default)` — unwrap Maybe/Result; `default` runs only on None/Err. */
@@ -1725,9 +1841,12 @@ function checkLambdaAgainst(
     const retTy = parseTypeExpr(env, parts.ret, new Set());
     expectType(env, retTy, exp.ret, subst, parts.ret.span);
     const prevLoop = env.loopBindings;
+    const prevRet = env.returnType;
     env.loopBindings = null;
+    env.returnType = retTy;
     const body = infer(env, parts.body, loc, subst);
     env.loopBindings = prevLoop;
+    env.returnType = prevRet;
     expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
@@ -1735,9 +1854,12 @@ function checkLambdaAgainst(
     );
   }
   const prevLoop = env.loopBindings;
+  const prevRet = env.returnType;
   env.loopBindings = null;
+  env.returnType = exp.ret;
   const body = infer(env, parts.body, loc, subst);
   env.loopBindings = prevLoop;
+  env.returnType = prevRet;
   expectType(env, body, exp.ret, subst, parts.body.span);
   return tFn(
     pts.map((p) => applySubst(p, subst)),
@@ -1765,22 +1887,30 @@ function inferLambda(
   if (parts.ret) {
     const retTy = parseTypeExpr(env, parts.ret, new Set());
     const prevLoop = env.loopBindings;
+    const prevRet = env.returnType;
     env.loopBindings = null;
+    env.returnType = retTy;
     const body = infer(env, parts.body, loc, subst);
     env.loopBindings = prevLoop;
+    env.returnType = prevRet;
     expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
     );
   }
+  const retVar = freshVar(env);
   const prevLoop = env.loopBindings;
+  const prevRet = env.returnType;
   env.loopBindings = null;
+  env.returnType = retVar;
   const body = infer(env, parts.body, loc, subst);
   env.loopBindings = prevLoop;
+  env.returnType = prevRet;
+  unify(env, retVar, body, subst, parts.body.span);
   return tFn(
     pts.map((p) => applySubst(p, subst)),
-    applySubst(body, subst),
+    applySubst(retVar, subst),
   );
 }
 

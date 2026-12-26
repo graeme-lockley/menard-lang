@@ -1,0 +1,4 @@
+let f(r: Result Int Bool) -> Result Int Str {
+  let n = r ?
+  Ok(n)
+}

@@ -125,7 +125,7 @@ let outer() -> Int {
     if (!form || form.tag !== "list") throw new Error("expected a list");
     const body = form.elems[form.elems.length - 1];
     if (!body) throw new Error("expected a body");
-    expect(text(print(body))).toContain("fn");
+    expect(text(print(body))).toContain("fn (n: Int) -> Int");
   });
 
   test("a bar at the beginning of a line is not an if else", () => {

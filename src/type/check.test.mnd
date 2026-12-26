@@ -53,10 +53,10 @@ let count-defns(forms: List Ast) -> Int =
       if (is-defn(f)) -> 1 + count-defns(rest) | count-defns(rest)
 
 let typecheck-src(src: Str) -> Bool =
-  match (read(src))
+  match (read-all(src))
     | Err(_) -> false
     | Ok(a) ->
-      match (desugar-all([a]))
+      match (desugar-all(a))
         | Err(_) -> false
         | Ok(forms) ->
           match (typecheck-forms(forms))
@@ -64,10 +64,10 @@ let typecheck-src(src: Str) -> Bool =
             | Err(_) -> false
 
 let type-src-has-code(src: Str, code: Str) -> Bool =
-  match (read(src))
+  match (read-all(src))
     | Err(_) -> false
     | Ok(a) ->
-      match (desugar-all([a]))
+      match (desugar-all(a))
         | Err(_) -> false
         | Ok(forms) ->
           match (typecheck-forms(forms))
@@ -89,6 +89,12 @@ test "an unbound variable is E_TYPE_UNBOUND" = type-has-code("tests/negative/bad
 test "a non-Bool if test is E_TYPE_MISMATCH" = type-has-code("tests/negative/bad-type-if-nonbool.mnd", "E_TYPE_MISMATCH")
 
 test "coalesce on an Int is a type error" = type-has-code("tests/negative/bad-ques-type.mnd", "E_TYPE_MISMATCH")
+
+test "question propagates from Maybe and Result returning functions" = typecheck-src("let f(x: Maybe Int) -> Maybe Int {\n  let n = x ?\n  Some(n)\n}") && typecheck-src("let g(r: Result Int Str) -> Result Int Str {\n  let n = r ?\n  Ok(n)\n}")
+
+test "question return type context nests across scopes and lambdas" = typecheck-src("let wrap(n: Int) -> Maybe Int = Some(n)\nlet f = fn (x: Maybe Int) -> Maybe Int = wrap(x ?)") && typecheck-src("let outer(x: Maybe Int) -> Maybe Int {\n  let inner(y: Maybe Int) -> Maybe Int =\n    Some(y ?)\n  inner(x)\n}") && type-src-has-code("let outer(x: Maybe Int) -> Maybe Int {\n  let inner(y: Maybe Int) -> Int =\n    y ?\n  Some(1)\n}", "E_TYPE_QUESTION_RETURN") && type-src-has-code("let outer(x: Maybe Int) -> Maybe Int {\n  let g = fn (y: Maybe Int) -> Int = y ?\n  Some(1)\n}", "E_TYPE_QUESTION_RETURN")
+
+test "question negative fixtures emit E_TYPE_QUESTION_RETURN" = type-has-code("tests/negative/bad-ques-return.mnd", "E_TYPE_QUESTION_RETURN") && type-has-code("tests/negative/bad-ques-error-type.mnd", "E_TYPE_QUESTION_RETURN") && type-has-code("tests/negative/bad-ques-in-main.mnd", "E_TYPE_QUESTION_RETURN") && type-src-has-code("let f() -> Maybe Int {\n  let n = 1 ?\n  Some(n)\n}", "E_TYPE_MISMATCH")
 
 test "a rest parameter is packed to a list before typing" =
   match (desugared("tests/phase2/fixtures/rest-ok.mnd"))

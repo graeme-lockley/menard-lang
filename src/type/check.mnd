@@ -63,27 +63,31 @@ record TypeEnv {
   subst: Ref (Map Int Type)
   loop-bindings: Ref (Maybe (List Type))
   recur-tail: Ref Bool
+  ret-type: Ref (Maybe Type)
 }
 
 ; `?` kind remembered while inferring, consumed when rewriting to match.
-; kind: 0 = Maybe, 1 = Result.
+; kind: 0 = Maybe, 1 = Result; propagates: true = `?`, false = `??`.
 record QuesNote {
   start: Int
   end: Int
   origin: Int
   kind: Int
+  propagates: Bool
 }
 
 let ques-notes = ref([])
 
-let note-ques!(sp: Span, kind: Int) -> Unit =
-  set!(ques-notes, QuesNote(sp.start, sp.end, sp.origin, kind) :: deref(ques-notes))
+let ques-binder-counter = ref(0)
+
+let note-ques!(sp: Span, kind: Int, propagates: Bool) -> Unit =
+  set!(ques-notes, QuesNote(sp.start, sp.end, sp.origin, kind, propagates) :: deref(ques-notes))
 
 let find-ques-note(sp: Span, notes: List QuesNote) -> Maybe QuesNote =
   match (notes)
     | [] -> None
-    | QuesNote(s, e, o, k) :: rest ->
-      if (s == sp.start && e == sp.end && o == sp.origin) -> Some(QuesNote(s, e, o, k)) | find-ques-note(sp, rest)
+    | QuesNote(s, e, o, k, p) :: rest ->
+      if (s == sp.start && e == sp.end && o == sp.origin) -> Some(QuesNote(s, e, o, k, p)) | find-ques-note(sp, rest)
 
 ; Field indexes chosen while inferring `(project obj field)`, consumed when
 ; the checked forms are rewritten to `(slot obj index)` for the lowerer.
@@ -323,7 +327,7 @@ let install-builtins(env: TypeEnv) -> Unit {
 }
 
 let empty-env() -> TypeEnv {
-  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false))
+  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false), ref(None))
   install-builtins(env)
   env
 }
@@ -1079,7 +1083,10 @@ let typecheck-defn-body(env: TypeEnv, p: ParsedDefn, sp: Span) -> Unit =
     | ParsedDefn(_, _, pnames, ptypes, ret, body) ->
       {
         let local = build-param-local(pnames, ptypes)
+        let prev-ret = deref(env.ret-type)
+        set!(env.ret-type, Some(ret))
         let bt = typecheck-defn-body-type(env, body, local)
+        set!(env.ret-type, prev-ret)
         expect-type(env, bt, ret, defn-body-span(body, sp))
         ()
       }
@@ -1539,6 +1546,7 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Type, exp
   let pelems = lambda-param-elems(parts.params)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
   let prev-loop = deref(env.loop-bindings)
+  let prev-ret = deref(env.ret-type)
   set!(env.loop-bindings, None)
   let result =
     match (parts)
@@ -1549,21 +1557,29 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Type, exp
             match (expected-ret)
               | Some(er) -> expect-type(env, ret-ty, er, ast-span(ret-ast))
               | None -> ret-ty
+          set!(env.ret-type, Some(ret-ty))
           expect-type(env, infer(env, body, deref(loc)), ret-ty, ast-span(body))
           t-fn(apply-subst-list(env, pts), apply-subst(env, ret-ty))
         }
       | LambdaParts(_, body, None) ->
-        {
-          let body-ty = infer(env, body, deref(loc))
-          match (expected-ret)
-            | Some(er) ->
-              {
-                expect-type(env, body-ty, er, ast-span(body))
-                t-fn(apply-subst-list(env, pts), apply-subst(env, er))
-              }
-            | None -> t-fn(apply-subst-list(env, pts), apply-subst(env, body-ty))
-        }
+        match (expected-ret)
+          | Some(er) ->
+            {
+              set!(env.ret-type, Some(er))
+              let body-ty = infer(env, body, deref(loc))
+              expect-type(env, body-ty, er, ast-span(body))
+              t-fn(apply-subst-list(env, pts), apply-subst(env, er))
+            }
+          | None ->
+            {
+              let ret-var = fresh-var-anon(env)
+              set!(env.ret-type, Some(ret-var))
+              let body-ty = infer(env, body, deref(loc))
+              unify(env, ret-var, body-ty, ast-span(body))
+              t-fn(apply-subst-list(env, pts), apply-subst(env, ret-var))
+            }
   set!(env.loop-bindings, prev-loop)
+  set!(env.ret-type, prev-ret)
   result
 }
 
@@ -2275,20 +2291,20 @@ let infer-coalesce-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str
   match (left)
     | TMaybe(elem) ->
       {
-        note-ques!(sp, 0)
+        note-ques!(sp, 0, false)
         expect-type(env, infer(env, rhs, local), elem, ast-span(rhs))
         apply-subst(env, elem)
       }
     | TResult(ok, _) ->
       {
-        note-ques!(sp, 1)
+        note-ques!(sp, 1, false)
         expect-type(env, infer(env, rhs, local), ok, ast-span(rhs))
         apply-subst(env, ok)
       }
     | TVar(_, _) ->
       {
         let payload = fresh-var-anon(env)
-        note-ques!(sp, 0)
+        note-ques!(sp, 0, false)
         expect-type(env, left, t-maybe(payload), ast-span(lhs))
         expect-type(env, infer(env, rhs, local), payload, ast-span(rhs))
         apply-subst(env, payload)
@@ -2307,42 +2323,154 @@ let infer-tuple(env: TypeEnv, rest: List Ast, sp: Span, local: Map Str Type) -> 
       fresh-var-anon(env)
     } | t-product(infer-args(env, rest, local))
 
-; `(? lhs rhs)` — unwrap Maybe/Result; `rhs` runs only on None/Err.
+; `(? expr)` — propagate None/Err from the enclosing function.
+let question-return-fallback-help = "use ? only in a function returning Maybe or Result, or handle the value with ?? or match"
+
+let question-return-incompatible(env: TypeEnv, rt: Maybe Type, sp: Span) -> Unit =
+  match (rt)
+    | None -> err-help!(env, "E_TYPE_QUESTION_RETURN", "? requires an enclosing function returning Maybe or Result", sp, Some(question-return-fallback-help))
+    | Some(t) ->
+      {
+        let shown = type-show(t)
+        err-help!(env, "E_TYPE_QUESTION_RETURN", String.concat("? requires a function returning Maybe or Result, but this function returns ", shown), sp, Some(String.concat("this function returns ", String.concat(shown, "; change its return type to Maybe or Result, or handle the value with ?? or match"))))
+      }
+
+let question-return-mismatch(env: TypeEnv, lhs: Type, rt: Type, sp: Span) -> Unit {
+  let l = type-show(lhs)
+  let r = type-show(rt)
+  err-help!(env, "E_TYPE_QUESTION_RETURN", String.concat("? propagates ", String.concat(l, String.concat(", but this function returns ", r))), sp, Some(String.concat("this function returns ", String.concat(r, "; match the return type to the ? operand, or convert a Result error with Result.map-error"))))
+}
+
+let infer-ques-maybe(env: TypeEnv, elem: Type, rt: Maybe Type, sp: Span, operand: Ast) -> Type =
+  match (rt)
+    | None ->
+      {
+        question-return-incompatible(env, None, sp)
+        fresh-var-anon(env)
+      }
+    | Some(ret-ty) ->
+      match (ret-ty)
+        | TMaybe(ret-elem) ->
+          {
+            note-ques!(sp, 0, true)
+            unify(env, elem, ret-elem, ast-span(operand))
+            apply-subst(env, elem)
+          }
+        | TVar(_, _) ->
+          {
+            note-ques!(sp, 0, true)
+            unify(env, ret-ty, t-maybe(elem), sp)
+            apply-subst(env, elem)
+          }
+        | TResult(_, _) ->
+          {
+            question-return-mismatch(env, t-maybe(elem), ret-ty, sp)
+            fresh-var-anon(env)
+          }
+        | _ ->
+          {
+            question-return-incompatible(env, Some(ret-ty), sp)
+            fresh-var-anon(env)
+          }
+
+let infer-ques-result(env: TypeEnv, ok: Type, err: Type, rt: Maybe Type, sp: Span, operand: Ast) -> Type =
+  match (rt)
+    | None ->
+      {
+        question-return-incompatible(env, None, sp)
+        fresh-var-anon(env)
+      }
+    | Some(ret-ty) ->
+      match (ret-ty)
+        | TResult(ret-ok, ret-err) ->
+          {
+            note-ques!(sp, 1, true)
+            unify(env, ok, ret-ok, ast-span(operand))
+            let diags-before = deref(env.diags)
+            let subst-before = deref(env.subst)
+            if (unify(env, err, ret-err, sp)) -> apply-subst(env, ok) |
+            {
+              set!(env.diags, diags-before)
+              set!(env.subst, subst-before)
+              question-return-mismatch(env, t-result(apply-subst(env, ok), apply-subst(env, err)), apply-subst(env, ret-ty), sp)
+              fresh-var-anon(env)
+            }
+          }
+        | TVar(_, _) ->
+          {
+            note-ques!(sp, 1, true)
+            unify(env, ret-ty, t-result(ok, err), sp)
+            apply-subst(env, ok)
+          }
+        | TMaybe(_) ->
+          {
+            question-return-mismatch(env, t-result(ok, err), ret-ty, sp)
+            fresh-var-anon(env)
+          }
+        | _ ->
+          {
+            question-return-incompatible(env, Some(ret-ty), sp)
+            fresh-var-anon(env)
+          }
+
+let infer-ques-tvar(env: TypeEnv, left: Type, rt: Maybe Type, sp: Span) -> Type =
+  match (rt)
+    | None ->
+      {
+        question-return-incompatible(env, None, sp)
+        fresh-var-anon(env)
+      }
+    | Some(ret-ty) ->
+      match (ret-ty)
+        | TMaybe(elem) ->
+          {
+            note-ques!(sp, 0, true)
+            unify(env, left, ret-ty, sp)
+            apply-subst(env, elem)
+          }
+        | TResult(ok, _) ->
+          {
+            note-ques!(sp, 1, true)
+            unify(env, left, ret-ty, sp)
+            apply-subst(env, ok)
+          }
+        | TVar(_, _) ->
+          {
+            let payload = fresh-var-anon(env)
+            let container = t-maybe(payload)
+            note-ques!(sp, 0, true)
+            unify(env, left, container, sp)
+            unify(env, ret-ty, container, sp)
+            apply-subst(env, payload)
+          }
+        | _ ->
+          {
+            question-return-incompatible(env, Some(ret-ty), sp)
+            fresh-var-anon(env)
+          }
+
 let infer-ques(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
   match (elems)
-    | [_, lhs, rhs] -> infer-ques-ok(env, lhs, rhs, sp, local)
+    | [_, operand] -> infer-ques-ok(env, operand, sp, local)
     | _ ->
       {
-        err!(env, "E_TYPE_ARITY", "? expects a Maybe or Result and a default", sp)
+        err!(env, "E_TYPE_ARITY", "? expects a Maybe or Result", sp)
         fresh-var-anon(env)
       }
 
-let infer-ques-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str Type) -> Type {
-  let left = apply-subst(env, infer(env, lhs, local))
+let infer-ques-ok(env: TypeEnv, operand: Ast, sp: Span, local: Map Str Type) -> Type {
+  let left = apply-subst(env, infer(env, operand, local))
+  let rt =
+    match (deref(env.ret-type))
+      | None -> None
+      | Some(t) -> Some(apply-subst(env, t))
   match (left)
-    | TMaybe(elem) ->
-      {
-        note-ques!(sp, 0)
-        expect-type(env, infer(env, rhs, local), elem, ast-span(rhs))
-        apply-subst(env, elem)
-      }
-    | TResult(ok, _) ->
-      {
-        note-ques!(sp, 1)
-        expect-type(env, infer(env, rhs, local), ok, ast-span(rhs))
-        apply-subst(env, ok)
-      }
-    | TVar(_, _) ->
-      {
-        let payload = fresh-var-anon(env)
-        note-ques!(sp, 0)
-        expect-type(env, left, t-maybe(payload), ast-span(lhs))
-        expect-type(env, infer(env, rhs, local), payload, ast-span(rhs))
-        apply-subst(env, payload)
-      }
+    | TMaybe(elem) -> infer-ques-maybe(env, elem, rt, sp, operand)
+    | TResult(ok, err) -> infer-ques-result(env, ok, err, rt, sp, operand)
+    | TVar(_, _) -> infer-ques-tvar(env, left, rt, sp)
     | _ ->
       {
-        err!(env, "E_TYPE_MISMATCH", String.concat("expected a Maybe or Result, found ", type-show(left)), ast-span(lhs))
+        err!(env, "E_TYPE_MISMATCH", String.concat("expected a Maybe or Result, found ", type-show(left)), ast-span(operand))
         fresh-var-anon(env)
       }
 }
@@ -2808,19 +2936,45 @@ let rewrite-project-node(elems: List Ast, sp: Span, notes: List ProjNote, env: T
       if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(elems, sp)
     | _ -> ParenNode(rewrite-project-list(elems, notes, env), sp)
 
-; Expand `(? lhs rhs)` / `(?? lhs rhs)` to a Maybe or Result match using the inferred kind.
-let rewrite-ques(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) -> Ast =
+let fresh-ques-binder(sp: Span) -> Ast {
+  let n = deref(ques-binder-counter)
+  set!(ques-binder-counter, n + 1)
+  SymNode(String.concat("mn-ques-", show(n)), sp)
+}
+
+let rewrite-ques-propagate(left: Ast, binder: Ast, kind: Int, sp: Span) -> Ast =
+  if (kind == 1) -> ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Ok", sp), binder], sp), binder, ParenNode([SymNode("Err", sp), binder], sp), ParenNode([SymNode("return", sp), ParenNode([SymNode("Err", sp), binder], sp)], sp)], sp) | ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Some", sp), binder], sp), binder, ParenNode([SymNode("None", sp)], sp), ParenNode([SymNode("return", sp), ParenNode([SymNode("None", sp)], sp)], sp)], sp)
+
+let rewrite-ques-default(left: Ast, binder: Ast, kind: Int, right: Ast, sp: Span) -> Ast =
+  if (kind == 1) -> ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Ok", sp), binder], sp), binder, ParenNode([SymNode("Err", sp), SymNode("_", sp)], sp), right], sp) | ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Some", sp), binder], sp), binder, ParenNode([SymNode("None", sp)], sp), right], sp)
+
+let rewrite-ques-propagate-node(elems: List Ast, sp: Span, kind: Int, notes: List ProjNote, env: TypeEnv) -> Ast =
+  match (elems)
+    | _ :: lhs :: [] ->
+      {
+        let left = rewrite-project-ast(lhs, notes, env)
+        let binder = fresh-ques-binder(sp)
+        rewrite-ques-propagate(left, binder, kind, sp)
+      }
+    | _ -> ParenNode(rewrite-project-list(elems, notes, env), sp)
+
+let rewrite-ques-default-node(elems: List Ast, sp: Span, kind: Int, notes: List ProjNote, env: TypeEnv) -> Ast =
   match (elems)
     | _ :: lhs :: rhs :: [] ->
       {
         let left = rewrite-project-ast(lhs, notes, env)
         let right = rewrite-project-ast(rhs, notes, env)
-        let binder = SymNode("mn-ques", sp)
-        match (find-ques-note(sp, deref(ques-notes)))
-          | Some(QuesNote(_, _, _, 1)) -> ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Ok", sp), binder], sp), binder, ParenNode([SymNode("Err", sp), SymNode("_", sp)], sp), right], sp)
-          | _ -> ParenNode([SymNode("match", sp), left, ParenNode([SymNode("Some", sp), binder], sp), binder, ParenNode([SymNode("None", sp)], sp), right], sp)
+        let binder = fresh-ques-binder(sp)
+        rewrite-ques-default(left, binder, kind, right, sp)
       }
     | _ -> ParenNode(rewrite-project-list(elems, notes, env), sp)
+
+; Expand `(? lhs)` / `(?? lhs rhs)` to a Maybe or Result match using the inferred note.
+let rewrite-ques(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) -> Ast =
+  match (find-ques-note(sp, deref(ques-notes)))
+    | None -> ParenNode(rewrite-project-list(elems, notes, env), sp)
+    | Some(QuesNote(_, _, _, kind, propagates)) ->
+      if (propagates) -> rewrite-ques-propagate-node(elems, sp, kind, notes, env) | rewrite-ques-default-node(elems, sp, kind, notes, env)
 
 ; Re-match to pick out the field (kept out of the `head :: obj :: _`
 ; pattern above so that doesn't require 3 elements — `print`/`println`
@@ -2929,6 +3083,7 @@ let rest-to-type(es: List RestError) -> List TypeError =
 let typecheck-collected(forms: List Ast) -> Result (List Ast) (List TypeError) {
   set!(proj-notes, [])
   set!(ques-notes, [])
+  set!(ques-binder-counter, 0)
   set!(print-notes, [])
   set!(print-functions, [])
   set!(print-names, Map.empty())
