@@ -21,7 +21,7 @@ Canonical layout for Menard source, produced by `mn fmt` and checked by
 ## Operators
 
 - Where the AST already contains a binary operator, the formatter prints
-  **exactly one space** on each side (`1 + 2`, `a && b`, `x ? 0`, `x ?? 0`).
+  **exactly one space** on each side (`1 + 2`, `a && b`, `x ?? 0`).
 - Identifier bytes are never rewritten. `n+1` is one identifier and stays
   `n+1`; the LANG-09 diagnostic explains glued operators that should have
   been spaced.

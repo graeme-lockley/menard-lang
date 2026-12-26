@@ -1333,7 +1333,7 @@ contracts. Programs depend on `std/…`. A small runtime does not imply a small
 standard library: foundational libraries live in Menard under `stdlib/` when
 expressible there. See [runtime-abi.md](runtime-abi.md).
 
-The collection, the string, the `Maybe`, and the `Result` are the last parameter, so `|>` can fill them. A missing `Maybe` or a failed `Result` is `?` (the `Err` payload is dropped on the default path). `to-maybe` remains when a real `Maybe` is needed downstream. `member` is the list predicate and `contains` is the string predicate, so the two can be imported together. `map` on lists, results, maybes, and maps is the same name in four modules; a program imports one of them, or qualifies it.
+The collection, the string, the `Maybe`, and the `Result` are the last parameter, so `|>` can fill them. A missing `Maybe` or a failed `Result` uses `??` for a fallback (the `Err` payload is dropped on the fallback path); `?` propagates the failure from a function returning the same container. `to-maybe` remains when a real `Maybe` is needed downstream. `member` is the list predicate and `contains` is the string predicate, so the two can be imported together. `map` on lists, results, maybes, and maps is the same name in four modules; a program imports one of them, or qualifies it.
 
 **`sort` takes no comparator.** It uses the derived canonical order — with
 `compare` if a Menard-level comparator is wanted internally, but there is no

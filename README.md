@@ -19,7 +19,7 @@ The full string calculator, with custom separators and a `Result` of every negat
 
 ## The language
 
-- **Values and functions.** Immutable by default. `|>` fills the last argument of a call, so `xs |> List.map(f)` is `List.map(f, xs)`. `?` fills in a missing `Maybe`: `xs |> List.head() ? 0`.
+- **Values and functions.** Immutable by default. `|>` fills the last argument of a call, so `xs |> List.map(f)` is `List.map(f, xs)`. `?` propagates a missing `Maybe` or failed `Result` from a matching function, and `??` supplies the fallback: `xs |> List.head() ?? 0`.
 - **Control.** `cond` lays tests out. `if` is an inline value. `match` is exhaustive. `loop` and `recur` are the loop. There are no exceptions: failure is a `Result`.
 - **Types.** `Int`, `Float`, `Bool`, `Char`, `Str`, records, and variants. Type parameters are written at the definition (`map[a, b]`) and filled in at the use. No inference, no macros.
 - **Modules.** One file is one module. `import std/list as List` qualifies the exports. `pub` publishes a name; everything else is private.

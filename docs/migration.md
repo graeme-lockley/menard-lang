@@ -30,6 +30,37 @@ change for anyone comparing against the old Lisp text.
 
 ---
 
+## LANG-06 — `?` propagates, `??` supplies the default
+
+**Was.** Binary `?` defaulted: `m ? d` unwrapped a `Maybe` or `Result`
+and returned `d` on `None`/`Err`, discarding the `Err` payload. `??` was
+reserved.
+
+**Is.** `expr ?` is postfix propagation. In a function returning a
+`Maybe` or `Result`, it unwraps `Some`/`Ok` and returns `None` or the
+original `Err` early from the enclosing function, skipping the rest and
+running `defer` cleanups in LIFO order. The operand's container and error
+type must match the return type exactly; use `Result.map-error` for a
+deliberate conversion, and `?` in a non-matching function is
+`E_TYPE_QUESTION_RETURN`. `expr ?? default` is the binary fallback at
+precedence 0 (looser than `|>`): its right-hand side runs only on
+`None`/`Err`, and the error payload is discarded. The fallback behaviour
+belongs only to `??`.
+
+**Codemod.** Rewrite every old defaulting use with the one-line substitution
+`? 0` → `?? 0` (and `? fallback` → `?? fallback`): for example
+`xs |> List.head() ? 0` becomes `xs |> List.head() ?? 0`, and
+`Int.from-str(s) ? 0` becomes `Int.from-str(s) ?? 0`. Code that should keep
+propagating a failure should use `?` in a matching `Maybe`/`Result`-returning
+function, or an explicit `match`; `Result.map-error` performs an explicit
+error-type conversion. `mn fix` rules (TOOL-12) are deferred.
+
+**Edition.** First compatibility edition `2027` (OTH-10); release line
+`0.6.0`. Until editions land this is a flag-day change for code that still
+uses `?` as a default.
+
+---
+
 ## LANG-07 — Nullary constructors are values
 
 **Was.** A nullary constructor was a zero-argument function. Programs wrote

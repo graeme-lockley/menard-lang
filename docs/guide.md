@@ -348,27 +348,53 @@ quoted `Str` form.
 There are no exceptions. Absence is a `Maybe`. Failure with a reason is a
 `Result`.
 
-### `Maybe`, `Result`, and `?`
+### `Maybe`, `Result`, `?`, and `??`
 
 `List.head` returns a `Maybe`: `Some` of the first element, or `None` when
 the list is empty. `Result` carries either an `Ok` value or an `Err` value.
 
-`?` unwraps either. The right-hand side runs only on `None` or `Err`. On
-`Err`, the error payload is discarded; `?` only supplies a default.
+`?` propagates failure. In a function that returns `Maybe` or `Result`,
+`expr ?` unwraps `Some`/`Ok` and returns `None` or the original `Err`
+early from the enclosing function; the rest of the function is skipped and
+any `defer` cleanups run in LIFO order. The operand's container and error
+type must match the function's return type exactly (use `Result.map-error`
+for a deliberate conversion). `?` in any other return type is the compile
+error `E_TYPE_QUESTION_RETURN`.
+
+```
+let sum-with-head(xs: List Int, extra: Int) -> Maybe Int {
+  let first = (xs |> List.head()) ?
+  Some(first + extra)
+}
+
+let parse-and-add(a: Str, b: Str) -> Result Int Str {
+  let x = Result.from-maybe("bad number", Int.from-str(a)) ?
+  let y = Result.from-maybe("bad number", Int.from-str(b)) ?
+  Ok(x + y)
+}
+```
+
+Postfix `?` binds tighter than every infix operator, including `|>`, so
+`(xs |> List.head()) ?` applies `?` to the pipe's result.
+
+When you only need a fallback instead of propagation, use `??`:
+`expr ?? default` is the binary fallback. The right-hand side runs only on
+`None` or `Err`. On `Err`, the error payload is discarded; `??` only
+supplies a default. It is right-associative at precedence 0, looser than
+`|>`, so the pipe's result is what gets unwrapped.
 
 ```
 let first-or-zero(xs: List Int) -> Int =
-  xs |> List.head() ? 0
+  xs |> List.head() ?? 0
 
-parsed ? 0
+let parsed = Int.from-str(text) ?? 0
 ```
-
-`?` binds looser than `|>`, so the pipe's result is what gets unwrapped.
 
 Reach for `Maybe` when there is nothing useful to say about the missing
 case. Reach for `Result` when the caller needs to know why. Prefer
-`parsed ? 0` when you only need a default; use `Result.to-maybe` only when
-a real `Maybe` is needed downstream.
+`parsed ?? 0` when you only need a default; use `?` when the function should
+propagate the failure; use `Result.to-maybe` only when a real `Maybe` is
+needed downstream.
 
 ```
 let from-maybe[a, e](err: e, m: Maybe a) -> Result a e =
@@ -392,7 +418,7 @@ Chain with `and-then` when the next step can fail too.
 
 ```
 xs |> List.filter(fn (n) = n > 0) |> List.sum()
-xs |> List.head() ? 0
+xs |> List.head() ?? 0
 xs |> List.append([4, 5])
 ```
 
@@ -409,7 +435,7 @@ order, so two runs print the same keys. Updating a map returns a new map.
 import std/map as Map
 
 let ages = Map.empty() |> Map.set("ada", 36) |> Map.set("bea", 41)
-ages |> Map.lookup("ada") ? 0
+ages |> Map.lookup("ada") ?? 0
 ages |> Map.merge(Map.singleton("ada", 37))
 ```
 

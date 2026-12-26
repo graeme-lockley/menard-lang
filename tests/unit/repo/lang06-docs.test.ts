@@ -7,6 +7,12 @@ const read = (rel: string) => readFileSync(join(root, rel), "utf8");
 const decisions = read("docs/decisions.md");
 const spec = read("docs/menard-spec.md");
 const syntax = read("docs/syntax.md");
+const guide = read("docs/guide.md");
+const stdlib = read("docs/stdlib.md");
+const readme = read("README.md");
+const migration = read("docs/migration.md");
+const stringCalc = read("examples/sc.mnd");
+const formatting = read("docs/formatting.md");
 
 function section(md: string, startHeading: string): string {
   const start = md.indexOf(startHeading);
@@ -89,5 +95,85 @@ describe("spec 2.4/2.5 and syntax 5.3", () => {
     expect(lower).toContain("| `e ?? d` |");
     expect(lower).toContain("(return None)");
     expect(lower).toContain("(Err _) d");
+  });
+});
+
+
+describe("guide propagation before fallback (AC3)", () => {
+  const failSection = section(guide, "## When things are missing or fail");
+  const flat = failSection.replace(/\s+/g, " ");
+
+  test("teaches ? propagation first and ?? as the fallback", () => {
+    const propagate = flat.indexOf("`?` propagates failure");
+    const fallback = flat.indexOf("When you only need a fallback");
+    expect(propagate).toBeGreaterThanOrEqual(0);
+    expect(fallback).toBeGreaterThan(propagate);
+    expect(flat).toContain("E_TYPE_QUESTION_RETURN");
+    expect(flat).toContain("`??` only supplies a default");
+  });
+
+  test("error-discarding is stated only for ??", () => {
+    const fallback = flat.indexOf("When you only need a fallback");
+    const discarded = flat.indexOf("error payload is discarded");
+    expect(discarded).toBeGreaterThan(fallback);
+    expect(flat.slice(0, fallback)).not.toContain("discard");
+    expect(flat.slice(fallback)).toContain("`??` only supplies a default");
+  });
+});
+
+describe("stdlib, README and examples references (AC4)", () => {
+  test("stdlib updates Maybe, Result, List.head, nth, Map.lookup and the top note", () => {
+    const top = stdlib.slice(0, stdlib.indexOf("## Basics"));
+    expect(top).toContain("`??` when you need a fallback");
+    expect(top).toContain("`?` propagates the failure");
+
+    const maybe = section(stdlib, "## Maybe");
+    expect(maybe).toContain("xs \\|> List.head() ?? 0");
+    expect(maybe).toContain("The right-hand side of `??` runs only on `None`");
+
+    const result = section(stdlib, "## Result");
+    expect(result).toContain("Prefer `r ?? 0`");
+
+    const list = section(stdlib, "## List");
+    expect(list).toContain("xs \\|> List.head() ?? 0");
+    expect(list).toContain("xs \\|> List.nth(i) ?? 0");
+
+    const map = section(stdlib, "## Map");
+    expect(map).toContain("m \\|> Map.lookup(k) ?? 0");
+
+    expect(stdlib).not.toMatch(/(^|[^?])\? (0|fallback|JsonNull)\b/m);
+  });
+
+  test("README teaches propagation and ?? fallback and migrates the example", () => {
+    expect(readme).toContain("`?` propagates");
+    expect(readme).toContain("`??` supplies the fallback");
+    expect(readme).toContain("List.head() ?? 0");
+    expect(readme).not.toMatch(/(^|[^?])\? (0|fallback|JsonNull)\b/m);
+  });
+
+  test("examples/sc.mnd is migrated and formatting examples avoid x ? 0", () => {
+    expect(stringCalc).toContain("?? 0");
+    expect(stringCalc).not.toMatch(/(^|[^?])\? (0|fallback|JsonNull)\b/m);
+    expect(formatting).not.toContain("`x ? 0`");
+    expect(formatting).toContain("`x ?? 0`");
+  });
+});
+
+describe("LANG-06 migration (AC10)", () => {
+  const entry = section(migration, "## LANG-06 ");
+
+  test("explains the one-line rewrite and the error-propagation upgrade", () => {
+    expect(entry).toContain("**Was.**");
+    expect(entry).toContain("**Is.**");
+    expect(entry).toContain("**Codemod.**");
+    expect(entry).toContain("**Edition.**");
+    expect(entry).toContain("`? 0` → `?? 0`");
+    expect(entry).toContain("supplies the default");
+    expect(entry).toContain("propagation");
+    expect(entry).toContain("E_TYPE_QUESTION_RETURN");
+    expect(entry).toContain("Result.map-error");
+    expect(entry).toContain("TOOL-12");
+    expect(entry).toContain("2027");
+    expect(entry).toContain("0.6.0");
   });
 });

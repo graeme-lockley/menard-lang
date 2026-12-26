@@ -4,7 +4,7 @@ Import a module by name: `import std/list as List`. The value a pipe feeds is th
 
 `std/basics` is in scope in every module. Everything else is an explicit import.
 
-A missing `Maybe` or a failed `Result` is `?` (the `Err` payload is dropped on the default path). `to-maybe` remains when a real `Maybe` is needed downstream.
+A missing `Maybe` or a failed `Result` is `??` when you need a fallback (the `Err` payload is dropped on the fallback path); `?` propagates the failure from a function returning the same `Maybe`/`Result`. `to-maybe` remains when a real `Maybe` is needed downstream.
 
 `show` of every showable value uses the canonical table in
 [menard-spec.md](menard-spec.md) §2.13 (`None`, `Some(1)`, `Point(1, 2)`,
@@ -36,7 +36,7 @@ In scope without an import.
 | `and-then(f, m)` | Replace a `Some` with the `Maybe` that `f` returns. |
 | `map2(f, ma, mb)` | Apply `f` when both are `Some`. `mb \|> Maybe.map2(f, ma)`. |
 
-`xs \|> List.head() ? 0` is the fallback. The right-hand side of `?` runs only on `None`.
+`xs \|> List.head() ?? 0` is the fallback. The right-hand side of `??` runs only on `None`.
 
 ## Result
 
@@ -48,7 +48,7 @@ In scope without an import.
 | `and-then(f, r)` | Replace an `Ok` with the `Result` that `f` returns. |
 | `map2(f, ra, rb)` | Apply `f` when both are `Ok`. The error type is shared. |
 | `map-error(g, r)` | Apply `g` to an `Err`. |
-| `to-maybe(r)` | The `Ok` value, or `None`. Prefer `r ? 0` when only a default is needed. |
+| `to-maybe(r)` | The `Ok` value, or `None`. Prefer `r ?? 0` when only a default is needed. |
 | `from-maybe(err, m)` | `Ok` of a `Some`, or `Err(err)`. `m \|> Result.from-maybe(err)`. |
 
 ## List
@@ -59,12 +59,12 @@ In scope without an import.
 | --- | --- |
 | `length(xs)` | How many elements. |
 | `is-empty(xs)` | Whether `xs` is `[]`. |
-| `head(xs)` | The first element, or `None`. `xs \|> List.head() ? 0`. |
+| `head(xs)` | The first element, or `None`. `xs \|> List.head() ?? 0`. |
 | `tail(xs)` | `xs` without its first element, or `None`. |
 | `singleton(x)` | A list of one element. |
 | `repeat(n, x)` | `n` copies of `x`. |
 | `range(lo, hi)` | The integers from `lo` through `hi`, inclusive. |
-| `nth(i, xs)` | The element at `i`, or `None`. `xs \|> List.nth(i) ? 0`. |
+| `nth(i, xs)` | The element at `i`, or `None`. `xs \|> List.nth(i) ?? 0`. |
 | `append(extra, xs)` | `xs` followed by `extra`. `xs \|> List.append(extra)`. |
 | `reverse(xs)` | Last to first. |
 | `map(f, xs)` | `f` on each element. `xs \|> List.map(f)`. |
@@ -111,7 +111,7 @@ rejected as keys at compile time.
 | `empty()` | A map with no entries. |
 | `singleton(k, v)` | A map of one entry. |
 | `set(k, v, m)` | `m` with `k` mapped to `v`. `m \|> Map.set(k, v)`. |
-| `lookup(k, m)` | The value at `k`, or `None`. `m \|> Map.lookup(k) ? 0`. |
+| `lookup(k, m)` | The value at `k`, or `None`. `m \|> Map.lookup(k) ?? 0`. |
 | `has(k, m)` | Whether `k` is a key. |
 | `size(m)` | How many keys. |
 | `is-empty(m)` | Whether `m` has no entries. |
