@@ -1,17 +1,6 @@
-; Parse a decimal integer from a byte string.
+; Decimal integer parsing from a byte string.
 ; @module std/int
 import std/string as String
-
-; The integer spelled by the leading digits of n. A leading minus negates it. No digits means 0.
-; @test parse("123") => 123
-; @test parse("456abc") => 456
-; @test parse("-123abc") => -123
-; @test parse("0") => 0
-; @test parse("") => 0
-; @test parse("abc456") => 0
-; @test parse("-") => 0
-pub let parse(n: Str) -> Int =
-  if (String.starts-with("-", n)) -> -parse-rest(n, 1) | parse-rest(n, 0)
 
 ; The integer spelled by n: an optional leading minus followed by one or more ASCII digits.
 ; Empty, a lone minus, a leading plus, whitespace, trailing junk, and values outside the
@@ -65,17 +54,4 @@ let from-digit(n: Str, i: Int, acc: Int, neg: Bool, seen: Bool) -> Maybe Int {
         if (acc > 461168601842738790) -> None | if (acc == 461168601842738790 && digit > 3) -> None | from-digits(n, i + 1, acc * 10 + digit, neg, true)
       }
     } | None
-}
-
-; The integer spelled by the digits of n from byte i, stopping at the first non-digit.
-let parse-rest(n: Str, i: Int) -> Int {
-  let len = String.length(n)
-  loop (iter = i, result = 0)
-    {
-      if (iter >= len) -> result |
-      {
-        let d = String.byte(iter, n)
-        if (String.is-digit-byte(d)) -> recur(iter + 1, result * 10 + d - 48) | result
-      }
-    }
 }

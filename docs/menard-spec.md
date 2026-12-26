@@ -1320,7 +1320,7 @@ import (§2.7).
 | `std/map` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
 | `std/string` | `length`, `byte`, `slice`, `concat`, `from-char`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
 | `std/char` | `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
-| `std/int` | `parse`, `from-str` |
+| `std/int` | `from-str` |
 | `std/string-buffer` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
 | `std/result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` |
 | `std/maybe` | `map`, `and-then`, `map2` |
