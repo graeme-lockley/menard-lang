@@ -46,7 +46,8 @@ function rootPrec(a: Ast): number | null {
   const h = head(a);
   if (!h || !isList(a)) return null;
   if (h === "Cons" && a.elems.length === 3) return 5;
-  if (h === "?" || h === "??") return 0;
+  if (h === "?") return 8;
+  if (h === "??") return 0;
   if (h === "|>") return 1;
   if (h === "or") return 2;
   if (h === "and") return 3;
@@ -291,6 +292,7 @@ function printExpr(a: Ast, ind: number): string {
   if (h === "quote" && a.elems[1]) return `'${printAtom(a.elems[1])}`;
   if (h === "|>") return printOp(a, "|>", ind);
   if (h === "?") return printQues(a, ind);
+  if (h === "??" && a.elems.length === 3) return printCoalesce(a, ind);
   if (h === "map-lit") return printMap(a, ind);
   if (h === "and" || h === "or") return printLogic(a, h === "and" ? "&&" : "||", ind);
   if (h === "not" && a.elems.length === 2 && head(a.elems[1]!) === "=") {
@@ -367,7 +369,20 @@ function printCons(a: Ast & { tag: "list" }, ind: number): string {
 }
 
 function printQues(a: Ast & { tag: "list" }, ind: number): string {
-  return `${wrapOperand(0, a.elems[1]!, true, ind)} ? ${wrapOperand(0, a.elems[2]!, false, ind)}`;
+  const operand = a.elems[1];
+  if (!operand) return "?";
+  return `${wrapPostfix(operand, ind)} ?`;
+}
+
+function wrapPostfix(operand: Ast, ind: number): string {
+  const text = printExpr(operand, ind);
+  const cp = rootPrec(operand);
+  if (cp !== null && cp <= 8) return `(${text})`;
+  return text;
+}
+
+function printCoalesce(a: Ast & { tag: "list" }, ind: number): string {
+  return `${wrapOperand(0, a.elems[1]!, true, ind)} ?? ${wrapOperand(0, a.elems[2]!, false, ind)}`;
 }
 
 function printMap(a: Ast & { tag: "list" }, ind: number): string {

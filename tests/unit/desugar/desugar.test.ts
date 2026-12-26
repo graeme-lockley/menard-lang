@@ -86,6 +86,29 @@ describe("desugar", () => {
     expect(spread).toContain("map-set");
   });
 
+  test("question stays a postfix core form and requires one operand", () => {
+    expect(desugared("Some(1) ?")).toBe("Some(1) ?");
+    expect(desugared("g(x) ?")).toBe("g(x) ?");
+    const span = { start: 0, end: 1 };
+    const bad = desugarAll([
+      {
+        tag: "list",
+        kind: "paren",
+        elems: [
+          { tag: "sym", name: symName("?"), span },
+          { tag: "int", value: 1n, span },
+          { tag: "int", value: 2n, span },
+        ],
+        span,
+      },
+    ]);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.diagnostics[0]?.code).toBe("E_DESUGAR_ARITY");
+      expect(bad.diagnostics[0]?.message).toBe("? expects a Maybe or Result");
+    }
+  });
+
   test("coalesce stays a core form and requires two operands", () => {
     const text = desugared('Some(1) ?? panic("no")');
     expect(text).toContain('Some(1) ?? panic("no")');

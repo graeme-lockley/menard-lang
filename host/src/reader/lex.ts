@@ -567,7 +567,9 @@ export function lex(src: Uint8Array): { ok: true; toks: Tok[] } | { ok: false; e
         if (!ok) continue;
         const after = peek(op.length);
         const afterWs = after === -1 || after === 0x20 || after === 0x09 || after === 0x0a || after === 0x0d || after === 0x3b;
-        if (!afterWs) continue;
+        const afterPostfix =
+          afterWs || after === 0x29 || after === 0x5d || after === 0x7d || after === 0x2c;
+        if (op === "?" ? !afterPostfix : !afterWs) continue;
         if (op.length > matched.length) matched = op;
       }
       if (matched.length > 0) {

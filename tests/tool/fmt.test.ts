@@ -473,6 +473,66 @@ let main() -> Int {
     expect(dec.decode(print(qq))).toBe("x ?? 0");
   });
 
+  test("? prints as a spaced postfix op on synthetic AST", () => {
+    const span = { start: 0, end: 0 };
+    const x = { tag: "sym" as const, name: enc.encode("x"), span };
+    const q: Ast = {
+      tag: "list",
+      kind: "paren",
+      elems: [{ tag: "sym", name: enc.encode("?"), span }, x],
+      span,
+    };
+    expect(dec.decode(print(q))).toBe("x ?");
+    const f = { tag: "sym" as const, name: enc.encode("f"), span };
+    const pipe: Ast = {
+      tag: "list",
+      kind: "paren",
+      elems: [{ tag: "sym", name: enc.encode("|>"), span }, x, f],
+      span,
+    };
+    const pipedQ: Ast = {
+      tag: "list",
+      kind: "paren",
+      elems: [{ tag: "sym", name: enc.encode("?"), span }, pipe],
+      span,
+    };
+    expect(dec.decode(print(pipedQ))).toBe("(x |> f) ?");
+  });
+
+  test("? postfix and (x |> f()) ? round-trip through formatSource", () => {
+    const r = fmt("let g(x: Int) -> Int = x ?\n");
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.text).toBe("let g(x: Int) -> Int =\n  x ?\n");
+    const again = fmt(r.text);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.text).toBe(r.text);
+    const before = readAll(enc.encode("let g(x: Int) -> Int = x ?\n"));
+    const after = readAll(enc.encode(r.text));
+    expect(before.ok && after.ok).toBe(true);
+    if (!before.ok || !after.ok) return;
+    expect(astEqual(before.forms[0]!, after.forms[0]!)).toBe(true);
+    const piped = fmt("let g(x: Int) -> Int = (x |> f()) ?\n");
+    expect(piped.ok).toBe(true);
+    if (!piped.ok) return;
+    expect(piped.text).toBe("let g(x: Int) -> Int =\n  (x |> f()) ?\n");
+    const pipedAgain = fmt(piped.text);
+    expect(pipedAgain.ok).toBe(true);
+    if (!pipedAgain.ok) return;
+    expect(pipedAgain.text).toBe(piped.text);
+  });
+
+  test("old defaulting ? 0 and glued ? no longer parse", () => {
+    for (const src of [
+      "let main(x: Int) -> Int = x ? 0\n",
+      "let main(x: Int) -> Int = f(x)?\n",
+      "let main(x: Int) -> Int = x ?0\n",
+    ]) {
+      expect(fmt(src).ok).toBe(false);
+    }
+  });
+
   test("?? round-trips through formatSource", () => {
     const r = fmt("let main(x: Int) -> Int = x  ??  0\n");
     expect(r.ok).toBe(true);

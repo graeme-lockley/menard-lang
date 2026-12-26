@@ -23,7 +23,6 @@ function join(a: Span, b: Span): Span {
 }
 
 const PREC: Record<string, number> = {
-  "?": 0,
   "??": 0,
   "|>": 1,
   "||": 2,
@@ -578,7 +577,7 @@ class P {
         continue;
       }
       this.i++;
-      const rightPrec = op.text === "::" || op.text === "?" || op.text === "??" ? p : p + 1;
+      const rightPrec = op.text === "::" || op.text === "??" ? p : p + 1;
       const right = this.parsePrec(rightPrec);
       if (!right.ok) return right;
       const core = op.text === "::" ? "Cons" : op.text;
@@ -648,6 +647,14 @@ class P {
     let left = this.parseAtom();
     if (!left.ok) return left;
     for (;;) {
+      if (this.cur().kind === "op" && this.cur().text === "?") {
+        const q = this.toks[this.i++]!;
+        left = {
+          ok: true,
+          ast: paren([sym("?", q.span), left.ast], join(left.ast.span, q.span)),
+        };
+        continue;
+      }
       if (this.delim("(") && !this.cur().bol) {
         const call = this.parseCallArgs(left.ast);
         if (!call.ok) return call;
@@ -1401,7 +1408,7 @@ class P {
         continue;
       }
       this.i++;
-      const rightPrec = op.text === "::" || op.text === "?" || op.text === "??" ? p : p + 1;
+      const rightPrec = op.text === "::" || op.text === "??" ? p : p + 1;
       const right = this.parsePrecStop(rightPrec, stops);
       if (!right.ok) return right;
       const core = op.text === "::" ? "Cons" : op.text;

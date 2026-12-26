@@ -245,6 +245,9 @@ let prev-ident(b: Int) -> Bool =
 let after-ws(b: Int) -> Bool =
   b == -1 || b == 32 || b == 9 || b == 10 || b == 13 || b == 59
 
+let after-ques(b: Int) -> Bool =
+  after-ws(b) || b == 41 || b == 93 || b == 125 || b == 44
+
 let push-tok(toks: Ref (List Tok), t: Tok) -> Unit =
   set!(toks, t :: deref(toks))
 
@@ -530,7 +533,7 @@ let match-op(lx: Lex) -> Str {
   let n = lx.n
   let b0 = lex-peek(lx, 0)
   let b1 = lex-peek(lx, 1)
-  if (b0 == 61 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "==" | if (b0 == 33 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "!=" | if (b0 == 60 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "<=" | if (b0 == 62 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> ">=" | if (b0 == 38 && b1 == 38 && after-ws(byte-or-end(s, i + 2, n))) -> "&&" | if (b0 == 124 && b1 == 124 && after-ws(byte-or-end(s, i + 2, n))) -> "||" | if (b0 == 124 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "|>" | if (b0 == 45 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "->" | if (b0 == 61 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "=>" | if (b0 == 58 && b1 == 58 && after-ws(byte-or-end(s, i + 2, n))) -> "::" | if (b0 == 63 && b1 == 63 && after-ws(byte-or-end(s, i + 2, n))) -> "??" | if (b0 == 63 && after-ws(b1)) -> "?" | if (b0 == 43 && after-ws(b1)) -> "+" | if (b0 == 45 && after-ws(b1)) -> "-" | if (b0 == 42 && after-ws(b1)) -> "*" | if (b0 == 47 && after-ws(b1)) -> "/" | if (b0 == 37 && after-ws(b1)) -> "%" | if (b0 == 60 && after-ws(b1)) -> "<" | if (b0 == 62 && after-ws(b1)) -> ">" | if (b0 == 61 && after-ws(b1)) -> "=" | if (b0 == 124 && after-ws(b1)) -> "|" | ""
+  if (b0 == 61 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "==" | if (b0 == 33 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "!=" | if (b0 == 60 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "<=" | if (b0 == 62 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> ">=" | if (b0 == 38 && b1 == 38 && after-ws(byte-or-end(s, i + 2, n))) -> "&&" | if (b0 == 124 && b1 == 124 && after-ws(byte-or-end(s, i + 2, n))) -> "||" | if (b0 == 124 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "|>" | if (b0 == 45 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "->" | if (b0 == 61 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "=>" | if (b0 == 58 && b1 == 58 && after-ws(byte-or-end(s, i + 2, n))) -> "::" | if (b0 == 63 && b1 == 63 && after-ws(byte-or-end(s, i + 2, n))) -> "??" | if (b0 == 63 && after-ques(b1)) -> "?" | if (b0 == 43 && after-ws(b1)) -> "+" | if (b0 == 45 && after-ws(b1)) -> "-" | if (b0 == 42 && after-ws(b1)) -> "*" | if (b0 == 47 && after-ws(b1)) -> "/" | if (b0 == 37 && after-ws(b1)) -> "%" | if (b0 == 60 && after-ws(b1)) -> "<" | if (b0 == 62 && after-ws(b1)) -> ">" | if (b0 == 61 && after-ws(b1)) -> "=" | if (b0 == 124 && after-ws(b1)) -> "|" | ""
 }
 
 let byte-or-end(s: Str, i: Int, n: Int) -> Int =
@@ -746,7 +749,7 @@ let delim(ps: Ps, text: Str) -> Bool {
 }
 
 let prec-of(op: Str) -> Int =
-  if (op == "?" || op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-" || op == "::") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
+  if (op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-" || op == "::") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
 
 let is-cmp(op: Str) -> Bool =
   op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">="
@@ -826,7 +829,7 @@ let parse-prec-rest(ps: Ps, min: Int, stop: Str, stopping: Bool, left: Ast) -> R
   {
     advance(ps)
     let right-min =
-      if (op.text == "::" || op.text == "?" || op.text == "??") -> prec-of(op.text) | prec-of(op.text) + 1
+      if (op.text == "::" || op.text == "??") -> prec-of(op.text) | prec-of(op.text) + 1
     match (parse-prec(ps, right-min, stop, stopping))
       | Err(e) -> Err(e)
       | Ok(right) -> parse-prec-rest(ps, min, stop, stopping, paren-at([sym-at(core-op(op.text), tok-span(op)), left, right], span-join(ast-span(left), ast-span(right))))
@@ -896,6 +899,12 @@ let parse-post(ps: Ps) -> Result Ast ParseError =
     | Ok(left) -> parse-calls(ps, left)
 
 let parse-calls(ps: Ps, left: Ast) -> Result Ast ParseError =
+  if (peek(ps).kind == "op" && peek(ps).text == "?") ->
+    {
+      let q = peek(ps)
+      advance(ps)
+      parse-calls(ps, paren-at([sym-at("?", tok-span(q)), left], span-join(ast-span(left), tok-span(q))))
+    } |
   if (delim(ps, "(") && not(peek(ps).bol)) ->
     match (parse-call-args(ps, left))
       | Err(e) -> Err(e)

@@ -116,6 +116,15 @@ test "a spread mentions map-keys once" = {
             | _ -> false
 }
 
+let bad-ques-arity() -> Bool {
+  let sp = Span(0, 0, 0, 0)
+  match (desugar-all([ParenNode([SymNode("?", sp), IntNode(1, sp), IntNode(2, sp)], sp)]))
+    | Ok(_) -> false
+    | Err(es) -> codes-have(es, "E_DESUGAR_ARITY")
+}
+
+test "question stays a postfix core form and requires one operand" = desugars-to("Some(1) ?", "Some(1) ?") && desugars-to("g(x) ?", "g(x) ?") && bad-ques-arity()
+
 let bad-coalesce-arity() -> Bool {
   let sp = Span(0, 0, 0, 0)
   match (desugar-all([ParenNode([SymNode("??", sp), IntNode(1, sp)], sp)]))

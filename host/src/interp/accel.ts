@@ -251,6 +251,10 @@ function afterWs(b: number): boolean {
   return b === -1 || b === 32 || b === 9 || b === 10 || b === 13 || b === 59;
 }
 
+function afterQues(b: number): boolean {
+  return afterWs(b) || b === 41 || b === 93 || b === 125 || b === 44;
+}
+
 /** `src/reader/read.mnd` `match-op`. */
 function matchOp(lx: Value | undefined): Value | null {
   const f = asRecord(lx, "Lex", 8);
@@ -279,7 +283,7 @@ function matchOp(lx: Value | undefined): Value | null {
   if (b0 === 61 && b1 === 62 && afterWs(at2)) return opStr("=>");
   if (b0 === 58 && b1 === 58 && afterWs(at2)) return opStr("::");
   if (b0 === 63 && b1 === 63 && afterWs(at2)) return opStr("??");
-  if (b0 === 63 && afterWs(b1)) return opStr("?");
+  if (b0 === 63 && afterQues(b1)) return opStr("?");
   if (b0 === 43 && afterWs(b1)) return opStr("+");
   if (b0 === 45 && afterWs(b1)) return opStr("-");
   if (b0 === 42 && afterWs(b1)) return opStr("*");

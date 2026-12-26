@@ -147,7 +147,7 @@ test "an empty map round-trips" = {
         | Ok(b) -> print-form(a) == "{}" && ast-equal(a, b)
 }
 
-test "a map literal and a question chain round-trip" =
+test "a map literal, postfix ?, and ?? chains round-trip" =
   {
     match (read("{\"a\" => 1, \"b\" => 2}"))
       | Err(_) -> false
@@ -163,12 +163,33 @@ test "a map literal and a question chain round-trip" =
           | Err(_) -> false
           | Ok(b) -> ast-equal(a, b)
   } && {
-    match (read("a ? b ? c"))
+    match (read("Some(1) ?"))
       | Err(_) -> false
       | Ok(a) ->
         match (read(print-form(a)))
           | Err(_) -> false
-          | Ok(b) -> print-form(a) == "a ? b ? c" && ast-equal(a, b)
+          | Ok(b) -> print-form(a) == "Some(1) ?" && ast-equal(a, b)
+  } && {
+    match (read("f(Some(1) ?)"))
+      | Err(_) -> false
+      | Ok(a) ->
+        match (read(print-form(a)))
+          | Err(_) -> false
+          | Ok(b) -> print-form(a) == "f(Some(1) ?)" && ast-equal(a, b)
+  } && {
+    match (read("(x |> f()) ?"))
+      | Err(_) -> false
+      | Ok(a) ->
+        match (read(print-form(a)))
+          | Err(_) -> false
+          | Ok(b) -> print-form(a) == "(x |> f()) ?" && ast-equal(a, b)
+  } && {
+    match (read("a ?? b ?? c"))
+      | Err(_) -> false
+      | Ok(a) ->
+        match (read(print-form(a)))
+          | Err(_) -> false
+          | Ok(b) -> print-form(a) == "a ?? b ?? c" && ast-equal(a, b)
   }
 
 test "one expression in braces stays a block" = {
@@ -183,11 +204,24 @@ test "one expression in braces stays a block" = {
         | _ -> false
 }
 
-test "question needs whitespace on both sides" = {
-  match (read("a?b"))
-    | Err(_) -> true
-    | Ok(_) -> false
-}
+test "question needs whitespace on both sides" =
+  {
+    match (read("a?b"))
+      | Err(_) -> true
+      | Ok(_) -> false
+  } && {
+    match (read("a ?b"))
+      | Err(_) -> true
+      | Ok(_) -> false
+  } && {
+    match (read("a? b"))
+      | Err(_) -> true
+      | Ok(_) -> false
+  } && {
+    match (read(String.concat("x ?", " 0")))
+      | Err(_) -> true
+      | Ok(_) -> false
+  }
 
 test "a fat arrow needs whitespace on both sides" = {
   match (read("{\"a\"=>1}"))

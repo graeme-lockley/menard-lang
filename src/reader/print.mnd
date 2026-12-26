@@ -410,7 +410,7 @@ let print-headed(n: Str, rest: List Ast, whole: Ast, ind: Int) -> Str =
   if (n == "char") ->
     match (rest)
       | IntNode(v, _) :: _ -> print-char-lit(v)
-      | _ -> "''" | if (n == "and") -> print-logic(rest, "&&", 3, ind) | if (n == "or") -> print-logic(rest, "||", 2, ind) | if (n == "?") -> print-ques(rest, ind) | if (n == "map-lit") -> print-map(rest, ind) | if (n == "not") -> print-not(rest, ind) | if (n == "project") -> print-project(rest, ind) | if (n == "tuple") -> print-tuple(rest, ind) | if (n == "Cons") -> print-cons(rest, ind) | if (is-op(n)) -> print-op(n, rest, ind) | if (n == "-") -> print-minus(rest, ind) | print-call(SymNode(n, Span(0, 0, 0, 0)), rest, ind)
+      | _ -> "''" | if (n == "and") -> print-logic(rest, "&&", 3, ind) | if (n == "or") -> print-logic(rest, "||", 2, ind) | if (n == "?") -> print-ques(rest, ind) | if (n == "??") -> print-coalesce(rest, ind) | if (n == "map-lit") -> print-map(rest, ind) | if (n == "not") -> print-not(rest, ind) | if (n == "project") -> print-project(rest, ind) | if (n == "tuple") -> print-tuple(rest, ind) | if (n == "Cons") -> print-cons(rest, ind) | if (is-op(n)) -> print-op(n, rest, ind) | if (n == "-") -> print-minus(rest, ind) | print-call(SymNode(n, Span(0, 0, 0, 0)), rest, ind)
 
 ; `(e1, e2, …)`, no ctor-name prefix (unlike every other paren head).
 let print-tuple(rest: List Ast, ind: Int) -> Str =
@@ -452,12 +452,12 @@ let print-neq(inner: Ast, ind: Int) -> Str =
     | _ -> "!= "
 
 let op-prec(op: Str) -> Int =
-  if (op == "?" || op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "=" || op == "==" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
+  if (op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "=" || op == "==" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
 
 let expr-prec(a: Ast) -> Int =
   match (sym-str-of-head(a))
     | Some(n) ->
-      if (n == "?" || n == "??") -> 0 | if (n == "or") -> 2 | if (n == "and") -> 3 | if (n == "not" && is-neq(a)) -> 4 | if (n == "-" && is-unary-minus(a)) -> 7 | if (n == "Cons") -> 5 | op-prec(n)
+      if (n == "?") -> 8 | if (n == "??") -> 0 | if (n == "or") -> 2 | if (n == "and") -> 3 | if (n == "not" && is-neq(a)) -> 4 | if (n == "-" && is-unary-minus(a)) -> 7 | if (n == "Cons") -> 5 | op-prec(n)
     | None -> -1
 
 let sym-str-of-head(a: Ast) -> Maybe Str =
@@ -486,8 +486,19 @@ let print-logic(rest: List Ast, surface: Str, prec: Int, ind: Int) -> Str =
 
 let print-ques(rest: List Ast, ind: Int) -> Str =
   match (rest)
-    | a :: b :: _ -> String.concat(wrap-operand(0, a, true, ind), String.concat(" ? ", wrap-operand(0, b, false, ind)))
-    | _ -> "?"
+    | a :: _ -> String.concat(wrap-postfix(a, ind), " ?")
+    | [] -> "?"
+
+let wrap-postfix(a: Ast, ind: Int) -> Str {
+  let text = print-expr(a, ind)
+  let cp = expr-prec(a)
+  if (cp >= 0 && cp <= 8) -> String.concat("(", String.concat(text, ")")) | text
+}
+
+let print-coalesce(rest: List Ast, ind: Int) -> Str =
+  match (rest)
+    | a :: b :: _ -> String.concat(wrap-operand(0, a, true, ind), String.concat(" ?? ", wrap-operand(0, b, false, ind)))
+    | _ -> "??"
 
 let print-map(rest: List Ast, ind: Int) -> Str =
   match (rest)

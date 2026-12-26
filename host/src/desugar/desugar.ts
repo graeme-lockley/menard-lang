@@ -219,6 +219,8 @@ const PIPE_BLOCKED = new Set([
   ">=",
   "=",
   "|>",
+  "?",
+  "??",
   "f+",
   "f-",
   "f*",
@@ -404,19 +406,14 @@ function isMapLit(ast: Ast): boolean {
   return ast.tag === "list" && ast.kind === "paren" && ast.elems[0]?.tag === "sym" && nameEquals(ast.elems[0].name, "map-lit");
 }
 
-/** Keep `(? lhs rhs)`; the typer rewrites Maybe/Result to a short-circuiting match. */
+/** Keep `(? lhs)`; the typer rewrites Maybe/Result propagation after checking. */
 function desugarQues(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
   const lhs = ast.elems[1];
-  const rhs = ast.elems[2];
-  if (!lhs || !rhs || ast.elems.length !== 3) {
-    pushArity(diags, ast.span, "?", "a Maybe or Result and a default");
+  if (!lhs || ast.elems.length !== 2) {
+    pushArity(diags, ast.span, "?", "a Maybe or Result");
     return list("paren", mapElems(ast.elems, diags), ast.span);
   }
-  return list(
-    "paren",
-    [sym("?", ast.span), desugarNode(lhs, diags), desugarNode(rhs, diags)],
-    ast.span,
-  );
+  return list("paren", [sym("?", ast.span), desugarNode(lhs, diags)], ast.span);
 }
 
 /** Keep `(?? lhs default)`; the typer rewrites Maybe/Result to a fallback match. */

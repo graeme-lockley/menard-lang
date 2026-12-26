@@ -304,11 +304,18 @@ describe("map literals and question", () => {
     expect(text(print(b))).toBe(printed);
   }
 
-  test("empty map, pairs, spreads, and question round-trip", () => {
+  test("empty map, pairs, spreads, postfix ?, and ?? round-trip", () => {
     roundTrip("{}");
     roundTrip('{"a" => 1, "b" => 2}');
     roundTrip('{...x, "a" => 1, ...y}');
-    roundTrip("a ? b ? c");
+    roundTrip("Some(1) ?");
+    roundTrip("f(Some(1) ?)");
+    roundTrip("(x |> f()) ?");
+    roundTrip("f(x) ? + 1");
+    roundTrip("x ?? 0");
+    roundTrip("xs |> List.head() ?? 0");
+    roundTrip("a ?? b ?? c");
+    roundTrip("(a ?? b) ?? c");
   });
 
   test("annotated and patterned fn round-trip", () => {
@@ -324,22 +331,49 @@ describe("map literals and question", () => {
     expect(text(print(mustRead("{}"))).trim()).toBe("{}");
   });
 
-  test("question is looser than pipe and associates right", () => {
-    const piped = mustRead("xs |> List.head() ? 0");
-    expect(headOf(piped)).toBe("?");
+  test("question is postfix and tighter than every infix; ?? is binary right-assoc at 0", () => {
+    const some = mustRead("Some(1) ?");
+    expect(headOf(some)).toBe("?");
+    if (some.tag === "list") {
+      expect(some.elems).toHaveLength(2);
+      expect(headOf(some.elems[1]!)).toBe("Some");
+    }
+    const sum = mustRead("f(x) ? + 1");
+    expect(headOf(sum)).toBe("+");
+    if (sum.tag === "list") expect(headOf(sum.elems[1]!)).toBe("?");
+    const pipedQ = mustRead("(x |> f()) ?");
+    expect(headOf(pipedQ)).toBe("?");
+    if (pipedQ.tag === "list") expect(headOf(pipedQ.elems[1]!)).toBe("|>");
+    const tight = mustRead("xs |> List.head() ?");
+    expect(headOf(tight)).toBe("|>");
+    if (tight.tag === "list") expect(headOf(tight.elems[2]!)).toBe("?");
+    const piped = mustRead("xs |> List.head() ?? 0");
+    expect(headOf(piped)).toBe("??");
     if (piped.tag === "list") expect(headOf(piped.elems[1]!)).toBe("|>");
-    const chain = mustRead("a ? b ? c");
-    expect(headOf(chain)).toBe("?");
-    if (chain.tag === "list") expect(headOf(chain.elems[2]!)).toBe("?");
+    const chain = mustRead("a ?? b ?? c");
+    expect(headOf(chain)).toBe("??");
+    if (chain.tag === "list") expect(headOf(chain.elems[2]!)).toBe("??");
+    const left = mustRead("(a ?? b) ?? c");
+    expect(headOf(left)).toBe("??");
+    if (left.tag === "list") expect(headOf(left.elems[1]!)).toBe("??");
   });
 
-  test("question and fat arrow need whitespace on both sides", () => {
-    const ques = lex(Buffer.from("a?b"));
-    expect(ques.ok).toBe(false);
-    if (!ques.ok) expect(ques.error.message).toContain("whitespace");
+  test("question needs a space before and whitespace or a delimiter after", () => {
+    for (const src of ["a?b", "a ?b", "a? b"]) {
+      const ques = lex(Buffer.from(src));
+      expect(ques.ok).toBe(false);
+      if (!ques.ok) expect(ques.error.message).toContain("whitespace");
+    }
+    for (const src of ["Some(1) ?", "f(Some(1) ?)", "(Some(1) ?)"]) {
+      expect(lex(Buffer.from(src)).ok).toBe(true);
+    }
     const arrow = lex(Buffer.from('"a"=>1'));
     expect(arrow.ok).toBe(false);
     if (!arrow.ok) expect(arrow.error.message).toContain("whitespace");
+  });
+
+  test("old defaulting `? 0` no longer parses", () => {
+    expect(read("x ? 0").ok).toBe(false);
   });
 
   test("a map entry needs a value", () => {

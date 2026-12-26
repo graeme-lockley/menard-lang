@@ -276,7 +276,7 @@ let snoc-ast(xs: List Ast, x: Ast) -> List Ast =
     | h :: t -> h :: snoc-ast(t, x)
 
 let pipe-blocked(n: Str) -> Bool =
-  n == "project" || n == "if" || n == "do" || n == "cond" || n == "when" || n == "match" || n == "mmatch" || n == "fn" || n == "let" || n == "loop" || n == "while" || n == "and" || n == "or" || n == "quote" || n == "char" || n == "Cons" || n == "Nil" || n == "tuple" || n == "+" || n == "-" || n == "*" || n == "/" || n == "%" || n == "<" || n == ">" || n == "<=" || n == ">=" || n == "=" || n == "|>" || n == "f+" || n == "f-" || n == "f*" || n == "f/" || n == "f<" || n == "f<=" || n == "f>" || n == "f>=" || n == "::"
+  n == "project" || n == "if" || n == "do" || n == "cond" || n == "when" || n == "match" || n == "mmatch" || n == "fn" || n == "let" || n == "loop" || n == "while" || n == "and" || n == "or" || n == "quote" || n == "char" || n == "Cons" || n == "Nil" || n == "tuple" || n == "+" || n == "-" || n == "*" || n == "/" || n == "%" || n == "<" || n == ">" || n == "<=" || n == ">=" || n == "=" || n == "|>" || n == "?" || n == "??" || n == "f+" || n == "f-" || n == "f*" || n == "f/" || n == "f<" || n == "f<=" || n == "f>" || n == "f>=" || n == "::"
 
 let pipe-callee-ok(head: Ast) -> Bool =
   match (head)
@@ -322,13 +322,13 @@ let pipe-append(call: Ast, arg: Ast) -> Ast =
     | ParenNode(elems, sp) -> ParenNode(snoc-ast(elems, arg), sp)
     | _ -> call
 
-; Keep `(? lhs rhs)`; the typer rewrites Maybe/Result to a short-circuiting match.
+; Keep `(? lhs)`; the typer rewrites Maybe/Result propagation after checking.
 let desugar-ques(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
   match (elems)
-    | _ :: lhs :: rhs :: [] -> ParenNode([mk-sym("?", sp), desugar-node(lhs, diags), desugar-node(rhs, diags)], sp)
+    | _ :: lhs :: [] -> ParenNode([mk-sym("?", sp), desugar-node(lhs, diags)], sp)
     | _ ->
       {
-        push-diag!(diags, sp, "E_DESUGAR_ARITY", "? expects a Maybe or Result and a default")
+        push-diag!(diags, sp, "E_DESUGAR_ARITY", "? expects a Maybe or Result")
         ParenNode(map-desugar(elems, diags), sp)
       }
 
