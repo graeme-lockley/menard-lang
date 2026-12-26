@@ -622,31 +622,36 @@ record LoopFrame {
   slots: List Int
   names: List Str
   root-mark: Int
+  defer-depth: Int
 }
 
 let loop-frame-header(lf: LoopFrame) -> BB =
   match (lf)
-    | LoopFrame(h, _, _, _, _, _) -> h
+    | LoopFrame(h, _, _, _, _, _, _) -> h
 
 let loop-frame-exit-bb(lf: LoopFrame) -> BB =
   match (lf)
-    | LoopFrame(_, e, _, _, _, _) -> e
+    | LoopFrame(_, e, _, _, _, _, _) -> e
 
 let loop-frame-result-slot(lf: LoopFrame) -> Int =
   match (lf)
-    | LoopFrame(_, _, r, _, _, _) -> r
+    | LoopFrame(_, _, r, _, _, _, _) -> r
 
 let loop-frame-slots(lf: LoopFrame) -> List Int =
   match (lf)
-    | LoopFrame(_, _, _, s, _, _) -> s
+    | LoopFrame(_, _, _, s, _, _, _) -> s
 
 let loop-frame-names(lf: LoopFrame) -> List Str =
   match (lf)
-    | LoopFrame(_, _, _, _, n, _) -> n
+    | LoopFrame(_, _, _, _, n, _, _) -> n
 
 let loop-frame-root-mark(lf: LoopFrame) -> Int =
   match (lf)
-    | LoopFrame(_, _, _, _, _, m) -> m
+    | LoopFrame(_, _, _, _, _, m, _) -> m
+
+let loop-frame-defer-depth(lf: LoopFrame) -> Int =
+  match (lf)
+    | LoopFrame(_, _, _, _, _, _, d) -> d
 
 record Builder {
   closed: Ref (List (Ref (List PendingItem)))
@@ -1827,7 +1832,7 @@ let lower-loop-run(body: Ast, result-slot: Int, names: List Str, slots: List Int
   let saved-depth = deref(b-defer-depth(b))
   emit-br!(b, header)
   switch-to!(b, header)
-  push-loop-frame!(b, LoopFrame(header, exit-bb, result-slot, slots, names, mark))
+  push-loop-frame!(b, LoopFrame(header, exit-bb, result-slot, slots, names, mark, saved-depth))
   Result.and-then(
     fn (body-val) {
       set!(b-defer-depth(b), saved-depth)
@@ -1843,16 +1848,21 @@ let lower-loop-run(body: Ast, result-slot: Int, names: List Str, slots: List Int
 let lower-recur(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
   match (current-loop-frame(b))
     | None -> Err("recur outside loop")
-    | Some(lf) -> lower-recur-eval-all(rest, [], loop-frame-slots(lf), loop-frame-header(lf), env, b, funcs, noop, pool)
+    | Some(lf) -> lower-recur-eval-all(rest, [], lf, env, b, funcs, noop, pool)
 
 ; Evaluate every `recur` argument *before* any store — parallel assignment
 ; (spec: all new bindings computed from the previous iteration's values).
 ; Storing as we go would make `(recur (+ i 1) (+ acc i))` see the updated
-; `i` in the second argument.
-let lower-recur-eval-all(args: List Ast, vals-acc: List Int, slots: List Int, header: BB, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
+; `i` in the second argument. After evaluating, run the cleanups of the
+; scopes this `recur` exits before rebinding the loop variables.
+let lower-recur-eval-all(args: List Ast, vals-acc: List Int, lf: LoopFrame, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
   match (args)
-    | [] -> lower-recur-store-all(list-reverse-int(vals-acc), slots, header, b)
-    | a :: rest -> Result.and-then(fn (v) = lower-recur-eval-all(rest, v :: vals-acc, slots, header, env, b, funcs, noop, pool), lower-expr(a, env, b, funcs, noop, pool))
+    | [] ->
+      {
+        emit-defer-leaves!(b, deref(b-defer-depth(b)) - loop-frame-defer-depth(lf), str-pool-extern-base(pool))
+        lower-recur-store-all(list-reverse-int(vals-acc), loop-frame-slots(lf), loop-frame-header(lf), b)
+      }
+    | a :: rest -> Result.and-then(fn (v) = lower-recur-eval-all(rest, v :: vals-acc, lf, env, b, funcs, noop, pool), lower-expr(a, env, b, funcs, noop, pool))
 
 let lower-recur-store-all(vals: List Int, slots: List Int, header: BB, b: Builder) -> Result Int Str =
   match (vals)
