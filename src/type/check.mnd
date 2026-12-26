@@ -2260,6 +2260,46 @@ let infer-project-index-oor(env: TypeEnv, elems: List Type, n: Int, fsp: Span) -
 
 ; `(e1, e2, …)` (≥2 elems, enforced by the reader already, but checked
 ; again here to mirror host).
+; `(?? lhs default)` — unwrap Maybe/Result; `default` runs only on None/Err.
+let infer-coalesce(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+  match (elems)
+    | [_, lhs, rhs] -> infer-coalesce-ok(env, lhs, rhs, sp, local)
+    | _ ->
+      {
+        err!(env, "E_TYPE_ARITY", "?? expects a Maybe or Result and a default", sp)
+        fresh-var-anon(env)
+      }
+
+let infer-coalesce-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str Type) -> Type {
+  let left = apply-subst(env, infer(env, lhs, local))
+  match (left)
+    | TMaybe(elem) ->
+      {
+        note-ques!(sp, 0)
+        expect-type(env, infer(env, rhs, local), elem, ast-span(rhs))
+        apply-subst(env, elem)
+      }
+    | TResult(ok, _) ->
+      {
+        note-ques!(sp, 1)
+        expect-type(env, infer(env, rhs, local), ok, ast-span(rhs))
+        apply-subst(env, ok)
+      }
+    | TVar(_, _) ->
+      {
+        let payload = fresh-var-anon(env)
+        note-ques!(sp, 0)
+        expect-type(env, left, t-maybe(payload), ast-span(lhs))
+        expect-type(env, infer(env, rhs, local), payload, ast-span(rhs))
+        apply-subst(env, payload)
+      }
+    | _ ->
+      {
+        err!(env, "E_TYPE_MISMATCH", String.concat("expected a Maybe or Result, found ", type-show(left)), ast-span(lhs))
+        fresh-var-anon(env)
+      }
+}
+
 let infer-tuple(env: TypeEnv, rest: List Ast, sp: Span, local: Map Str Type) -> Type =
   if (length(rest) < 2) ->
     {
@@ -2312,6 +2352,7 @@ let infer-paren-named(env: TypeEnv, hn: Str, elems: List Ast, rest: List Ast, sp
     | "project" -> infer-project(env, elems, sp, local)
     | "tuple" -> infer-tuple(env, rest, sp, local)
     | "?" -> infer-ques(env, elems, sp, local)
+    | "??" -> infer-coalesce(env, elems, sp, local)
     | "if" -> infer-if(env, elems, sp, local)
     | "let" -> infer-let(env, elems, sp, local)
     | "do" -> infer-do(env, rest, local)
@@ -2762,12 +2803,12 @@ let rewrite-show(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) 
 let rewrite-project-node(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) -> Ast =
   match (elems)
     | head :: obj :: _ ->
-      if (is-sym(head, "project")) -> rewrite-project-field(elems, obj, sp, notes, env) | if (is-sym(head, "?")) -> rewrite-ques(elems, sp, notes, env) | if (is-sym(head, "show")) -> rewrite-show(elems, sp, notes, env) | if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(rewrite-project-list(elems, notes, env), sp)
+      if (is-sym(head, "project")) -> rewrite-project-field(elems, obj, sp, notes, env) | if (is-sym(head, "?") || is-sym(head, "??")) -> rewrite-ques(elems, sp, notes, env) | if (is-sym(head, "show")) -> rewrite-show(elems, sp, notes, env) | if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(rewrite-project-list(elems, notes, env), sp)
     | [head] ->
       if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(elems, sp)
     | _ -> ParenNode(rewrite-project-list(elems, notes, env), sp)
 
-; Expand `(? lhs rhs)` to a Maybe or Result match using the inferred kind.
+; Expand `(? lhs rhs)` / `(?? lhs rhs)` to a Maybe or Result match using the inferred kind.
 let rewrite-ques(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) -> Ast =
   match (elems)
     | _ :: lhs :: rhs :: [] ->

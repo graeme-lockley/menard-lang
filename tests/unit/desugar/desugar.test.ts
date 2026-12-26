@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { desugarAll } from "../../../host/src/desugar/index.ts";
-import { readAll, print } from "../../../host/src/reader/index.ts";
+import { readAll, print, symName } from "../../../host/src/reader/index.ts";
 
 function desugarSrc(src: string) {
   const r = readAll(src);
@@ -90,6 +90,28 @@ describe("desugar", () => {
     const text = desugared('Some(1) ? panic("no")');
     expect(text).toContain('Some(1) ? panic("no")');
     expect(text).not.toContain("mn-ques");
+  });
+
+  test("coalesce stays a core form and requires two operands", () => {
+    const text = desugared('Some(1) ?? panic("no")');
+    expect(text).toContain('Some(1) ?? panic("no")');
+    const span = { start: 0, end: 1 };
+    const bad = desugarAll([
+      {
+        tag: "list",
+        kind: "paren",
+        elems: [
+          { tag: "sym", name: symName("??"), span },
+          { tag: "int", value: 1n, span },
+        ],
+        span,
+      },
+    ]);
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.diagnostics[0]?.code).toBe("E_DESUGAR_ARITY");
+      expect(bad.diagnostics[0]?.message).toBe("?? expects a Maybe or Result and a default");
+    }
   });
 
   test("a bare name is not a pipe target", () => {

@@ -34,6 +34,7 @@ export const enum Sf {
   Tuple = 15,
   Ques = 16,
   Defer = 17,
+  Coalesce = 18,
 }
 
 const SF_BY_NAME: Record<string, Sf> = {
@@ -58,6 +59,7 @@ const SF_BY_NAME: Record<string, Sf> = {
   project: Sf.Project,
   tuple: Sf.Tuple,
   "?": Sf.Ques,
+  "??": Sf.Coalesce,
 };
 
 const sfCache = new WeakMap<Uint8Array, Sf>();

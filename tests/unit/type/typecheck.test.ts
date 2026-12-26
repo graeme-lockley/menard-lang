@@ -21,6 +21,17 @@ describe("typer", () => {
     expect(diags.some((d) => d.code === "E_TYPE_MISMATCH" || d.code === "E_TYPE_EXHAUSTIVE")).toBe(true);
   });
 
+  test("coalesce defaults on Maybe and Result and requires matching types", () => {
+    const src = `let a = Some(5) ?? 0
+let b = Ok(7) ?? 0
+let c = Err("x") ?? 3
+let d = None ?? 4
+a + b + c + d`;
+    expect(diagnose(src)).toEqual([]);
+    const diags = diagnose('let f() -> Int =\n  Some(1) ?? "x"');
+    expect(diags.some((d) => d.code === "E_TYPE_MISMATCH")).toBe(true);
+  });
+
   test("unbound variable", () => {
     const diags = diagnose("x + 1");
     expect(diags.some((d) => d.code === "E_TYPE_UNBOUND")).toBe(true);

@@ -197,6 +197,25 @@ describe("intrinsics via run", () => {
     if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(11n);
   });
 
+  test("coalesce unwraps Some/Ok and defaults on None/Err without evaluating the right side", () => {
+    const src = `{
+  let calls = ref(0)
+  let next() -> Maybe Int = {
+    set!(calls, deref(calls) + 1)
+    Some(4)
+  }
+  let a = None ?? 2
+  let b = Some(1) ?? panic("no")
+  let c = Err("x") ?? 3
+  let d = Ok(7) ?? panic("no")
+  let n = next() ?? 9
+  a + b + c + d + n + deref(calls)
+}`;
+    const r = run(src, { path: "coalesce.mnd", host: createHost() });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(18n);
+  });
+
   test("map round trip", () => {
     const src = `import std/map as Map
 {

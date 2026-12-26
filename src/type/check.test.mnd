@@ -52,6 +52,30 @@ let count-defns(forms: List Ast) -> Int =
     | f :: rest ->
       if (is-defn(f)) -> 1 + count-defns(rest) | count-defns(rest)
 
+let typecheck-src(src: Str) -> Bool =
+  match (read(src))
+    | Err(_) -> false
+    | Ok(a) ->
+      match (desugar-all([a]))
+        | Err(_) -> false
+        | Ok(forms) ->
+          match (typecheck-forms(forms))
+            | Ok(_) -> true
+            | Err(_) -> false
+
+let type-src-has-code(src: Str, code: Str) -> Bool =
+  match (read(src))
+    | Err(_) -> false
+    | Ok(a) ->
+      match (desugar-all([a]))
+        | Err(_) -> false
+        | Ok(forms) ->
+          match (typecheck-forms(forms))
+            | Ok(_) -> false
+            | Err(es) -> type-codes-have(es, code)
+
+test "coalesce defaults on Maybe and Result and requires matching types" = typecheck-src("Some(5) ?? 0") && typecheck-src("Ok(7) ?? 0") && typecheck-src("Err(\"x\") ?? 3") && typecheck-src("None ?? 4") && type-src-has-code("Some(1) ?? \"x\"", "E_TYPE_MISMATCH")
+
 test "a well-typed defn typechecks" =
   match (desugared("tests/phase2/fixtures/type-ok.mnd"))
     | None -> false

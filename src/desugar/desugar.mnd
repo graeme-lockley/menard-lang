@@ -266,7 +266,7 @@ let desugar-paren-head(head: Ast, elems: List Ast, sp: Span, diags: Ref (List De
     | _ -> ParenNode(map-desugar(elems, diags), sp)
 
 let desugar-paren-named(name: Str, elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
-  if (name == "defn") -> desugar-defn(elems, sp, diags) | if (name == "fn" || name == "lambda") -> desugar-fn(elems, sp, diags) | if (name == "defrec" || name == "variant" || name == "runtime" || name == "extern") -> desugar-decl(elems, sp, diags) | if (name == "pub") -> desugar-pub(elems, sp, diags) | if (name == "and") -> desugar-and(elems, sp, diags) | if (name == "or") -> desugar-or(elems, sp, diags) | if (name == "cond") -> desugar-cond(elems, sp, diags) | if (name == "when") -> desugar-when(elems, sp, diags) | if (name == "while") -> desugar-while(elems, sp, diags) | if (name == "|>") -> desugar-pipe(elems, sp, diags) | if (name == "?") -> desugar-ques(elems, sp, diags) | if (name == "map-lit") -> desugar-map-lit(elems, sp, diags) | if (name == "mmatch") -> desugar-mmatch(elems, sp, diags) | desugar-operator(name, elems, sp, diags)
+  if (name == "defn") -> desugar-defn(elems, sp, diags) | if (name == "fn" || name == "lambda") -> desugar-fn(elems, sp, diags) | if (name == "defrec" || name == "variant" || name == "runtime" || name == "extern") -> desugar-decl(elems, sp, diags) | if (name == "pub") -> desugar-pub(elems, sp, diags) | if (name == "and") -> desugar-and(elems, sp, diags) | if (name == "or") -> desugar-or(elems, sp, diags) | if (name == "cond") -> desugar-cond(elems, sp, diags) | if (name == "when") -> desugar-when(elems, sp, diags) | if (name == "while") -> desugar-while(elems, sp, diags) | if (name == "|>") -> desugar-pipe(elems, sp, diags) | if (name == "?") -> desugar-ques(elems, sp, diags) | if (name == "??") -> desugar-coalesce(elems, sp, diags) | if (name == "map-lit") -> desugar-map-lit(elems, sp, diags) | if (name == "mmatch") -> desugar-mmatch(elems, sp, diags) | desugar-operator(name, elems, sp, diags)
 
 ; ---------------------------------------------------------------------------
 ; `(|> x f(a))` → `f(a, x)`. The right-hand side must be a call.
@@ -329,6 +329,16 @@ let desugar-ques(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> A
     | _ ->
       {
         push-diag!(diags, sp, "E_DESUGAR_ARITY", "? expects a Maybe or Result and a default")
+        ParenNode(map-desugar(elems, diags), sp)
+      }
+
+; Keep `(?? lhs default)`; the typer rewrites Maybe/Result to a fallback match.
+let desugar-coalesce(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
+  match (elems)
+    | _ :: lhs :: rhs :: [] -> ParenNode([mk-sym("??", sp), desugar-node(lhs, diags), desugar-node(rhs, diags)], sp)
+    | _ ->
+      {
+        push-diag!(diags, sp, "E_DESUGAR_ARITY", "?? expects a Maybe or Result and a default")
         ParenNode(map-desugar(elems, diags), sp)
       }
 

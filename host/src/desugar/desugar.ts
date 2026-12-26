@@ -161,6 +161,7 @@ function desugarNode(ast: Ast, diags: Diagnostic[]): Ast {
   if (nameEquals(head.name, "while")) return desugarWhile(ast, diags);
   if (nameEquals(head.name, "|>")) return desugarPipe(ast, diags);
   if (nameEquals(head.name, "?")) return desugarQues(ast, diags);
+  if (nameEquals(head.name, "??")) return desugarCoalesce(ast, diags);
   if (nameEquals(head.name, "map-lit")) return desugarMapLit(ast, diags);
   if (nameEquals(head.name, "mmatch")) return desugarMMatch(ast, diags);
   const op = headText(head);
@@ -414,6 +415,21 @@ function desugarQues(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
   return list(
     "paren",
     [sym("?", ast.span), desugarNode(lhs, diags), desugarNode(rhs, diags)],
+    ast.span,
+  );
+}
+
+/** Keep `(?? lhs default)`; the typer rewrites Maybe/Result to a fallback match. */
+function desugarCoalesce(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
+  const lhs = ast.elems[1];
+  const rhs = ast.elems[2];
+  if (!lhs || !rhs || ast.elems.length !== 3) {
+    pushArity(diags, ast.span, "??", "a Maybe or Result and a default");
+    return list("paren", mapElems(ast.elems, diags), ast.span);
+  }
+  return list(
+    "paren",
+    [sym("??", ast.span), desugarNode(lhs, diags), desugarNode(rhs, diags)],
     ast.span,
   );
 }

@@ -1261,6 +1261,7 @@ function infer(
       if (hn === "project") return inferProject(env, ast, local, subst);
       if (hn === "tuple") return inferTuple(env, ast, local, subst);
       if (hn === "?") return inferQues(env, ast, local, subst);
+      if (hn === "??") return inferCoalesce(env, ast, local, subst);
       if (hn === "set!") {
         // (set! r v)
         if (ast.elems.length !== 3) {
@@ -1289,6 +1290,40 @@ function inferQues(
 ): Type {
   if (ast.elems.length !== 3 || !ast.elems[1] || !ast.elems[2]) {
     err(env, "E_TYPE_ARITY", "? expects a Maybe or Result and a default", ast.span);
+    return freshVar(env);
+  }
+  const lhs = applySubst(infer(env, ast.elems[1], local, subst), subst);
+  let payload: Type;
+  if (lhs.tag === "maybe") {
+    payload = lhs.elem;
+  } else if (lhs.tag === "result") {
+    payload = lhs.ok;
+  } else if (lhs.tag === "var") {
+    payload = freshVar(env);
+    expectType(env, lhs, tMaybe(payload), subst, ast.elems[1].span);
+  } else {
+    err(
+      env,
+      "E_TYPE_MISMATCH",
+      `expected a Maybe or Result, found ${typeShow(lhs)}`,
+      ast.elems[1].span,
+    );
+    return freshVar(env);
+  }
+  const rhs = infer(env, ast.elems[2], local, subst);
+  expectType(env, rhs, applySubst(payload, subst), subst, ast.elems[2].span);
+  return applySubst(payload, subst);
+}
+
+/** `(?? lhs default)` — unwrap Maybe/Result; `default` runs only on None/Err. */
+function inferCoalesce(
+  env: TypeEnv,
+  ast: Ast & { tag: "list" },
+  local: Map<string, Type>,
+  subst: Subst,
+): Type {
+  if (ast.elems.length !== 3 || !ast.elems[1] || !ast.elems[2]) {
+    err(env, "E_TYPE_ARITY", "?? expects a Maybe or Result and a default", ast.span);
     return freshVar(env);
   }
   const lhs = applySubst(infer(env, ast.elems[1], local, subst), subst);

@@ -75,6 +75,14 @@ let desugars-to(src: Str, want: Str) -> Bool =
             | h :: [] -> print-form(h) == want
             | _ -> false
 
+let desugar-src-has-code(src: Str, code: Str) -> Bool =
+  match (read(src))
+    | Err(_) -> false
+    | Ok(a) ->
+      match (desugar-all([a]))
+        | Ok(_) -> false
+        | Err(es) -> codes-have(es, code)
+
 let pipe-rejected(src: Str) -> Bool =
   match (read(src))
     | Err(_) -> false
@@ -123,6 +131,15 @@ test "question stays a core form for the typer to expand" = {
               }
             | _ -> false
 }
+
+let bad-coalesce-arity() -> Bool {
+  let sp = Span(0, 0, 0, 0)
+  match (desugar-all([ParenNode([SymNode("??", sp), IntNode(1, sp)], sp)]))
+    | Ok(_) -> false
+    | Err(es) -> codes-have(es, "E_DESUGAR_ARITY")
+}
+
+test "coalesce stays a core form and requires two operands" = desugars-to("Some(1) ?? panic(\"no\")", "Some(1) ?? panic(\"no\")") && bad-coalesce-arity()
 
 test "a bare name is not a pipe target" = pipe-rejected("xs |> List.map")
 
