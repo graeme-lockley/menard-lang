@@ -3,10 +3,12 @@
 ; matching the pipeline contract in src/type/check.mnd. CLI dump flags
 ; stay in tests/phase2/typecheck.test.ts.
 import "../reader/read.mnd"
+import "../reader/print.mnd"
 import "../desugar/desugar.mnd"
 import "../test/paths.mnd"
 import "./check.mnd"
 import std/io
+import std/string as String
 
 let read-forms(path: Str) -> Maybe (List Ast) =
   match (read-file(project-file(path)))
@@ -93,6 +95,25 @@ test "coalesce on an Int is a type error" = type-has-code("tests/negative/bad-qu
 test "question propagates from Maybe and Result returning functions" = typecheck-src("let f(x: Maybe Int) -> Maybe Int {\n  let n = x ?\n  Some(n)\n}") && typecheck-src("let g(r: Result Int Str) -> Result Int Str {\n  let n = r ?\n  Ok(n)\n}")
 
 test "question return type context nests across scopes and lambdas" = typecheck-src("let wrap(n: Int) -> Maybe Int = Some(n)\nlet f = fn (x: Maybe Int) -> Maybe Int = wrap(x ?)") && typecheck-src("let outer(x: Maybe Int) -> Maybe Int {\n  let inner(y: Maybe Int) -> Maybe Int =\n    Some(y ?)\n  inner(x)\n}") && type-src-has-code("let outer(x: Maybe Int) -> Maybe Int {\n  let inner(y: Maybe Int) -> Int =\n    y ?\n  Some(1)\n}", "E_TYPE_QUESTION_RETURN") && type-src-has-code("let outer(x: Maybe Int) -> Maybe Int {\n  let g = fn (y: Maybe Int) -> Int = y ?\n  Some(1)\n}", "E_TYPE_QUESTION_RETURN")
+
+let typed-print(src: Str) -> Maybe Str =
+  match (read-all(src))
+    | Err(_) -> None
+    | Ok(a) ->
+      match (desugar-all(a))
+        | Err(_) -> None
+        | Ok(forms) ->
+          match (typecheck-forms(forms))
+            | Ok(out) -> Some(print-form-all(out))
+            | Err(_) -> None
+
+test "question lowers through return and coalesce through a default match" =
+  match (typed-print("let f(x: Maybe Int) -> Maybe Int {\n  let n = x ?\n  Some(n)\n}"))
+    | None -> false
+    | Some(out) ->
+      String.contains("match", out) && String.contains("return", out) && not(String.contains("x ?", out)) && match (typed-print("let f(x: Maybe Int) -> Int = x ?? 0"))
+        | None -> false
+        | Some(out) -> String.contains("match", out) && not(String.contains("??", out)) && not(String.contains("return", out))
 
 test "question negative fixtures emit E_TYPE_QUESTION_RETURN" = type-has-code("tests/negative/bad-ques-return.mnd", "E_TYPE_QUESTION_RETURN") && type-has-code("tests/negative/bad-ques-error-type.mnd", "E_TYPE_QUESTION_RETURN") && type-has-code("tests/negative/bad-ques-in-main.mnd", "E_TYPE_QUESTION_RETURN") && type-src-has-code("let f() -> Maybe Int {\n  let n = 1 ?\n  Some(n)\n}", "E_TYPE_MISMATCH")
 

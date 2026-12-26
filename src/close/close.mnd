@@ -275,6 +275,7 @@ let as-let-fn-named(name-ast: Ast, val-ast: Ast) -> Maybe LetFn =
 let as-fn-value(name: Str, val-ast: Ast) -> Maybe LetFn =
   match (val-ast)
     | ParenNode([fn-head, params-ast, body-expr], _) -> as-fn-value-check(name, fn-head, params-ast, body-expr)
+    | ParenNode([fn-head, params-ast, _, _, body-expr], _) -> as-fn-value-check(name, fn-head, params-ast, body-expr)
     | _ -> None
 
 let as-fn-value-check(name: Str, fn-head: Ast, params-ast: Ast, body-expr: Ast) -> Maybe LetFn =
@@ -466,6 +467,11 @@ let close-expr-defer(rest: List Ast, sp: Span, scope: List Str, subst: Map Str L
 
 let close-expr-lambda(rest: List Ast, scope: List Str, subst: Map Str LiftedInfo, counter: Ref Int) -> ExprResult =
   match (rest)
+    | params-ast :: _ :: _ :: body-expr :: _ ->
+      {
+        let lifted = lift-lambda(None, params-ast, body-expr, scope, subst, counter)
+        ExprResult(make-closure-create(lift-out-lam-name(lifted), lift-out-free-vars(lifted)), lift-out-extra(lifted))
+      }
     | params-ast :: body-expr :: _ ->
       {
         let lifted = lift-lambda(None, params-ast, body-expr, scope, subst, counter)

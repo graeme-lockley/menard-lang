@@ -216,6 +216,55 @@ describe("intrinsics via run", () => {
     if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(18n);
   });
 
+  test("postfix question propagates None and Err through returns and unwraps Some and Ok", () => {
+    const src = `{
+  let double(x: Maybe Int) -> Maybe Int = Some((x ?) * 2)
+  let double-result(x: Result Int Str) -> Result Int Str = Ok((x ?) * 2)
+  let chain(x: Maybe Int, seen: Ref Int) -> Maybe Int {
+    let v = x ?
+    set!(seen, deref(seen) + 1)
+    Some(v + 1)
+  }
+  let with-defer(x: Result Int Str, order: Ref Int) -> Result Int Str {
+    {
+      defer set!(order, deref(order) * 10 + 1)
+      {
+        defer set!(order, deref(order) * 10 + 2)
+        let v = x ?
+        Ok(v + 10)
+      }
+    }
+  }
+  let is-some(v: Maybe Int, want: Int) -> Bool =
+    match (v)
+      | Some(n) -> n == want
+      | None -> false
+  let is-none(v: Maybe Int) -> Bool =
+    match (v)
+      | Some(_) -> false
+      | None -> true
+  let is-ok(v: Result Int Str, want: Int) -> Bool =
+    match (v)
+      | Ok(n) -> n == want
+      | Err(_) -> false
+  let is-err(v: Result Int Str, want: Str) -> Bool =
+    match (v)
+      | Ok(_) -> false
+      | Err(e) -> e == want
+  let seen = ref(0)
+  let small = chain(Some(4), seen)
+  let missing = chain(None, seen)
+  let order1 = ref(0)
+  let failed = with-defer(Err("boom"), order1)
+  let order2 = ref(0)
+  let passed = with-defer(Ok(4), order2)
+  if (is-some(double(Some(4)), 8) && is-none(double(None)) && is-ok(double-result(Ok(4)), 8) && is-err(double-result(Err("boom")), "boom") && is-some(small, 5) && deref(seen) == 1 && is-none(missing) && deref(seen) == 1 && is-err(failed, "boom") && deref(order1) == 21 && is-ok(passed, 14) && deref(order2) == 21) -> 1 | 0
+}`;
+    const r = run(src, { path: "question.mnd", host: createHost() });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(1n);
+  });
+
   test("map round trip", () => {
     const src = `import std/map as Map
 {

@@ -115,6 +115,39 @@ let defer-capture() -> Int {
   deref(cell)
 }
 
+let ques-early(order: Ref Int, r: Result Int Str) -> Result Int Str {
+  {
+    defer set!(order, deref(order) * 10 + 1)
+    match (1)
+      | 0 -> Ok(0)
+      | _ ->
+        {
+          defer set!(order, deref(order) * 10 + 2)
+          loop (i = 0)
+            if (i < 1) ->
+              {
+                defer set!(order, deref(order) * 10 + 3)
+                let v = r ?
+                if (v == 4) -> recur(i + 1) | recur(i + 1)
+              } | Ok(101)
+        }
+  }
+}
+
+let ques-maybe(order: Ref Int, x: Maybe Int) -> Maybe Int {
+  {
+    defer set!(order, deref(order) * 10 + 1)
+    match (x)
+      | Some(n) -> Some(n + 1)
+      | None ->
+        {
+          defer set!(order, deref(order) * 10 + 2)
+          let v = x ?
+          Some(v)
+        }
+  }
+}
+
 let main() -> Int {
   let loop-seen = ref(0)
   if (from-loop(loop-seen) == 11 && deref(loop-seen) == 1) -> 0 | panic("return from loop")
@@ -134,4 +167,36 @@ let main() -> Int {
   if (defer-loop-iter() == 321) -> 0 | panic("defer on recur exit")
   if (defer-arm() == 21) -> 0 | panic("defer scoped to arm")
   if (defer-capture() == 15) -> 0 | panic("defer captures by reference")
+  let early = ref(0)
+  let early-result = ques-early(early, Err("boom"))
+  if (is-err-str(early-result, "boom") && deref(early) == 321) -> 0 | panic("question early return through match and loop")
+  let early-ok = ref(0)
+  let early-ok-result = ques-early(early-ok, Ok(4))
+  if (is-ok-int(early-ok-result, 101) && deref(early-ok) == 321) -> 0 | panic("question success through match and loop")
+  let maybe-order = ref(0)
+  let maybe-result = ques-maybe(maybe-order, None)
+  if (is-none-int(maybe-result) && deref(maybe-order) == 21) -> 0 | panic("question early return from match arm")
+  let some-order = ref(0)
+  let some-result = ques-maybe(some-order, Some(4))
+  if (is-some-int(some-result, 5) && deref(some-order) == 1) -> 0 | panic("question success with defer")
 }
+
+let is-some-int(v: Maybe Int, want: Int) -> Bool =
+  match (v)
+    | Some(n) -> n == want
+    | None -> false
+
+let is-none-int(v: Maybe Int) -> Bool =
+  match (v)
+    | Some(_) -> false
+    | None -> true
+
+let is-ok-int(v: Result Int Str, want: Int) -> Bool =
+  match (v)
+    | Ok(n) -> n == want
+    | Err(_) -> false
+
+let is-err-str(v: Result Int Str, want: Str) -> Bool =
+  match (v)
+    | Ok(_) -> false
+    | Err(e) -> e == want

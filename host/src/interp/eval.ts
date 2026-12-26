@@ -526,7 +526,7 @@ type Cont =
   | { tag: "panic"; span?: Span }
   | { tag: "call"; callerPath: string; span: Span }
   | { tag: "project"; field: string | number; span?: Span }
-  | { tag: "ques"; rhs: Ast; env: Env; loop: LoopCtx | null; span?: Span }
+  | { tag: "ques"; span?: Span }
   | { tag: "coalesce"; rhs: Ast; env: Env; loop: LoopCtx | null; span?: Span };
 
 type Step =
@@ -934,16 +934,10 @@ function beginEval(
             return { tag: "eval", ast: ast.elems[1], env, loop };
           }
           case Sf.Ques: {
-            if (!ast.elems[1] || !ast.elems[2] || ast.elems.length !== 3) {
-              throw new PanicError("? expects a Maybe or Result and a default", ast.span);
+            if (!ast.elems[1] || ast.elems.length !== 2) {
+              throw new PanicError("? expects a Maybe or Result", ast.span);
             }
-            stack.push({
-              tag: "ques",
-              rhs: ast.elems[2],
-              env,
-              loop,
-              span: ast.span,
-            });
+            stack.push({ tag: "ques", span: ast.span });
             return { tag: "eval", ast: ast.elems[1], env, loop };
           }
           case Sf.Coalesce: {
@@ -1085,7 +1079,7 @@ function resume(c: Cont, value: Value, stack: Cont[], host: Host): Step {
           return { tag: "value", value: value.payloads[0] ?? vUnit() };
         }
         if (value.ctor === "None" || value.ctor === "Err") {
-          return { tag: "eval", ast: c.rhs, env: c.env, loop: c.loop };
+          return unwindReturn(stack, value, host);
         }
       }
       throw new PanicError("? expects a Maybe or Result", c.span);
