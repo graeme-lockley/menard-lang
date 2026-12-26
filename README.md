@@ -11,9 +11,13 @@ pub let add(input: Str) -> Int {
   let tokens =
     if (input == "") -> [] | String.split-using([",", "\n"], input)
 
-  tokens |> List.map(Int.parse) |> List.filter(fn (n) = n <= 1000) |> List.sum()
+  tokens |> List.filter-map(Int.from-str) |> List.filter(fn (n) = n <= 1000) |> List.sum()
 }
 ```
+
+Tokens that are not integers are dropped by `List.filter-map(Int.from-str, ...)`:
+`Int.from-str` returns `None` for them, so they do not contribute to the sum. Use
+`Int.from-str(token) ?? 0` only where an invalid token should become zero instead.
 
 The full string calculator, with custom separators and a `Result` of every negative, is [examples/sc.mnd](examples/sc.mnd). Run its tests with `mn test examples/sc.mnd`.
 

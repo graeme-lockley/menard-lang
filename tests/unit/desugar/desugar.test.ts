@@ -63,9 +63,9 @@ describe("desugar", () => {
 
   test("|> appends the left value as the last argument", () => {
     // Projected callees print as `List.filter(...)`, not `(List.filter)(...)`.
-    expect(desugared("tokens |> List.map(I.parse) |> List.filter(fn (n) = n <= 1000)")).toBe(
-      "List.filter(fn (n) = n <= 1000, List.map(I.parse, tokens))",
-    );
+    expect(
+      desugared("tokens |> List.filter-map(I.from-str) |> List.filter(fn (n) = n <= 1000)"),
+    ).toBe("List.filter(fn (n) = n <= 1000, List.filter-map(I.from-str, tokens))");
     expect(desugared("input |> String.drop(idx + 1) |> String.split-using(separators)")).toBe(
       "String.split-using(separators, String.drop(idx + 1, input))",
     );

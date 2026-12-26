@@ -198,8 +198,16 @@ Predicates and ASCII case, using character literals. There is no conversion betw
 
 | Function | |
 | --- | --- |
-| `parse(s)` | The leading digits, or `0` when there are none. `"-"` is `0`. `"456abc"` is `456`. |
-| `from-str(s)` | `Some` of the integer when every byte belongs to it, otherwise `None`. `"456abc"` is `None`. |
+| `from-str(s)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more ASCII digits inside the 63-bit range, otherwise `None`. |
+
+The full `Int` range is `-4611686018427387904` through `4611686018427387903`.
+`Int.from-str` rejects `""`, a lone minus `"-"`, a leading `+` (`"+12"`),
+and whitespace (`" 12"`). Trailing junk such as `"12x"` or `"-12x"` is
+`None`, and overflow outside the range (for example `"4611686018427387904"`
+or `"-4611686018427387905"`) is `None` rather than wrapping. For a fallback, use
+`Int.from-str(s) ?? 0` only where a default is intended; to drop invalid
+tokens from a list use `List.filter-map(Int.from-str, xs)`. See the
+[LIB-08 migration](migration.md#lib-08).
 
 `String.from-int` is the other direction.
 

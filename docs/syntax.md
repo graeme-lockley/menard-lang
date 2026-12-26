@@ -554,10 +554,10 @@ Desugaring, which runs before typechecking, appends the left-hand value as
 that call's last argument:
 
 ```
-tokens |> List.map(I.parse) |> List.filter(fn (n) = n <= 1000)
+tokens |> List.filter-map(I.from-str) |> List.filter(fn (n) = n <= 1000)
 ```
 
-is `List.filter(fn (n) = n <= 1000, List.map(I.parse, tokens))`. `Err()` and
+is `List.filter(fn (n) = n <= 1000, List.filter-map(I.from-str, tokens))`. `Err()` and
 `List.sort()` are calls with no written arguments, so
 `numbers |> List.filter(is-negative) |> Err()` is
 `Err(List.filter(is-negative, numbers))`. A bare name, including `List.map`

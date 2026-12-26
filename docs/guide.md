@@ -18,8 +18,10 @@ It is a tour, not the contract. The rules, with their edge cases, are in
 ## A first program
 
 `add` sums the numbers in a string. Commas and newlines separate them. A
-number above 1000 is left out. A negative is not summed: the error is every
-negative, in the order they appeared.
+number above 1000 is left out, and a token that is not an integer is
+dropped by `List.filter-map(Int.from-str, ...)` (it returns `None`). A
+negative is not summed: the error is every negative, in the order they
+appeared.
 
 ```
 import std/int as Int
@@ -30,7 +32,7 @@ pub let add(input: Str) -> Result Int (List Int) {
   let tokens =
     if (input == "") -> [] | String.split-using([",", "\n"], input)
 
-  let numbers = tokens |> List.map(Int.parse) |> List.filter(fn (n) = n <= 1000)
+  let numbers = tokens |> List.filter-map(Int.from-str) |> List.filter(fn (n) = n <= 1000)
 
   if (numbers |> List.any(is-negative)) ->
     Err(numbers |> List.filter(is-negative)) |
@@ -48,8 +50,9 @@ A few things to notice:
   `import std/json as Json`, write `Json.JsonFloat(1.5)`, not
   `JsonFloat(1.5)`.
 - `|>` passes the value on the left as the **last** argument of the call on
-  the right. `tokens |> List.map(Int.parse)` is `List.map(Int.parse, tokens)`.
-  The parentheses show the arguments that are already filled.
+  the right. `tokens |> List.filter-map(Int.from-str)` is
+  `List.filter-map(Int.from-str, tokens)`. The parentheses show the arguments
+  that are already filled.
 - The return type is `Result Int (List Int)`: either the sum, or the list of
   negatives. There is no throw.
 
@@ -459,9 +462,13 @@ s |> String.contains("ell")
 String.words("a  b\nc")
 ```
 
-`Int.parse` reads the leading digits and returns `0` when there are none.
-`Int.from-str` succeeds only when the whole string is an integer, and it
-returns a `Maybe`.
+`Int.from-str` parses a string to `Maybe Int`: `Some` only when the whole
+string is an optional leading `-` followed by one or more ASCII digits inside
+the 63-bit range, `-4611686018427387904` through `4611686018427387903`.
+`""`, `"-"`, `"12x"`, `"-12x"`, `" 12"`, a leading `+` (`"+12"`), and
+overflow are `None`. Use `?? 0` where a default is intended, or
+`List.filter-map(Int.from-str, xs)` to drop invalid tokens; see the
+[LIB-08 migration](migration.md#lib-08).
 
 `std/char` is ASCII case and a few predicates, written with character
 literals: `Char.is-digit('5')`, `Char.to-upper('q')`.
