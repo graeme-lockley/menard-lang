@@ -1,191 +1,275 @@
-# Delivery board: plan → human release → deps → branch → build+QC → review → pr → land.
+# Delivery board: plan → human release → deps → branch → build+QC → rebase → review → pr → land.
 # Models: `reasoning` (design/review) and `fast` (build). Map them in $SYSTEM_HOME/server.yaml.
-# Build is linear (wip 1): a gate run is make, make ci, ./mn test, the memory checks and,
-# unless the diff is docs-only, the fixed point — about 10–15 minutes on this host.
+# Build is linear (wip 1): one gate run is make, make ci, ./mn test, the memory checks and,
+# unless the diff is docs-only, the fixed point — about 10–15 minutes on this host. The cheap
+# review and rebase columns are parallel so cards do not queue behind a long build.
 id: build
 version: 1
 entry: plan
 
 columns:
   - id: plan
+    description: "Plan the card to Cursor-plan quality; do not implement."
     wip: unlimited
     action:
       type: agent
+      description: "The planning agent fills the card; a failed attempt retries on the same model."
       prompt: .ai-harness/prompts/plan.md
       budget: 60m
       escalation:
-        - { attempts: 2, model: reasoning }
+        - { attempts: 2, model: reasoning, description: "Design is reasoning work; retry before a human sees it." }
     gates:
       - id: shape
         type: card
+        description: "The plan is complete: every required field and section is present and `depends_on` resolves to existing cards."
         require:
           fields: [estimate, kind, pr_title]
           sections: [Scope, Context, Solution, Approach, Task graph, Tasks, Acceptance criteria, Risks]
+          resolved: [depends_on]
       - id: task-graph
         type: command
+        description: "The Task graph section renders as the mermaid graph of quoted commit nodes whose labels match the Tasks lines."
         run: bash .ai-harness/gates/task-graph.sh
+        timeout: 30s
+      - id: named-tests
+        type: command
+        description: "The Approach section names at least one test that will lock the behaviour."
+        run: bash .ai-harness/gates/named-tests.sh
         timeout: 30s
       - id: acceptance
         type: command
+        description: "The Acceptance criteria table has one row per criterion, each with evidence and the command that runs it."
         run: bash .ai-harness/gates/acceptance.sh
         timeout: 30s
-    publish: { type: keep }
+      - id: pr-title
+        type: command
+        description: "The card's pr_title is a Conventional Commits title of at most 100 characters, ending (ITEM) for a review-item card."
+        run: bash .ai-harness/gates/pr-title.sh
+        timeout: 30s
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: release
+    description: "A human releases the batch after reading the plan."
     wip: 10
     action:
       type: human
+      description: "A person accepts the plan or sends it back for rework."
       prompt: >-
         Read .ai-harness/prompts/release.md in the project (this column has no
         workspace). Pass only if you would execute the plan as-is. Fail with
         what is missing or vague.
     rework: { column: plan }
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: deps
+    description: "Wait until every card named in `depends_on` is closed."
     wip: unlimited
     gates:
       - id: dependencies
         type: card
+        description: "The card waits until every card named in `depends_on` is closed, so it never starts on an unfinished dependency."
         require: { closed: [depends_on] }
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: branch
+    description: "Create the card's own branch from main."
     wip: 1
     action:
       type: command
+      description: "The branch command creates the card branch so no work touches main."
       run: bash .ai-harness/gates/create-branch.sh
       timeout: 2m
     gates:
       - id: on-branch
         type: command
+        description: "The workspace is on its own card branch, never `main`, so no step commits to `main`."
         run: bash .ai-harness/gates/on-branch.sh
         timeout: 30s
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: build
+    description: "Build the plan's Task graph in small green commits and run its gates."
     wip: 1
     action:
       type: agent
+      description: "The build agent works the Tasks in order and commits each node; a stuck fast model escalates to reasoning once."
       prompt: .ai-harness/prompts/build.md
       budget: 60m
       escalation:
-        - { attempts: 3, model: fast }
-        - { attempts: 1, model: reasoning }
+        - { attempts: 3, model: fast, description: "Three fast attempts before escalating." }
+        - { attempts: 1, model: reasoning, description: "One reasoning attempt when the fast model is stuck." }
     # Cheap checks first, so a missing footer or an unclosed issue fails in seconds,
-    # not after a ten-minute build.
+    # not after a ten-minute build. The fixup gate formats and stamps facts.sha before
+    # clean-tree so mechanical edits never bounce the card.
     gates:
       - id: not-main
         type: command
+        description: "The workspace is not on `main`, so build commits only ever reach the card branch."
         run: bash .ai-harness/gates/not-main.sh
         timeout: 30s
       - id: has-commits
         type: command
+        description: "The branch has at least one commit beyond `main`, so an empty build cannot pass."
         run: bash .ai-harness/gates/has-commits.sh
         timeout: 30s
+      - id: fixup
+        type: command
+        description: "Before the checks, mechanically formats the .mnd files the branch changed, commits only those edits and stamps facts.sha."
+        run: bash .ai-harness/gates/fixup.sh
+        timeout: 5m
       - id: clean-tree
         type: command
+        description: "No tracked change is left uncommitted; untracked harness files are ignored."
         run: bash .ai-harness/gates/clean-tree.sh
         timeout: 30s
       - id: card-commits
         type: command
+        description: "Every commit on the card branch is Conventional Commits and carries the `Card:` footer naming this card."
         run: bash .ai-harness/gates/card-commits.sh
         timeout: 30s
       - id: facts-sha
         type: command
+        description: "`facts.sha` names the branch tip, so the recorded evidence is current."
         run: bash .ai-harness/gates/facts-sha.sh
         timeout: 10s
       - id: closes-issue
         type: command
+        description: "A card with an `issue` has a commit saying `Closes #<issue>`, so landing closes it."
         run: bash .ai-harness/gates/closes-issue.sh
         timeout: 30s
       - id: fmt-check
         type: command
+        description: "Every .mnd under src/, stdlib/, examples/ and tests/ is in canonical style."
         run: bash .ai-harness/gates/fmt-check.sh
         timeout: 5m
       - id: typecheck
         type: command
+        description: "`tsc --noEmit` passes over the host interpreter and its tools."
         run: bash .ai-harness/gates/typecheck.sh
         timeout: 5m
       - id: decisions-nav-check
         type: command
+        description: "docs/decisions.md keeps its navigation layer consistent."
         run: bash .ai-harness/gates/decisions-nav-check.sh
         timeout: 2m
       - id: mn
         type: command
+        description: "A cold build of ./mn from a cleared compile cache."
         run: bash .ai-harness/gates/mn.sh
         timeout: 10m
       - id: test
         type: command
+        description: "Host unit, corpus, fuzz, semantic and negative tests pass."
         run: bash .ai-harness/gates/test.sh
         timeout: 20m
       - id: memory-checks
         type: command
+        description: "Collector bound and StringBuffer reclaim hold."
         run: bash .ai-harness/gates/memory-checks.sh
         timeout: 15m
       - id: native-test
         type: command
+        description: "The colocated *.test.mnd suite passes on the ./mn the mn gate built."
         run: bash .ai-harness/gates/native-test.sh
         timeout: 10m
       - id: fixed-point
         type: command
+        description: "The bootstrap fixed point holds (skipped only when the diff is docs or harness definitions)."
         run: bash .ai-harness/gates/fixed-point.sh
         timeout: 20m
       - id: push-branch
         type: command
+        description: "The card branch tip is on `origin`, so a later column can release the workspace."
         run: bash .ai-harness/gates/push-branch.sh
         timeout: 2m
       - id: done
         type: card
+        description: "The card records its Work log section and every Tasks box is ticked."
         require:
           sections: [Work log]
           checklists: [Tasks]
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
+
+  - id: rebase
+    description: "Rebase the card branch onto origin/main and push it before review starts."
+    wip: 3
+    action:
+      type: command
+      description: "The rebase command updates the card branch before review, aborting a conflict so it reworks to build."
+      run: bash .ai-harness/gates/rebase-before-review.sh
+      timeout: 2m
+    rework: { column: build, limit: 2 }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: review
-    wip: 1
+    description: "Review the branch for quality and conformance to the plan and its acceptance criteria."
+    wip: 3
     action:
       type: agent
+      description: "The review agent checks the branch against the plan; review cannot change the branch, so a retry sees the same diff."
       prompt: .ai-harness/prompts/review.md
       budget: 20m
-      # One attempt: review cannot change the branch, so a retry sees the same diff.
       escalation:
-        - { attempts: 1, model: reasoning }
+        - { attempts: 1, model: reasoning, description: "One attempt on the reasoning model: review is read-only." }
     # Two hops: a provider error also counts as a failed review and spends one.
     rework: { column: build, limit: 2 }
     gates:
       - id: conflict-free
         type: command
+        description: "The branch rebases cleanly onto `origin/main`, so later land cannot hit a conflict."
         run: bash .ai-harness/gates/conflict-free.sh
         timeout: 2m
       - id: quality
         type: card
+        description: "The Review section is filled and every Quality box is ticked."
         require:
           sections: [Review]
           checklists: [Quality]
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   # Opens the PR with the plan's Conventional pr_title. Land fast-forwards main to the PR's
   # head, so GitHub marks it merged; nobody merges it by hand.
   - id: pr
+    description: "Open the PR with the plan's Conventional pr_title."
     wip: 1
     action:
       type: command
+      description: "The PR command opens the pull request for the card branch."
       run: bash .ai-harness/gates/open-pr.sh
       timeout: 2m
     gates:
       - id: conflict-free
         type: command
+        description: "The branch still rebases cleanly onto `origin/main` before the PR is opened."
         run: bash .ai-harness/gates/conflict-free.sh
         timeout: 2m
       - id: pr-open
         type: command
+        description: "An open pull request exists for the card branch."
         run: bash .ai-harness/gates/pr-open.sh
         timeout: 1m
-    publish: { type: keep }
+    publish:
+      type: keep
+      description: "Keep: the card moves to `published` and nothing is landed."
 
   - id: land
+    description: "Land the card by fast-forwarding main to the branch head."
     wip: 1
     publish:
       type: land
+      description: "Land: fast-forward `main` to the card branch head in the card workspace, then pull `repos/`."
       timeout: 10m
