@@ -771,21 +771,24 @@ let first-or-zero(xs: List Int) -> Int =
     | Some(x) -> x
     | None -> 0
 
-let first-or-fail(xs: List Int) -> Maybe Int =
+let first-or-fail(xs: List Int) -> Maybe Int {
   let head = List.head(xs) ?
   Some(head + 1)
+}
 
 let parsed-or-zero(s: Str) -> Int =
   Int.from-str(s) ?? 0
 
-let parse-or-fail(s: Str) -> Result Int Str =
-  let n = Int.from-str(s) ?
+let parse-or-fail(s: Str) -> Result Int Str {
+  let n = Result.from-maybe("not a number", Int.from-str(s)) ?
   Ok(n + 1)
+}
 ```
 
 In this example `List.head(xs) ?` propagates `None` from `first-or-fail`
-instead of defaulting; `Int.from-str(s) ?? 0` is the explicit fallback; and a
-`Result`-returning function propagates `Err(e)` unchanged.
+instead of defaulting; `Int.from-str(s) ?? 0` is the explicit fallback; and
+`Result.from-maybe("not a number", Int.from-str(s)) ?` propagates `Err(e)`
+unchanged from `parse-or-fail`.
 
 **No `break`, no `continue`.** `recur` is `continue`; not recurring is `break`;
 `return` escapes. Two concepts instead of four.

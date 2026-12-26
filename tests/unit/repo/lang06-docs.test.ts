@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { diagnose } from "../../../host/src/interp/index.ts";
+import { createHost, createVirtualFs } from "../../../host/src/host/index.ts";
 
 const root = join(import.meta.dir, "..", "..", "..");
 const read = (rel: string) => readFileSync(join(root, rel), "utf8");
@@ -78,6 +80,17 @@ describe("spec 2.4/2.5 and syntax 5.3", () => {
     expect(spec25).toContain("(?? expr default)");
     expect(spec25).toContain("(return None)");
     expect(spec25).toContain("(return (Err b))");
+  });
+
+  test("spec worked example typechecks", () => {
+    const spec24 = section(spec, "### 2.4 ");
+    const block = [...spec24.matchAll(/```[^\n]*\n([\s\S]*?)```/g)]
+      .map((m) => m[1]!)
+      .find((b) => b.includes("parse-or-fail"));
+    expect(block).toBeDefined();
+    const src = `import std/int as Int\nimport std/list as List\nimport std/result as Result\n\n${block}`;
+    const host = createHost({ fs: createVirtualFs({ "/spec.mnd": src }), argv: [] });
+    expect(diagnose(src, { path: "/spec.mnd", host })).toEqual([]);
   });
 
   test("syntax 5.3 updates precedence, postfix ?, binary ?? and lowering", () => {
