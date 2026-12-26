@@ -262,7 +262,8 @@ let count-down(n: Int) -> Unit = {
 `return` exits the enclosing function early, running the `defer` cleanups of
 the blocks it leaves in LIFO order. These rules are normative in
 [menard-spec.md §2.4](menard-spec.md#24-control-flow); the closed core-form
-set is [§2.5](menard-spec.md#25-the-complete-special-form-set).
+set is [§2.5](menard-spec.md#25-the-complete-special-form-set); the special
+forms in full are in [syntax.md §5](syntax.md#5-expressions).
 
 ## Types you define
 
