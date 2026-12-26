@@ -4,18 +4,34 @@ typecheck, decisions-nav-check, a cold `make`, `make test`, `make memory-checks`
 fixed point (unless the diff is docs-only), commit footers, `Closes #<issue>`, facts.sha, push.
 Do not re-run them. Do not implement. Do not commit. Do not push.
 
-Read `.pi/skills/menard-spine/SKILL.md` and `.pi/skills/menard-testing/SKILL.md` first.
+The rules from this column's skills are already in this prompt: do not spend a tool call
+reading skill files or AGENTS.md.
 
 The card is `$HARNESS_CARD`. If it has an `item`, read its `### <item> —` section in
 `docs/reviews/`: that is the specification, and the review's **Standing
-acceptance criteria** apply too. Inspect `git log origin/main..HEAD` and
-`git diff origin/main...HEAD`.
+acceptance criteria** apply too.
 
-Read the **whole** diff. Never pipe it through `head`, `tail` or a line cap: a review that did
-not see every changed line has not reviewed it. If it is large, start from
-`git diff --stat origin/main...HEAD` and read it one file at a time
-(`git diff origin/main...HEAD -- <file>`) until every file in the stat has been read. Read the
-tests as carefully as the code, and judge from the code, not the Work log.
+Inspect the branch's commits and every changed line of its diff. If `.harness/commits.txt`
+exists it lists the commits; read it instead of running `git log`. If `.harness/diff.patch`
+exists it holds the diff against `origin/main`; read it in chunks or one file section at a
+time, never `cat` the whole patch into one tool result. If it is absent, run
+`git diff --stat origin/main...HEAD`, then `git diff origin/main...HEAD -- <file>` for every
+file in the stat until every changed line has been read. Read the tests as carefully as the
+code, and judge from the code, not the Work log. A review that did not see every changed line
+has not reviewed it.
+
+## The document spine
+
+Authority, in order:
+
+1. `docs/menard-spec.md` — the specification: normative rules.
+2. `docs/decisions.md` — dated decisions and rejected alternatives.
+3. The review (`docs/reviews/2026-10-24-build-f.md`) — item specs and the Standing criteria.
+4. The reference documents, which must say what the code does: `docs/guide.md`,
+   `docs/syntax.md`, `docs/stdlib.md`, `docs/errors.md`, `docs/diagnostics.md`,
+   `docs/formatting.md`, `docs/tooling.md`, `docs/runtime-abi.md`, `docs/security.md`,
+   root `SECURITY.md`, `README.md`, `AGENTS.md`.
+5. `docs/design/` and `docs/notes/` — frozen history.
 
 ## What to judge
 
