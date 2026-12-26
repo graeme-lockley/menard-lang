@@ -539,6 +539,58 @@ Buf.take-str!(sb)
 Neither `Ref` nor `StringBuffer` is showable or orderable. That keeps
 mutable state out of maps and out of accidental printing.
 
+### Cleanup with defer
+
+`defer expr` is a statement inside a block. It arranges for `expr` to run when
+the block is left. The expression is typechecked, its value is discarded, and
+`defer` itself yields `Unit`.
+
+```
+let main() -> Int {
+  {
+    defer println("outer")
+    defer println("inner")
+    println("body")
+  }
+  0
+}
+```
+
+Cleanups run in LIFO order: this prints `body`, then `inner`, then `outer`.
+Each block has its own stack, so nested blocks, `match` and `if` arms, and
+each `loop` iteration scope their cleanups separately. `return` runs the
+cleanups of the blocks it leaves, and `recur` runs the cleanups of the loop
+body blocks it leaves before rebinding; a cleanup registered outside the loop
+stays pending. Cancelling a task runs the remaining cleanups of its active
+blocks.
+
+The standard library's `Net.with-connection` and `Net.with-tls` are built on
+this: each closes its socket or TLS session whether the body returns normally
+or the task is cancelled.
+
+```
+import std/net as Net
+
+let ping(host: Str, port: Int) -> Result Str Net.IoError =
+  match (Net.connect(host, port))
+    | Err(e) -> Err(e)
+    | Ok(fd) ->
+      Net.with-connection(
+        fd,
+        fn (conn) {
+          match (Net.write(conn, "ping"))
+            | Err(e) -> Err(e)
+            | Ok(_) -> Net.read(conn, 64)
+        }
+      )
+```
+
+A cleanup reads its captures when it runs, not when it is registered, so a
+`Ref` closed over by a `defer` sees the value it has at exit. `defer` does
+not run on `panic` or `exit`: those end the process without running pending
+cleanups. If a cleanup itself panics, that panic propagates and the later
+cleanups do not run.
+
 ## Modules
 
 One file is one module. `pub` publishes a name. A name without `pub` stays

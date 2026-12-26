@@ -669,6 +669,7 @@ match (parse(src))
 | `while` | sugar over `if` + `loop`, always yields `Unit` | same as `loop` |
 | `match` | decision tree, exhaustive | `switch` on the descriptor's constructor tag; pointer compares for nullary cases; compares for `Str` |
 | `return` | early exit from the enclosing function, running `defer` cleanups | `br` to unified exit block |
+| `defer` | block-scoped cleanup, LIFO on block exit | runtime `mn_task_defer_push` / `mn_task_defer_leave` |
 | `panic` | terminal | runtime call + `unreachable` |
 
 **`while`, `return`, and `recur` are normative.** The rules below are the
@@ -691,8 +692,12 @@ semantics both hosts implement; `tests/semantic/return.mnd` and the negative
   `match` arm, a block, or a nested function is the same early exit; it never
   merely produces a value that falls through to the rest of the sequence.
 - **`recur` starts the nearest enclosing `loop` body again.** All `recur`
-  arguments are evaluated first, in parallel, then the loop bindings are
-  rebound and the body starts from the top. `recur` is legal **only in tail
+  arguments are evaluated first, in parallel. Before the loop bindings are
+  rebound and the body starts from the top, the `defer` cleanups of every
+  block the `recur` exits run in LIFO order, innermost first — the same rule
+  as `return`; a `defer` in a block that encloses the `loop` does not run.
+  `recur` remains guaranteed tail iteration: running those cleanups does not
+  turn the iteration into a non-tail call. `recur` is legal **only in tail
   position** of its enclosing `loop` body. Tail position is the loop body
   itself, either arm of an `if`, every arm of a `match` or `cond`, and the last
   expression of a `do` block; it is not an operand, call argument, `let`
@@ -729,7 +734,42 @@ is defined by the desugaring `loop () if (test) -> do body; recur() | ()` in
 §2.4. `return` is the enclosing function's early exit and `recur` is the only
 form that may recur to a `loop`; both are normative in §2.4. `recur` is valid
 only in tail position of its enclosing `loop` body, and a non-tail `recur` is
-`E_TYPE_RECUR_TAIL`. `|>` is the same kind of
+`E_TYPE_RECUR_TAIL`.
+
+**`defer` is normative.** `defer expr` is a statement inside a block. It does
+not evaluate `expr` as a cleanup at registration; it registers `expr` as a
+zero-argument thunk on the current block's defer stack. The rules below are
+implemented by both hosts and pinned by `tests/semantic/return.mnd`,
+`tests/defer/` and the negative top-level fixture.
+
+- **Syntax and type.** `defer` is statement-only. A top-level `defer` is a
+  reader parse error, `E_PARSE` with message `expected an expression`. The
+  expression is typechecked when the statement is reached, but its value is
+  discarded; any expression type is allowed and the statement yields `Unit`.
+  A `defer` does not create a tail position: a `recur` inside its expression
+  is `E_TYPE_RECUR_TAIL`.
+- **Scope.** Each block has its own defer stack. Nested blocks have nested
+  stacks; a `defer` in a `match` or `if` arm scopes to that arm's block; each
+  iteration of a `loop` body is its own block instance. A `defer` registers
+  only on the innermost enclosing block.
+- **Order and exits.** A block's stack runs last-in-first-out — LIFO — when
+  the block exits normally, when `return` exits it, and when `recur` exits the
+  loop-body block(s). Cleanups run innermost block first, and before `return`
+  reaches the caller or `recur` rebinds the loop bindings (after `recur`'s
+  arguments are evaluated). Each cleanup that runs is removed from its stack,
+  so it runs once. When the current task is cancelled — including while it is
+  parked inside a block — the remaining cleanups of every active defer scope
+  run in LIFO order.
+- **Not on `panic` or `exit`.** `panic` and `exit` terminate the process
+  without running any pending `defer` cleanup, in both hosts. If a cleanup
+  itself panics, the panic propagates and later cleanups do not run.
+- **Tail calls.** `recur` is still guaranteed tail iteration: the cleanups of
+  the scopes it exits run before the loop bindings are rebound and control
+  branches to the loop header, so iterating does not grow the stack. A `defer`
+  in a block that encloses a `loop` is not run when the loop recurs; it runs
+  when that outer block exits.
+
+`|>` is the same kind of
 sugar: the right-hand side is a call, and the left-hand value is appended as
 its last argument. `[e1, e2, …]` and `[]`
 are sugar for a `Cons` / `Nil` chain, in expression position and in `match`
@@ -1341,6 +1381,13 @@ Consequences, all accepted:
 - **Naming convention:** a trailing `!` marks **observable mutation**, and
   nothing else (§2.15). Talking to the operating system does not qualify, because
   a stream is not a value you hold.
+- **`defer` runs on structured exits, not on `panic` or `exit`.** A `defer`
+  registers a thunk on its block's stack and yields `Unit`; its expression's
+  value is discarded. The stack runs LIFO when the block exits normally, by
+  `return`, by `recur`, or on task cancellation; `panic` and `exit` skip
+  pending cleanups, and a panicking cleanup stops later ones (§2.5). Because
+  the cleanup reads its captures at exit time, a `Ref` it closes over is seen
+  with its exit-time value.
 - Output is deterministic (§2.11).
 
 ### 2.11 Determinism

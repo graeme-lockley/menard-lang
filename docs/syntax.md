@@ -555,6 +555,42 @@ parentheses show which arguments are already filled. `String.drop(n)` is a
 call whose callee is a projection, so `s |> String.drop(n)` is
 `String.drop(n, s)`.
 
+### 5.4 `defer`
+
+`defer expr` is a block statement. It registers `expr` as a cleanup on the
+current block's defer stack; at block exit the cleanups run last-in-first-out.
+The expression is typechecked, its value is discarded, and the statement
+yields `Unit`.
+
+```
+let main() -> Int {
+  {
+    defer println("outer")
+    defer println("inner")
+    println("body")
+  }
+  0
+}
+```
+
+This prints `body`, then `inner`, then `outer`.
+
+Scope rules:
+
+- `defer` is statement-only. It cannot appear at top level: `defer print("x")`
+  outside a function is `E_PARSE` with message `expected an expression`.
+- Each block has its own defer stack. Nested blocks, `match` and `if` arm
+  blocks, and each iteration of a `loop` body register independently.
+- A block's cleanups run LIFO when the block exits normally, when `return`
+  exits it, and when `recur` exits a loop-body block (before the bindings are
+  rebound). Cleanups of a block enclosing the `loop` do not run on `recur`.
+- Cancelling the task runs the remaining active cleanups in LIFO order. A
+  `panic` or `exit` skips pending cleanups; a cleanup that panics propagates
+  the panic and stops the cleanups after it.
+- A closure registered with `defer` reads its captures at exit time, so a
+  `Ref` sees the value it has when the cleanup runs. A `recur` inside a
+  `defer` expression is non-tail (`E_TYPE_RECUR_TAIL`).
+
 ---
 
 ## 6. Patterns
