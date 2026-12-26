@@ -75,6 +75,15 @@ describe("Build F net", () => {
     expect(r.stdout).toContain("ping");
   });
 
+  test.skipIf(!Bun.which("clang"))("native: with-connection/with-tls close on return and cancel", () => {
+    const r = runNative("tests/net/with-connection.mnd");
+    expect(r.signal).toBeNull();
+    expect(r.stderr).not.toContain("panic");
+    expect(r.stderr).not.toContain("error:");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("1\n2\n3\n4\n");
+  }, { timeout: 180_000 });
+
   test("inter: TCP echo returns Unsupported (CONC-10)", () => {
     const r = runInter("tests/net/echo.mnd");
     expect(r.stderr).not.toContain("panic");

@@ -1,0 +1,314 @@
+; Net.with-connection / Net.with-tls close their handle when the body
+; returns and when the task is cancelled while parked inside the body.
+import std/net as Net
+import std/task as Task
+import std/sched as Sched
+
+let cert = "tests/net/certs/localhost.crt"
+
+let key = "tests/net/certs/localhost.key"
+
+let is-open(fd: Int) -> Bool =
+  match (Net.local-port(fd))
+    | Ok(_) -> true
+    | Err(_) -> false
+
+let step-connection-return() -> Int {
+  match (Net.listen(0))
+    | Err(_) -> 1
+    | Ok(listener) ->
+      {
+        defer Net.close(listener)
+        match (Net.local-port(listener))
+          | Err(_) -> 2
+          | Ok(port) ->
+            match (Net.connect("127.0.0.1", port))
+              | Err(_) -> 3
+              | Ok(client) ->
+                {
+                  let captured = ref(-1)
+                  let seen-open = ref(false)
+                  let result =
+                    Net.with-connection(
+                      client,
+                      fn (fd) {
+                        set!(captured, fd)
+                        set!(seen-open, is-open(fd))
+                        7
+                      }
+                    )
+                  if (result != 7) -> 4 | if (not(deref(seen-open))) -> 5 | if (is-open(deref(captured))) -> 6 | 0
+                }
+      }
+}
+
+let step-connection-cancel() -> Int {
+  match (Net.listen(0))
+    | Err(_) -> 1
+    | Ok(listener) ->
+      {
+        defer Net.close(listener)
+        match (Net.local-port(listener))
+          | Err(_) -> 2
+          | Ok(port) ->
+            match (Net.connect("127.0.0.1", port))
+              | Err(_) -> 3
+              | Ok(client) ->
+                {
+                  let captured = ref(-1)
+                  let ready = Sched.wait-new()
+                  let t =
+                    Task.spawn(
+                      fn () {
+                        Net.with-connection(
+                          client,
+                          fn (fd) {
+                            set!(captured, fd)
+                            Sched.notify(ready)
+                            Sched.wait(Sched.wait-new())
+                            0
+                          }
+                        )
+                      }
+                    )
+                  Sched.wait(ready)
+                  if (not(is-open(deref(captured)))) -> 4 |
+                  {
+                    Task.cancel(t)
+                    Task.join(t)
+                    if (is-open(deref(captured))) -> 5 | 0
+                  }
+                }
+      }
+}
+
+let serve-tls-echo(ready: Int, port-cell: Ref Int) -> Int {
+  match (Net.listen(0))
+    | Err(_) ->
+      {
+        Sched.notify(ready)
+        1
+      }
+    | Ok(listener) ->
+      {
+        defer Net.close(listener)
+        match (Net.local-port(listener))
+          | Err(_) ->
+            {
+              Sched.notify(ready)
+              2
+            }
+          | Ok(port) ->
+            {
+              set!(port-cell, port)
+              Sched.notify(ready)
+              match (Net.accept(listener))
+                | Err(_) -> 3
+                | Ok(conn) ->
+                  {
+                    defer Net.close(conn)
+                    match (Net.tls-server(conn, cert, key))
+                      | Err(_) -> 4
+                      | Ok(tls) ->
+                        {
+                          defer Net.tls-close(tls)
+                          match (Net.tls-read(tls, 64))
+                            | Err(_) -> 5
+                            | Ok(data) ->
+                              match (Net.tls-write(tls, data))
+                                | Err(_) -> 6
+                                | Ok(_) -> 0
+                        }
+                  }
+            }
+      }
+}
+
+let step-tls-return() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = Task.spawn(fn () = serve-tls-echo(ready, port-cell))
+  Sched.wait(ready)
+  match (Net.connect("127.0.0.1", deref(port-cell)))
+    | Err(_) ->
+      {
+        Task.cancel(server)
+        Task.join(server)
+        1
+      }
+    | Ok(c) ->
+      {
+        defer Net.close(c)
+        match (Net.tls-client-insecure(c, "localhost"))
+          | Err(_) ->
+            {
+              Task.cancel(server)
+              Task.join(server)
+              2
+            }
+          | Ok(tls) ->
+            {
+              let captured = ref(-1)
+              let got =
+                Net.with-tls(
+                  tls,
+                  fn (id) {
+                    set!(captured, id)
+                    match (Net.tls-write(id, "ping"))
+                      | Err(_) -> ""
+                      | Ok(_) ->
+                        match (Net.tls-read(id, 64))
+                          | Err(_) -> ""
+                          | Ok(data) -> data
+                  }
+                )
+              let server-ok =
+                match (Task.join(server))
+                  | Ok(0) -> true
+                  | _ -> false
+              let closed =
+                match (Net.tls-write(deref(captured), ""))
+                  | Err(_) -> true
+                  | Ok(_) -> false
+              match (got)
+                | "ping" ->
+                  if (not(server-ok)) -> 3 | if (not(closed)) -> 4 | 0
+                | _ -> 5
+            }
+      }
+}
+
+let serve-tls-hold(ready: Int, up: Int, port-cell: Ref Int) -> Int {
+  match (Net.listen(0))
+    | Err(_) ->
+      {
+        Sched.notify(ready)
+        1
+      }
+    | Ok(listener) ->
+      {
+        defer Net.close(listener)
+        match (Net.local-port(listener))
+          | Err(_) ->
+            {
+              Sched.notify(ready)
+              2
+            }
+          | Ok(port) ->
+            {
+              set!(port-cell, port)
+              Sched.notify(ready)
+              match (Net.accept(listener))
+                | Err(_) -> 3
+                | Ok(conn) ->
+                  {
+                    defer Net.close(conn)
+                    match (Net.tls-server(conn, cert, key))
+                      | Err(_) -> 4
+                      | Ok(tls) ->
+                        {
+                          defer Net.tls-close(tls)
+                          Sched.notify(up)
+                          Sched.wait(Sched.wait-new())
+                          0
+                        }
+                  }
+            }
+      }
+}
+
+let step-tls-cancel() -> Int {
+  let ready = Sched.wait-new()
+  let up = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = Task.spawn(fn () = serve-tls-hold(ready, up, port-cell))
+  Sched.wait(ready)
+  match (Net.connect("127.0.0.1", deref(port-cell)))
+    | Err(_) ->
+      {
+        Task.cancel(server)
+        Task.join(server)
+        1
+      }
+    | Ok(c) ->
+      {
+        defer Net.close(c)
+        match (Net.tls-client-insecure(c, "localhost"))
+          | Err(_) ->
+            {
+              Task.cancel(server)
+              Task.join(server)
+              2
+            }
+          | Ok(tls) ->
+            {
+              Sched.wait(up)
+              let captured = ref(-1)
+              let task-ready = Sched.wait-new()
+              let t =
+                Task.spawn(
+                  fn () {
+                    Net.with-tls(
+                      tls,
+                      fn (id) {
+                        set!(captured, id)
+                        Sched.notify(task-ready)
+                        Sched.wait(Sched.wait-new())
+                        0
+                      }
+                    )
+                  }
+                )
+              Sched.wait(task-ready)
+              let open-before =
+                match (Net.tls-write(deref(captured), ""))
+                  | Ok(_) -> true
+                  | Err(_) -> false
+              Task.cancel(t)
+              Task.join(t)
+              let closed-after =
+                match (Net.tls-write(deref(captured), ""))
+                  | Err(_) -> true
+                  | Ok(_) -> false
+              Task.cancel(server)
+              Task.join(server)
+              if (not(open-before)) -> 3 | if (not(closed-after)) -> 4 | 0
+            }
+      }
+}
+
+let main() -> Int {
+  if (step-connection-return() != 0) ->
+    {
+      println("connection-return-fail")
+      1
+    } |
+  {
+    println("1")
+    if (step-connection-cancel() != 0) ->
+      {
+        println("connection-cancel-fail")
+        1
+      } |
+    {
+      println("2")
+      if (step-tls-return() != 0) ->
+        {
+          println("tls-return-fail")
+          1
+        } |
+      {
+        println("3")
+        if (step-tls-cancel() != 0) ->
+          {
+            println("tls-cancel-fail")
+            1
+          } |
+        {
+          println("4")
+          0
+        }
+      }
+    }
+  }
+}
