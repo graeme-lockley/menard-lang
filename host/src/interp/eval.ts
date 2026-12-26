@@ -877,7 +877,7 @@ function beginEval(
             if (!loop) throw new PanicError("recur outside loop", ast.span);
             const argAsts = ast.elems.slice(1);
             if (argAsts.length === 0) {
-              return restartLoop(stack, [], ast.span);
+              return restartLoop(stack, [], host, ast.span);
             }
             stack.push({
               tag: "recur",
@@ -1234,7 +1234,7 @@ function resume(c: Cont, value: Value, stack: Cont[], host: Host): Step {
           loop: c.loop,
         };
       }
-      return restartLoop(stack, vals, c.span);
+      return restartLoop(stack, vals, host, c.span);
     }
     case "panic":
       throw new PanicError(valueToPanicMsg(value), c.span);
@@ -1299,11 +1299,15 @@ function unwindReturn(stack: Cont[], value: Value, host: Host): Step {
   return { tag: "value", value };
 }
 
-function restartLoop(stack: Cont[], args: Value[], span?: Span): Step {
+function restartLoop(stack: Cont[], args: Value[], host: Host, span?: Span): Step {
   while (stack.length > 0) {
     const top = stack[stack.length - 1]!;
     if (top.tag === "loop-run") break;
     stack.pop();
+    if (top.tag === "defer-leave") {
+      taskDeferLeave(host);
+      continue;
+    }
     if (top.tag === "call") {
       if (panicCalls.length > 0) panicCalls.pop();
       evalPath = top.callerPath;
