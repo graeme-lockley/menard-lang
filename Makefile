@@ -43,7 +43,7 @@ MENARD_VERSION := $(shell cat VERSION)
 
 .DEFAULT_GOAL := mn
 
-.PHONY: mn bootstrap test typecheck decisions-nav-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
+.PHONY: mn bootstrap test typecheck decisions-nav-check docs-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
 
 # Build B FFI proving ground: SQLite (cross-platform).
 # Dedicated link target — does not bake libsqlite3 into ./mn.
@@ -96,6 +96,9 @@ typecheck:
 # docs lint until that item lands.
 decisions-nav-check:
 	bun run tools/decisions-nav-check.ts
+
+docs-check:
+	cd host && bun test ../tests/docs/guide.test.ts
 
 # Format check over the four trees the review names. Uses the host CLI so the
 # host CI job can run it without a bootstrap `./mn`.
