@@ -149,4 +149,12 @@ describe("Build F net", () => {
     expect(r.stdout).toContain("Unsupported");
     expect(r.status).not.toBe(0);
   });
+
+  test("inter: Result ops return Unsupported and Unit closes are no-ops", () => {
+    const r = runInter("tests/net/inter-boundary.mnd");
+    expect(r.stderr).not.toContain("panic");
+    expect(r.stderr).not.toContain("unbound");
+    expect(r.status).toBe(0);
+    expect(r.stdout).toBe("listen-unsupported\ncloses-ok\n");
+  });
 });

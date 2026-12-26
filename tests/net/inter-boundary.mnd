@@ -1,0 +1,26 @@
+; CONC-10: under mn inter, Result-returning Net ops return Err(Unsupported)
+; while Unit-returning closes are no-ops because there is no resource to release.
+import std/net as Net
+
+let main() -> Int {
+  match (Net.listen(0))
+    | Err(Net.Unsupported) ->
+      {
+        println("listen-unsupported")
+        Net.close(0)
+        Net.udp-close(0)
+        Net.tls-close(0)
+        println("closes-ok")
+        0
+      }
+    | Err(_) ->
+      {
+        println("wrong-error")
+        1
+      }
+    | Ok(_) ->
+      {
+        println("unexpected-ok")
+        1
+      }
+}
