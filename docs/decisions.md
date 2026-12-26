@@ -36,7 +36,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | Area | Current rule |
 | --- | --- |
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
-| syntax | [2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)](#d-2026-12-23-lang-12) |
+| syntax | [2026-12-26 — Pin `defer` semantics and recur-exit cleanups (LANG-15)](#d-2026-12-26-lang-15) |
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
 | types | [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
@@ -60,6 +60,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### syntax
 
+- [2026-12-26 — Pin `defer` semantics and recur-exit cleanups (LANG-15)](#d-2026-12-26-lang-15)
 - [2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)](#d-2026-12-23-lang-12)
 - [2026-10-17 — Postfix `??` Result propagation rejected](#d-2026-10-17-postfix-result)
 - [2026-10-10 — Pipe operator `|>`](#d-2026-10-10-pipe)
@@ -111,6 +112,77 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-26-lang-15" name="d-2026-12-26-lang-15"></a>
+
+## 2026-12-26 — Pin `defer` semantics and recur-exit cleanups (LANG-15)
+
+**Status:** current
+
+### The decision
+
+`defer` is fixed as a block statement in both hosts and in the specification
+(see spec §2.4, §2.5 and §2.10, and [syntax.md](syntax.md) §5.4):
+
+- **Structured exits only — never `panic` or `exit`.** `defer expr` registers
+  a zero-argument cleanup thunk on the current block's defer stack and yields
+  `Unit`. The stack runs LIFO when the block exits normally, through
+  `return`, through `recur`, or on task cancellation. `panic` and `exit`
+  terminate without running pending cleanups. A cleanup that itself panics
+  propagates that panic and stops later cleanups. No edition is introduced:
+  this pins existing Build F/LANG-12 behavior and introduces no source
+  migration.
+- **`recur` runs the cleanups of the blocks it exits.** Before rebinding the
+  loop bindings (and after evaluating the `recur` arguments), `recur` runs
+  the cleanups of every loop-body block it exits, innermost first. Cleanups
+  of blocks enclosing the `loop` do not run. The interpreter's `restartLoop`
+  calls `taskDeferLeave` for each exited `defer-leave` continuation; the
+  native lowerer records `LoopFrame.defer-depth` and emits
+  `mn_task_defer_leave` before the rebinding stores. `recur` remains
+  guaranteed tail iteration.
+- **The expression's value is discarded.** Both typers typecheck the `defer`
+  expression, discard its value, and give the statement type `Unit`; any
+  expression type is allowed and there is no warning. `defer` does not make a
+  tail position, so a `recur` inside it is `E_TYPE_RECUR_TAIL`.
+- **Top-level `defer` is a parse error.** `defer` is statement-only; outside a
+  block the reader rejects it with `E_PARSE` and message `expected an
+  expression`, and both host and native readers agree
+  (`tests/negative/defer-top-level.mnd`). No new diagnostic code is added.
+
+### Why
+
+The Build F review (LANG-15) requires the spec to state cleanups for normal
+exit, `return`, `recur`, and cancellation, and to say explicitly that
+`panic`/`exit` skip them. The two hosts already agreed on every part of that
+rule except `recur`: a `defer` in a loop-iteration block whose tail was `recur`
+was dropped in both hosts, contradicting "each loop iteration's block has its
+own". `tests/semantic/return.mnd` now pins LIFO order, loop-iteration
+cleanups, arm scope, exit-time capture, and the `recur` tail rule on both
+back ends; `tests/defer/` pins panics, cancellation under GC stress, and the
+net helpers' fd closure on normal return and cancellation.
+
+### Rejected
+
+Pinning the dropped-on-`recur` behavior (it contradicts the per-iteration
+block rule); running *all* active defers on `recur`, including scopes that
+enclose the loop (those must survive the loop); emitting a warning for a
+non-`Unit` `defer` expression (the review permits value discard, and both
+typers already discard it); defining top-level `defer` as a no-op (the reader
+already errors and pinning `E_PARSE` is honest); running cleanups on `panic`
+or `exit` (it would require unwinding through a terminal abort and contradicts
+the no-exceptions/no-unwind model).
+
+### Consequences
+
+- Spec §2.4/§2.5/§2.10, `docs/syntax.md` §5.4 and the guide's "Cleanup with
+  defer" subsection now describe the contract; `docs/runtime-abi.md` already
+  documents `mn_task_defer_enter`, `mn_task_defer_push` and
+  `mn_task_defer_leave`.
+- Emitted bitcode changes on recur-exiting paths (new `mn_task_defer_leave`
+  calls); the hermetic oracle compares `tests/semantic/return.mnd` on both
+  hosts, and the native build's loop probe is the `321` canary.
 
 ---
 
