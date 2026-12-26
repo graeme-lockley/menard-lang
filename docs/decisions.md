@@ -36,7 +36,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | Area | Current rule |
 | --- | --- |
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
-| syntax | [2026-12-26 — Pin `defer` semantics and recur-exit cleanups (LANG-15)](#d-2026-12-26-lang-15) |
+| syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
 | types | [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
@@ -60,6 +60,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### syntax
 
+- [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06)
 - [2026-12-26 — Pin `defer` semantics and recur-exit cleanups (LANG-15)](#d-2026-12-26-lang-15)
 - [2026-12-23 — Early-exit `return`, native `panic` lowering and non-tail `recur` rejection (LANG-12)](#d-2026-12-23-lang-12)
 - [2026-10-17 — Postfix `??` Result propagation rejected](#d-2026-10-17-postfix-result)
@@ -112,6 +113,82 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-27-lang-06" name="d-2026-12-27-lang-06"></a>
+
+## 2026-12-27 — Propagate with `?`, default with `??` (LANG-06)
+
+**Status:** current
+
+### The decision
+
+`?` is postfix error propagation and `??` is the binary fallback (see spec
+§2.4/§2.5 and [syntax.md](syntax.md) §5.3):
+
+- **`expr ?` propagates a failure.** It binds tighter than every infix
+  operator, including `|>`, and needs a space before `?` and whitespace, end,
+  or a delimiter after it. In a function whose return type is `Maybe r`,
+  `Some(v)` yields `v` and `None` early-returns `None`. In a function whose
+  return type is `Result r e`, `Ok(v)` yields `v` and `Err(e)` early-returns
+  `Err(e)` with the payload preserved. The error types must match exactly;
+  there is no implicit conversion (use `Result.map-error`). A non-container
+  operand is `E_TYPE_MISMATCH`. A `?` whose enclosing function cannot return
+  the matching container — including `?` in `main` or an `Int`-returning
+  function — is `E_TYPE_QUESTION_RETURN`, with help naming the actual return
+  type.
+- **`expr ?? default` supplies a default.** It is binary, right-associative
+  at precedence 0, looser than `|>`, and needs whitespace on both sides. A
+  `Maybe a` or `Result a e` yields its payload `a`; the right operand must
+  have type `a`, runs only on `None`/`Err`, and on `Err` the error payload is
+  discarded. An unconstrained left operand binds to `Maybe a` with fresh `a`.
+  `?` is no longer a defaulting form.
+- **Lowering reuses LANG-12 `return`.** In the self-hosted typer, after a
+  successful check, `?` on `Maybe` becomes
+  `(match lhs (Some b) b (None) (return None))` and on `Result` becomes
+  `(match lhs (Ok b) b (Err b) (return (Err b)))`; `??` becomes the
+  corresponding `Some`/`None` or `Ok`/`Err _` match with the default in the
+  missing arm. The host interpreter evaluates the core forms directly; `?`
+  calls `unwindReturn` so `defer` cleanups run LIFO and the caller sees the
+  propagated value. No new bitcode opcode or runtime ABI symbol is added.
+- **Migration.** Every old defaulting `m ? d` use becomes `m ?? d` (the
+  one-line `? 0` → `?? 0` rewrite, plus the other defaults); code that should
+  propagate now uses `?` in a matching `Maybe`/`Result`-returning function.
+  `stdlib/http.mnd`'s `Int.from-str` sites were audited and keep their
+  existing error behaviour through explicit matches/`??`.
+
+### Why
+
+The old binary `?` silently discarded an `Err` payload and substituted a
+default, so code that read like Rust or Gleam swallowed failures. Splitting
+the two operations gives propagation one unambiguous spelling (`?`) and the
+fallback another (`??`), and LANG-12's early-exit `return` lets both hosts
+share one observable meaning. This supersedes
+[2026-10-17 — Postfix `??` Result propagation rejected](#d-2026-10-17-postfix-result)
+and amends the `?` rule of
+[2026-10-10 — Map literals and `?`](#d-2026-10-10-map-literals); map literals
+are unchanged.
+
+### Rejected
+
+Keeping binary `?` with an overloaded defaulting meaning; rewriting `?` in the
+desugarer before the `Maybe`/`Result` kind is known; a new opcode or emitter
+special case instead of the existing `return` lowering; implicit error-type
+conversion; adding the edition switch now (OTH-10 is out of scope).
+
+### Consequences
+
+- Edition and version: the migration targets the first compatibility edition
+  `2027` (OTH-10, not yet implemented) on the `0.6.0` release line. Until the
+  edition switch lands, LANG-06 is a flag-day change and `mn fix`'s rule is
+  TOOL-12.
+- Emitted bitcode changes for every function that uses `?` (the `return`
+  lowering) and for migrated `??` sites; the bootstrap fixed point and the
+  semantic/corpus tests pin agreement.
+- Spec §2.4/§2.5, `docs/syntax.md` §5.3, the guide, stdlib docs, README,
+  `examples/sc.mnd`, `docs/migration.md`, `docs/errors.md` and
+  `docs/diagnostics.md` are updated in the same series.
 
 ---
 
@@ -900,7 +977,7 @@ monotonic clocks, sockets, and concurrency ratification are later builds.
 
 ## 2026-10-17 — Postfix `??` Result propagation rejected
 
-**Status:** current
+**Status:** superseded by [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06)
 
 ### The decision
 
@@ -1119,6 +1196,7 @@ string functions change argument order. A non-call on the right is
 ## 2026-10-10 — Map literals and `?`
 
 **Status:** current
+**Amended:** the `?` rule is superseded by [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06); map literals stand.
 
 ### The decision
 

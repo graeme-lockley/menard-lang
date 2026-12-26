@@ -669,6 +669,8 @@ match (parse(src))
 | `while` | sugar over `if` + `loop`, always yields `Unit` | same as `loop` |
 | `match` | decision tree, exhaustive | `switch` on the descriptor's constructor tag; pointer compares for nullary cases; compares for `Str` |
 | `return` | early exit from the enclosing function, running `defer` cleanups | `br` to unified exit block |
+| `?` | postfix propagation of `None` / `Err` from the enclosing function | rewritten to a `match` whose failure arm is `return` |
+| `??` | binary fallback; right side runs only on `None` / `Err` | rewritten to a `match` with the default in the missing arm |
 | `defer` | block-scoped cleanup, LIFO on block exit | runtime `mn_task_defer_push` / `mn_task_defer_leave` |
 | `panic` | terminal | runtime call + `unreachable` |
 
@@ -706,6 +708,85 @@ semantics both hosts implement; `tests/semantic/return.mnd` and the negative
   is rejected at typecheck time with `E_TYPE_RECUR_TAIL`, in both typers. A
   `recur` argument list must match the enclosing loop's binding count.
 
+**`?` and `??` are normative.** The rules below are the semantics both hosts
+implement; `tests/semantic/ques.mnd`, `tests/corpus/ques.mnd` and the negative
+`?` fixtures pin them.
+
+- **Surface and precedence.** `expr ?` is postfix unary and binds tighter than
+  every infix operator, including `|>`; `x ?` needs whitespace before `?` and
+  whitespace, end, or a delimiter after it. `expr ?? default` is binary,
+  right-associative at precedence 0, and looser than `|>`; `??` needs
+  whitespace on both sides. Thus `(f(x) ?) + 1` propagates `f(x)` before the
+  addition, `(x |> f()) ?` propagates the pipe result, and
+  `xs |> List.head() ?? 0` defaults the piped value. Both readers parse the
+  surface forms to core `(? expr)` and `(?? expr default)`; both desugarers
+  check arity (`?` one operand, `??` two) and leave the core forms for typing.
+- **Typing `??`.** `??` supplies a default and has no return-type requirement.
+  If the left operand is `Maybe a`, the expression has type `a`; if it is
+  `Result a e`, the expression has type `a`; the right operand must unify
+  with `a`. On `Err` the error payload is discarded, and the right operand is
+  evaluated only on `None`/`Err`. An unconstrained left type variable binds to
+  `Maybe a` with a fresh `a`. Any other left type is `E_TYPE_MISMATCH`
+  (`expected a Maybe or Result, found ...`). `?` is not accepted as a
+  defaulting form.
+- **Typing `?`.** `?` requires the enclosing function's return type `rt`.
+  If the operand is `Maybe p`, `rt` must be `Maybe r` with `p` and `r`
+  unified (if `rt` is an unconstrained variable, unify it with the operand's
+  `Maybe` type; if both are unconstrained, choose `Maybe` with fresh
+  variables); the expression has type `p`, `Some(v)` yields `v`, and `None`
+  early-returns `None` of type `rt`. If the operand is `Result p e`, `rt`
+  must be `Result r e_ret` with `p` unified with `r` and the error types
+  unified **exactly** (`e` with `e_ret`); there is no implicit error
+  conversion. The expression has type `p`, `Ok(v)` yields `v`, and `Err(e)`
+  early-returns `Err(e)` of type `rt`. A shape or error-type mismatch emits
+  `E_TYPE_QUESTION_RETURN` with help naming `rt` and pointing at
+  `Result.map-error` for a deliberate conversion. If `rt` is not a compatible
+  `Maybe`/`Result` (including `Int`, `Unit`, `Bool`, an unresolved concrete
+  return type, or `main`), `?` emits `E_TYPE_QUESTION_RETURN` on the `?`
+  expression's span, with help like `this function returns Int; change its
+  return type to Maybe or Result, or handle the value with ?? or match`. An
+  operand that is neither `Maybe` nor `Result` (nor an unconstrained variable)
+  is `E_TYPE_MISMATCH` (`expected a Maybe or Result, found ...`). The
+  return-type context is saved and restored around every top-level `defn`
+  body and every lambda, so `?` inside a loop, match arm, block, or nested
+  function uses the innermost enclosing function and a nested function does
+  not leak its return type to its caller.
+- **Lowering.** The core forms survive desugaring and are expanded during the
+  self-hosted typer's post-check rewrite. `?` on `Maybe` lowers to
+  `(match lhs (Some b) b (None) (return None))`; `?` on `Result` lowers to
+  `(match lhs (Ok b) b (Err b) (return (Err b)))` with a fresh hygienic
+  binder. `??` lowers to `(match lhs (Some b) b (None) default)` for `Maybe`
+  and `(match lhs (Ok b) b (Err _) default)` for `Result`; the default is in
+  the missing/error arm only, so it is never evaluated on `Some`/`Ok`. The
+  `return` uses LANG-12's unified exit and runs every exited `defer` cleanup
+  LIFO; no new opcode, emitter special case, or runtime ABI symbol is added.
+  A rejected `?` never reaches the emitter. The host interpreter evaluates
+  `?` by propagating `None`/`Err(e)` through `unwindReturn` and `??` by
+  evaluating the left once and the right only on failure, discarding `Err`'s
+  payload.
+
+```
+let first-or-zero(xs: List Int) -> Int =
+  match (List.head(xs))
+    | Some(x) -> x
+    | None -> 0
+
+let first-or-fail(xs: List Int) -> Maybe Int =
+  let head = List.head(xs) ?
+  Some(head + 1)
+
+let parsed-or-zero(s: Str) -> Int =
+  Int.from-str(s) ?? 0
+
+let parse-or-fail(s: Str) -> Result Int Str =
+  let n = Int.from-str(s) ?
+  Ok(n + 1)
+```
+
+In this example `List.head(xs) ?` propagates `None` from `first-or-fail`
+instead of defaulting; `Int.from-str(s) ?? 0` is the explicit fallback; and a
+`Result`-returning function propagates `Err(e)` unchanged.
+
 **No `break`, no `continue`.** `recur` is `continue`; not recurring is `break`;
 `return` escapes. Two concepts instead of four.
 
@@ -726,6 +807,7 @@ defn  defrec  variant  alias  import  pub  extern
 let   do      if       and     or
 loop  recur   while    match   return  defer  panic
 ref   deref   set!     quote   fn
+?     ??
 ```
 
 `while` and `&&` / `||` (lowered to `and` / `or`) are sugar over `if` and
@@ -776,10 +858,16 @@ are sugar for a `Cons` / `Nil` chain, in expression position and in `match`
 patterns. `{k => v, …}`, `{...m, …}`, and `{}` are sugar for `map-new`,
 `map-set`, and, for a spread, one `let`/`loop` over `map-keys` and
 `map-get`. Entries apply left to right and a later entry replaces the same
-key. `m ? d` is a core form until typechecking: the typer rewrites it to one
-`match` on `Maybe` (`Some`/`None`) or `Result` (`Ok`/`Err(_)`). `d` runs only
-on the missing/`Err` arm (the `Err` payload is discarded), and `m` is
-evaluated once. `?` associates to the right and binds looser than `|>`.
+key. `expr ?` is postfix and `expr ?? default` is binary right-associative at
+precedence 0; both are core forms `(? expr)` and `(?? expr default)` until
+typechecking. The typer rewrites `?` to one `match` on `Maybe`
+(`Some`/`None`) or `Result` (`Ok`/`Err(b)`) whose missing/error arm is
+`return` — `(match lhs (Some b) b (None) (return None))` or
+`(match lhs (Ok b) b (Err b) (return (Err b)))` — and `??` to the same
+`match` with the default in the missing/`Err(_)` arm. The fallback runs only
+on `None`/`Err` (its payload discarded), and the left side is evaluated once.
+`?` binds tighter than every infix operator, including `|>`, while `??` binds
+looser than `|>`.
 `h :: t` is the same chain, associating to the right, in
 expressions and in patterns. A bracket list on a `let`, `record`, or `type`
 name is a type-parameter list and is not expanded. `h :: t` is the open list

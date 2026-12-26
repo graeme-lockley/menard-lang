@@ -57,13 +57,14 @@ variable starts with a lowercase letter.
 
 A binary operator is a token only when whitespace stands on both sides. A
 newline counts as that whitespace. Without whitespace on both sides, `==`,
-`!=`, `<=`, `>=`, `&&`, `||`, and `->` are lexical errors, and `+ - * / % < >`
-are the identifier characters of [§1.2](#12-identifiers) when they occur
-inside an identifier. Glued `==` / `!=` keep the message `unexpected character`
-and add a `help:` line such as `did you mean a == b?`. Glued arithmetic that
-lands as one identifier (`n+1`) is diagnosed later as `E_TYPE_UNBOUND` with a
-spacing `help:` — see [diagnostics.md](diagnostics.md) and
-[errors.md](errors.md). `mn fmt` rewrites spacing around a real binary
+`!=`, `<=`, `>=`, `&&`, `||`, `->`, and `??` are lexical errors, and
+`+ - * / % < >` are the identifier characters of [§1.2](#12-identifiers) when
+they occur inside an identifier. The postfix `?` needs a space before it and
+whitespace, end, or a delimiter after it. Glued `==` / `!=` keep the message
+`unexpected character` and add a `help:` line such as `did you mean a == b?`.
+Glued arithmetic that lands as one identifier (`n+1`) is diagnosed later as
+`E_TYPE_UNBOUND` with a spacing `help:` — see [diagnostics.md](diagnostics.md)
+and [errors.md](errors.md). `mn fmt` rewrites spacing around a real binary
 operator in the AST and never rewrites an identifier's bytes (`n+1` stays
 `n+1`). The full canonical layout (indent, arms, imports, comments,
 `@test`) is [formatting.md](formatting.md).
@@ -79,7 +80,8 @@ operator in the AST and never rewrites an identifier's bytes (`n+1` stays
 | `->` | return type, arm body, function type |
 | `\|` | alternative, at the start of an arm or between or-patterns |
 | `\|>` | pipe: append the left-hand value as the last argument of the call on the right |
-| `?` | short-circuit unwrap of a `Maybe`; the right-hand expression runs only on `None` |
+| `?` | postfix error propagation from a `Maybe` or `Result`-returning function |
+| `??` | binary fallback: unwrap a `Maybe`/`Result`; the right-hand side runs only on `None`/`Err` |
 | `.` | field or export projection, glued to both names |
 
 Unary minus and a negative numeric literal are the exception: `-` immediately
@@ -98,8 +100,10 @@ call; `::` is the spelling programs use.
 is no method call; the function takes the collection as an argument.
 
 `|>` is one operator, and it needs whitespace on both sides, the same way
-`||` does. An arm's `|` stays `|`: the following `>` is part of the operator
-only when it is the next byte. Desugaring is in [§5.3](#53-operators).
+`||` does. `??` likewise needs whitespace on both sides. An arm's `|` stays
+`|`: the following `>` is part of the operator only when it is the next byte.
+`?` is postfix: a space precedes it and whitespace, end, or a delimiter
+follows it (`x ?`, not `x?y`). Desugaring is in [§5.3](#53-operators).
 
 Float arithmetic is not infix. `f+`, `f-`, `f*`, and `f/` are ordinary
 identifiers, called as functions: `f+(a, b)`. `+` is `Int` addition only.
@@ -426,7 +430,9 @@ bin         = unary (operator unary)*
 unary       = ["-"] app
 app         = postfix "(" expr,* ["..."] ")"
             / postfix
-postfix     = atom ("." (identifier / positive-int))*
+postfix     = atom (postfix-op)*
+postfix-op  = "." (identifier / positive-int)
+            / "?"
 atom        = literal / identifier / "(" ")" / "(" expr "," expr,+ ")" / "(" expr ")" / list / map
 list        = "[" expr,* "]"
 ```
@@ -520,6 +526,7 @@ Precedence, tightest first. Associativity is left.
 
 | Precedence | Operators | Notes |
 |---|---|---|
+| postfix | `?` | propagates `None`/`Err`; binds tighter than every infix operator, including `\|>` |
 | 7 | prefix `-` | glued to its operand |
 | 6 | `*` `/` `%` | `Int` |
 | 5 | `+` `-` `::` | `Int` arithmetic; `::` associates to the right |
@@ -528,19 +535,23 @@ Precedence, tightest first. Associativity is left.
 | 3 | `&&` | short-circuit |
 | 2 | `\|\|` | short-circuit |
 | 1 | `\|>` | last-argument insertion; the right-hand side is a call |
-| 0 | `?` | right-associative; unwraps a `Maybe` or `Result`; the right-hand side runs only on `None` / `Err` |
+| 0 | `??` | right-associative; fallback for a `Maybe` or `Result`; the right-hand side runs only on `None` / `Err` |
 
-`a + b + c` is `(a + b) + c`. `a :: b :: c` is `a :: (b :: c)`. `a ? b ? c` is `a ? (b ? c)`. `a < b < c` is `a < b && b < c`, and `b` is
-evaluated twice. The same chaining rule applies to `==` and `!=` and to the
-relational operators, including mixtures that the existing desugarer already
-chains. `!=` is `not` of `==`.
+`a + b + c` is `(a + b) + c`. `a :: b :: c` is `a :: (b :: c)`. `a ?? b ?? c`
+is `a ?? (b ?? c)`. Postfix `?` binds tighter than every infix operator, so
+`(f(x) ?) + 1` propagates `f(x)` before the addition and `(x |> f()) ?`
+propagates the pipe result; `xs |> List.head() ?? 0` unwraps and defaults the
+piped value because `??` is looser than `|>`. `a < b < c` is
+`a < b && b < c`, and `b` is evaluated twice. The same chaining rule applies
+to `==` and `!=` and to the relational operators, including mixtures that the
+existing desugarer already chains. `!=` is `not` of `==`.
 
 `&&` and `||` are binary and short-circuit. They are today's `and` and `or`.
 
-`|>` associates to the left and binds looser than `||` and tighter than `?`.
-`xs |> List.head() ? 0` unwraps the piped `Maybe` (or `Result`). The right-hand
-side of `|>` is a call. Desugaring, which runs before typechecking, appends
-the left-hand value as that call's last argument:
+`|>` associates to the left and binds looser than `||`, tighter than `??`,
+and looser than postfix `?`. The right-hand side of `|>` is a call.
+Desugaring, which runs before typechecking, appends the left-hand value as
+that call's last argument:
 
 ```
 tokens |> List.map(I.parse) |> List.filter(fn (n) = n <= 1000)
@@ -713,7 +724,8 @@ word has changed.
 | `a && b`, `a \|\| b` | `(and a b)`, `(or a b)` |
 | `x \|> f(a)` | `(f a x)` |
 | `{k => v, ...m}` | `(map-set …)` on `(map-new)`; a spread is one `let`/`loop` merge |
-| `m ? d` | left as `(? m d)`; the typer rewrites to a `Maybe` or `Result` `match` |
+| `e ?` | left as `(? e)`; typer rewrites to `(match e (Some b) b (None) (return None))` or `(match e (Ok b) b (Err b) (return (Err b)))` |
+| `e ?? d` | left as `(?? e d)`; typer rewrites to `(match e (Some b) b (None) d)` or `(match e (Ok b) b (Err _) d)` |
 | `f(a, b)` | `(f a b)` |
 | `Name(a, b)` in expression or pattern position | `(Name a b)` |
 | `[a, b]` | `(Cons a (Cons b (Nil)))` |
