@@ -23,7 +23,7 @@ dropped by `List.filter-map(Int.from-str, ...)` (it returns `None`). A
 negative is not summed: the error is every negative, in the order they
 appeared.
 
-```
+```menard
 import std/int as Int
 import std/list as List
 import std/string as String
@@ -91,14 +91,14 @@ identifiers and are not rewritten.
 
 A function names its arguments and its result.
 
-```
+```menard-fragment
 let greet(name: Str) -> Str =
   String.concat("Hello, ", name)
 ```
 
 A block is a sequence of expressions. The last one is the result.
 
-```
+```menard-fragment
 let greet(name: Str) -> Str {
   let hello = "Hello, "
   String.concat(hello, name)
@@ -108,7 +108,7 @@ let greet(name: Str) -> Str {
 `fn` is a function with no name. It is a value, and it can close over the
 names around it.
 
-```
+```menard-fragment
 let add-to(n: Int) -> (Int) -> Int =
   fn (m) = n + m
 ```
@@ -121,7 +121,7 @@ together: write both, or write neither. When neither is written and the
 `fn` is passed as an argument, the checker uses the callee's expected
 function type, so projections and patterns see those types.
 
-```
+```menard-fragment
 let join-path = fn (dir: Str, name: Str) -> Str =
   String.concat(dir, "/", name)
 ```
@@ -129,7 +129,7 @@ let join-path = fn (dir: Str, name: Str) -> Str =
 Parameters may use the same binders as `let` and `match`: names, `_`, and
 tuple patterns.
 
-```
+```menard-fragment
 let add-pair = fn ((x, y)) = x + y
 ```
 
@@ -151,7 +151,7 @@ The value you have in hand is the last parameter. That is why `List.map`
 takes the function first and the list last, and why `String.drop` takes the
 count first and the string last.
 
-```
+```menard-fragment
 let positive(xs: List Int) -> List Int =
   xs |> List.filter(fn (n) = n > 0) |> List.map(fn (n) = n * 2)
 ```
@@ -169,7 +169,7 @@ arguments; the pipe supplies only the last.
 
 `cond` is a list of tests. The first true arm is the result.
 
-```
+```menard-fragment
 let sign(n: Int) -> Str =
   cond
     | n < 0 -> "negative"
@@ -179,7 +179,7 @@ let sign(n: Int) -> Str =
 
 `if` is the same choice written on one line. The test is in parentheses.
 
-```
+```menard-fragment
 let abs(n: Int) -> Int =
   if (n < 0) -> -n | n
 ```
@@ -191,14 +191,14 @@ arm.
 
 `match` takes a value apart. The arms cover every constructor.
 
-```
+```menard-fragment
 let unwrap-or-zero(r: Result Int Str) -> Int =
   match (r)
     | Ok(n) -> n
     | Err(_) -> 0
 ```
 
-```
+```menard-fragment
 let list-sum(xs: List Int) -> Int =
   match (xs)
     | [] -> 0
@@ -208,7 +208,7 @@ let list-sum(xs: List Int) -> Int =
 Several values can be matched together. Each arm's pattern is a parenthesized
 list of the same length; no tuple is built for that form.
 
-```
+```menard-fragment
 let same-len[a, b](xs: List a, ys: List b) -> Bool =
   match (xs, ys)
     | ([], []) -> true
@@ -226,7 +226,7 @@ on its own.
 `loop` names the values that change. `recur` starts the body again with new
 ones.
 
-```
+```menard-fragment
 let sum(xs: List Int) -> Int =
   loop (rest = xs, acc = 0)
     match (rest)
@@ -234,7 +234,7 @@ let sum(xs: List Int) -> Int =
       | n :: tail -> recur(tail, acc + n)
 ```
 
-```
+```menard-fragment
 let sum-to(n: Int) -> Int =
   loop (i = 0, acc = 0)
     if (i > n) -> acc | recur(i + 1, acc + i)
@@ -249,7 +249,7 @@ call argument, or a `let` initializer — is a type error, `E_TYPE_RECUR_TAIL`.
 tests a condition, yields `Unit`, and needs a `Ref` for anything it carries
 across iterations:
 
-```
+```menard-fragment
 let count-down(n: Int) -> Unit = {
   let i = ref(n)
   while (deref(i) > 0) {
@@ -272,7 +272,7 @@ forms in full are in [syntax.md §5](syntax.md#5-expressions).
 A flat product is written with `*`. The value is a parenthesized comma list.
 Components are selected with `.1`, `.2`, ….
 
-```
+```menard-fragment
 let p = (1, "a")
 p.1
 
@@ -283,7 +283,7 @@ let fst-of[a, b]((x, _): a * b) -> a =
 A record is a named product. The name is the constructor, and the fields are
 selected with `.`.
 
-```
+```menard-fragment
 pub record Counts {
   passed: Int
   failed: Int
@@ -298,7 +298,7 @@ c.passed
 A variant is a sum. Each alternative is a constructor. Use one when a value
 can be one of several shapes, and you want the type to say so.
 
-```
+```menard-fragment
 type Color =
   | Red
   | Rgb(Int, Int, Int)
@@ -311,7 +311,7 @@ payload positionally with the pattern `Rgb(r, g, b)`.
 
 `Maybe`, `Result`, and `List` are variants the language already knows:
 
-```
+```menard-fragment
 type Maybe[a] =
   | None
   | Some(a)
@@ -329,7 +329,7 @@ the empty list. `1 :: xs` is cons. `[1, 2, 3]` is that written out.
 A polymorphic function declares its type parameters in brackets. The call
 site does not. The checker fills them in from the arguments.
 
-```
+```menard-fragment
 pub let map[a, b](f: (a) -> b, xs: List a) -> List b =
   match (xs)
     | [] -> []
@@ -367,7 +367,7 @@ type must match the function's return type exactly (use `Result.map-error`
 for a deliberate conversion). `?` in any other return type is the compile
 error `E_TYPE_QUESTION_RETURN`.
 
-```
+```menard-fragment
 let sum-with-head(xs: List Int, extra: Int) -> Maybe Int {
   let first = (xs |> List.head()) ?
   Some(first + extra)
@@ -389,7 +389,7 @@ When you only need a fallback instead of propagation, use `??`:
 supplies a default. It is right-associative at precedence 0, looser than
 `|>`, so the pipe's result is what gets unwrapped.
 
-```
+```menard-fragment
 let first-or-zero(xs: List Int) -> Int =
   xs |> List.head() ?? 0
 
@@ -402,7 +402,7 @@ case. Reach for `Result` when the caller needs to know why. Prefer
 propagate the failure; use `Result.to-maybe` only when a real `Maybe` is
 needed downstream.
 
-```
+```menard-fragment
 let from-maybe[a, e](err: e, m: Maybe a) -> Result a e =
   match (m)
     | Some(v) -> Ok(v)
@@ -422,7 +422,7 @@ Chain with `and-then` when the next step can fail too.
 `std/list` is the collection you reach for first. `map`, `filter`, `fold`,
 `member`, `sum`, `head`, and `tail` all take the list last.
 
-```
+```menard-fragment
 xs |> List.filter(fn (n) = n > 0) |> List.sum()
 xs |> List.head() ?? 0
 xs |> List.append([4, 5])
@@ -437,7 +437,7 @@ right: start with `xs`, then append these. `show([1, 2, 3])` and
 `std/map` is a persistent map. Keys are ordered, and iteration follows that
 order, so two runs print the same keys. Updating a map returns a new map.
 
-```
+```menard-fragment
 import std/map as Map
 
 let ages = Map.empty() |> Map.set("ada", 36) |> Map.set("bea", 41)
@@ -448,7 +448,7 @@ ages |> Map.merge(Map.singleton("ada", 37))
 `Map.merge(overlay, base)` keeps `overlay` where the keys overlap. A map
 literal is the same idea written in place. Later entries win.
 
-```
+```menard-fragment
 let ages = { "ada" => 36, "bea" => 41 }
 ```
 
@@ -459,7 +459,7 @@ let ages = { "ada" => 36, "bea" => 41 }
 
 `std/string` works on bytes. The string is last.
 
-```
+```menard-fragment
 s |> String.drop(2) |> String.trim()
 s |> String.contains("ell")
 String.words("a  b\nc")
@@ -492,7 +492,7 @@ is [runtime-abi.md](runtime-abi.md).
 A file named on the command line is the entry. Its `main` is the process
 entry. Top-level forms in imported files still run; their `main` does not.
 
-```
+```menard
 let main() -> Int {
   println("Hello, world!")
   0
@@ -507,7 +507,7 @@ panic prints to standard error and exits `1`.
 
 I/O that can fail returns a `Result`:
 
-```
+```menard
 import std/io
 
 let main() -> Int =
@@ -544,7 +544,7 @@ and `std/sys`.
 Most programs never need this. When they do, `Ref` and `StringBuffer` are
 the two mutable types.
 
-```
+```menard
 let main() -> Int {
   let c = ref(0)
   let total =
@@ -564,7 +564,7 @@ let main() -> Int {
 `StringBuffer` is for building a string in place. The buffer comes first,
 because it is the cell you are changing, not a value you pipe.
 
-```
+```menard-fragment
 import std/string-buffer as Buf
 
 let sb = Buf.new()
@@ -581,7 +581,7 @@ mutable state out of maps and out of accidental printing.
 the block is left. The expression is typechecked, its value is discarded, and
 `defer` itself yields `Unit`.
 
-```
+```menard
 let main() -> Int {
   {
     defer println("outer")
@@ -604,7 +604,7 @@ The standard library's `Net.with-connection` and `Net.with-tls` are built on
 this: each closes its socket or TLS session whether the body returns normally
 or the task is cancelled.
 
-```
+```menard-fragment
 import std/net as Net
 
 let ping(host: Str, port: Int) -> Result Str Net.IoError =
@@ -632,7 +632,7 @@ cleanups do not run.
 One file is one module. `pub` publishes a name. A name without `pub` stays
 in the file.
 
-```
+```menard-fragment
 import std/list as List
 import "./lexer.mnd" as Lexer
 pub import std/io (IoError)
@@ -658,7 +658,7 @@ Imports do not cycle.
 A line that starts with `; @test` is a test. The left-hand side is an
 expression; the right-hand side is the expected value.
 
-```
+```menard-fragment
 ; @test add("") => Ok(0)
 ; @test add("1,2") => Ok(3)
 ; @test add("-1,2,-3") => Err([-1, -3])
@@ -745,7 +745,7 @@ Blocking waits can take a relative millisecond budget. The runtime uses a
 monotonic clock; the interpreter advances a virtual clock so tests stay
 instant.
 
-```
+```menard-fragment
 import std/task as Task
 pub import std/task (JoinTimeout)
 
