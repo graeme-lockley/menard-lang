@@ -70,6 +70,20 @@ describe("Build F defer", () => {
     expect(r.stdout).toBe("321\n1\n");
   });
 
+  test.skipIf(!Bun.which("clang"))(
+    "native: LIFO + cancel cleanup under GC stress",
+    () => {
+      const r = runNative("tests/defer/basic.mnd", {
+        MENARD_GC_STRESS: "1",
+        MENARD_HEAP_VERIFY: "1",
+      });
+      expect(r.stderr).toBe("");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("321\n1\n");
+    },
+    { timeout: 180_000 },
+  );
+
   test("interpreter: panicking defer stops later cleanups", () => {
     const r = runInterpreter("tests/defer/defer-panics.mnd");
     expect(r.status).toBe(1);
