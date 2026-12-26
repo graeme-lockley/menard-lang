@@ -116,22 +116,6 @@ test "a spread mentions map-keys once" = {
             | _ -> false
 }
 
-test "question stays a core form for the typer to expand" = {
-  match (read("Some(1) ? panic(\"no\")"))
-    | Err(_) -> false
-    | Ok(a) ->
-      match (desugar-all([a]))
-        | Err(_) -> false
-        | Ok(forms) ->
-          match (forms)
-            | h :: [] ->
-              {
-                let text = print-form(h)
-                contains("Some(1) ? panic(\"no\")", text) && not(contains("mn-ques", text))
-              }
-            | _ -> false
-}
-
 let bad-coalesce-arity() -> Bool {
   let sp = Span(0, 0, 0, 0)
   match (desugar-all([ParenNode([SymNode("??", sp), IntNode(1, sp)], sp)]))

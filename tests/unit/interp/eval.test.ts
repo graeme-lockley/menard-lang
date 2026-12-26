@@ -175,13 +175,13 @@ describe("intrinsics via run", () => {
     }
   });
 
-  test("map literal, spread, and short-circuit question", () => {
+  test("map literal, spread, and short-circuit coalesce", () => {
     const src = `import std/map as Map
 {
   let m = {"a" => 10, "b" => 20, "a" => 3}
   let n = {...m, "b" => 4, "c" => 1}
-  let from-none = None ? 2
-  let from-some = Some(1) ? panic("no")
+  let from-none = None ?? 2
+  let from-some = Some(1) ?? panic("no")
   match (Map.lookup("a", n))
     | Some(a) ->
       match (Map.lookup("b", n))

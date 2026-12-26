@@ -22,6 +22,7 @@ function sink(): { sb: ReturnType<typeof sbNew>; value: Value } {
 
 const writeFixed: Accel = { kind: "host", id: "bitsink-write-fixed", impure: true };
 const lineSearch: Accel = { kind: "host", id: "line-search", impure: false };
+const opLen: Accel = { kind: "host", id: "op-len", impure: false };
 
 describe("stage0 shortcuts", () => {
   test("bitsink-write-fixed packs low bits then flushes a byte", () => {
@@ -29,6 +30,12 @@ describe("stage0 shortcuts", () => {
     expect(runAccel(writeFixed, [s.value, vInt(1n), vInt(2n)])).toEqual({ tag: "unit" });
     expect(runAccel(writeFixed, [s.value, vInt(3n), vInt(6n)])).toEqual({ tag: "unit" });
     expect(Array.from(sbToStr(s.sb))).toEqual([13]);
+  });
+
+  test("op-len recognizes two-byte operators including ??", () => {
+    expect(runAccel(opLen, [{ tag: "str", bytes: new TextEncoder().encode("??") }])).toEqual(vInt(2n));
+    expect(runAccel(opLen, [{ tag: "str", bytes: new TextEncoder().encode("==") }])).toEqual(vInt(2n));
+    expect(runAccel(opLen, [{ tag: "str", bytes: new TextEncoder().encode("?") }])).toEqual(vInt(1n));
   });
 
   test("line-search counts starts at or before the offset", () => {

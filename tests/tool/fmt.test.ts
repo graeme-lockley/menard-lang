@@ -430,7 +430,7 @@ let main(a: Bool, x: Res) -> Int =
 });
 
 describe("surface forms (AC7)", () => {
-  test("bare None, Some(1), Point(1, 2), defer, ?", () => {
+  test("bare None, Some(1), Point(1, 2), defer, ??", () => {
     const src = `type Maybe[a] =
   | None
   | Some(a)
@@ -443,7 +443,7 @@ let main() -> Int {
   let a = None
   let b = Some(1)
   let c = Point(1, 2)
-  let d = x ? 0
+  let d = x ?? 0
   0
 }
 `;
@@ -455,7 +455,7 @@ let main() -> Int {
     expect(r.text).toContain("Some(1)");
     expect(r.text).toContain("Point(1, 2)");
     expect(r.text).toContain("defer cleanup()");
-    expect(r.text).toContain("x ? 0");
+    expect(r.text).toContain("x ?? 0");
   });
 
   test("?? prints as a spaced binary op on synthetic AST", () => {

@@ -23,7 +23,7 @@ pub let add(input: Str) -> Result Int (List Int) {
     if (input == "") -> [] |
     if (starts-with("//[")) ->
       {
-        let idx = String.index-of("\n", input) ? 0
+        let idx = String.index-of("\n", input) ?? 0
         let separators = String.slice(3, idx - 4, input) |> String.split("][")
         input |> String.drop(idx + 1) |> String.split-using(separators)
       } | if (starts-with("//")) -> String.drop(4, input) |> String.split(String.slice(2, 1, input)) | String.split-using([",", "\n"], input)

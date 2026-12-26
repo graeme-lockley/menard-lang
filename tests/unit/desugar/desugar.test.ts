@@ -86,12 +86,6 @@ describe("desugar", () => {
     expect(spread).toContain("map-set");
   });
 
-  test("question stays a core form for the typer to expand", () => {
-    const text = desugared('Some(1) ? panic("no")');
-    expect(text).toContain('Some(1) ? panic("no")');
-    expect(text).not.toContain("mn-ques");
-  });
-
   test("coalesce stays a core form and requires two operands", () => {
     const text = desugared('Some(1) ?? panic("no")');
     expect(text).toContain('Some(1) ?? panic("no")');

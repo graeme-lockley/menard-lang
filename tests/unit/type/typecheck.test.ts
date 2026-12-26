@@ -15,10 +15,10 @@ describe("typer", () => {
     expect(formatted).toContain("t.mnd:");
   });
 
-  test("question on an Int is a type error", () => {
-    const diags = diagnose("1 ? 0");
+  test("coalesce on an Int is a type error", () => {
+    const diags = diagnose("1 ?? 0");
     expect(diags.length).toBeGreaterThan(0);
-    expect(diags.some((d) => d.code === "E_TYPE_MISMATCH" || d.code === "E_TYPE_EXHAUSTIVE")).toBe(true);
+    expect(diags.some((d) => d.code === "E_TYPE_MISMATCH")).toBe(true);
   });
 
   test("coalesce defaults on Maybe and Result and requires matching types", () => {
@@ -512,9 +512,9 @@ g(fn ((x, y)) = x + y)`;
     if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(3n);
   });
 
-  test("question on Result defaults like Maybe", () => {
-    const src = `let a = Ok(7) ? 0
-let b = Err("x") ? 3
+  test("coalesce on Result defaults like Maybe", () => {
+    const src = `let a = Ok(7) ?? 0
+let b = Err("x") ?? 3
 a + b`;
     const r = run(src);
     expect(r.ok).toBe(true);

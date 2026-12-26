@@ -129,7 +129,7 @@ let encode-object-keys(sb: StringBuffer, keys: List Str, m: Map Str Json, first:
         if (first) -> () | Buf.append!(sb, ",")
         encode-string(sb, k)
         Buf.append!(sb, ":")
-        encode-into(sb, Map.lookup(k, m) ? JsonNull)
+        encode-into(sb, Map.lookup(k, m) ?? JsonNull)
         encode-object-keys(sb, rest, m, false)
       }
 

@@ -55,8 +55,8 @@ pub let range(lo: Int, hi: Int) -> List Int =
 ; A non-positive index selects the first element.
 ; @test nth(1, [10, 20]) => Some(20)
 ; @test nth(3, [10]) => None
-; @test (nth(1, [10, 20]) ? 0) => 20
-; @test (nth(3, [10]) ? 0) => 0
+; @test (nth(1, [10, 20]) ?? 0) => 20
+; @test (nth(3, [10]) ?? 0) => 0
 pub let nth[a](i: Int, xs: List a) -> Maybe a =
   match (xs)
     | [] -> None

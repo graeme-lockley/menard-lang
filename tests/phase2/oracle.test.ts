@@ -288,7 +288,7 @@ const fixtures: Array<{
     expectDis: /\bcall i64 @mn_map_(new|set|get|size)\b/,
   },
   {
-    name: "map literal, spread, and short-circuit ? (exit 11)",
+    name: "map literal, spread, and short-circuit ?? (exit 11)",
     entry: "tests/phase2/oracle/ret-map-lit.mnd",
     expectExit: 11,
     expectDis: /\bcall i64 @mn_map_(new|set|get|keys)\b/,
