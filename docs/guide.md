@@ -760,14 +760,19 @@ Mailboxes expose `receive-timeout` / `send-timeout` (`ActorTimeout`). Net and
 HTTP offer `*-timeout` variants that return `IoError.Timeout` and leave the
 fd usable (see [stdlib.md](stdlib.md)).
 
-## Network
+## Network is native-only
 
-TCP, UDP, TLS, and HTTP are **native-only**. `mn build` / `mn run` exercise
-the real socket and OpenSSL seams. Under `mn inter`, every `Result`-returning
-`Net.*` call yields `Err(Unsupported)`; `Http.request` / `serve` surface that
-as `Err(NetErr(Unsupported))`. There is no virtual network in the
-interpreter. The hermetic oracle corpus excludes network programs for that
-reason (CONC-10).
+`std/net` (TCP, UDP, and TLS), the TLS functions, and `std/http` are
+**native-only**: they do not run under `mn inter`. `mn build` / `mn run`
+exercise the real socket and OpenSSL seams. Under `mn inter`, every
+`Result`-returning `Net.*` call yields the typed `Err(Net.Unsupported)`
+(`IoError.Unsupported`, tag 36); `Http.request` / `Http.serve` surface that as
+`Err(NetErr(Unsupported))`. The `Unit`-returning close operations
+`Net.close`, `Net.udp-close`, and `Net.tls-close` are documented no-ops under
+the interpreter because there is no resource to release. There is no virtual
+network in the interpreter. The hermetic oracle corpus excludes network
+programs for that reason (CONC-10). See the Net section of
+[stdlib.md](stdlib.md#net).
 
 ## Next steps
 
