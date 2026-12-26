@@ -1,0 +1,167 @@
+; Http.serve closes the accepted connection when handle-conn returns normally,
+; and closes its listening fd when the server task is cancelled.
+import std/http as Http
+import std/map as Map
+import std/net as Net
+import std/task as Task
+import std/sched as Sched
+import std/string as String
+
+let ok-handler(req: Http.Request) -> Http.Response =
+  match (req)
+    | Http.Request(_, _, _, _) -> Http.Response(200, Map.empty(), "ok")
+
+let free-port() -> Result Int Int =
+  match (Net.listen(0))
+    | Err(_) -> Err(1)
+    | Ok(listener) ->
+      match (Net.local-port(listener))
+        | Err(_) ->
+          {
+            Net.close(listener)
+            Err(2)
+          }
+        | Ok(port) ->
+          {
+            Net.close(listener)
+            Ok(port)
+          }
+
+let connect-ready(port: Int, tries: Int) -> Result Int Int =
+  match (Net.connect-timeout("127.0.0.1", port, 100))
+    | Ok(fd) -> Ok(fd)
+    | Err(_) ->
+      if (tries <= 0) -> Err(1) |
+      {
+        match (Task.sleep-ms(10))
+          | Ok(_) -> ()
+          | Err(_) -> ()
+        connect-ready(port, tries - 1)
+      }
+
+let read-until-eof(fd: Int, acc: Str, deadline: Int) -> Result Str Int {
+  let left = deadline - Sched.mono-ms()
+  if (left <= 0) -> Err(1) |
+  match (Net.read-timeout(fd, 4096, left))
+    | Ok("") -> Ok(acc)
+    | Ok(chunk) -> read-until-eof(fd, String.concat(acc, chunk), deadline)
+    | Err(_) -> Err(2)
+}
+
+; Handle-conn returns after the response; its defer closes the accepted fd.
+let step-return() -> Int =
+  match (free-port())
+    | Err(_) -> 1
+    | Ok(port) ->
+      {
+        let server =
+          Task.spawn(
+            fn () {
+              match (Http.serve(port, ok-handler))
+                | Ok(_) -> 0
+                | Err(_) -> 1
+            }
+          )
+        match (connect-ready(port, 100))
+          | Err(_) ->
+            {
+              Task.cancel(server)
+              Task.join(server)
+              2
+            }
+          | Ok(client) ->
+            {
+              let wrote =
+                match (Net.write-timeout(client, "GET / HTTP/1.1\r\nHost: h\r\n\r\n", 2000))
+                  | Ok(_) -> true
+                  | Err(_) -> false
+              if (not(wrote)) -> 3 |
+              {
+                let result =
+                  match (read-until-eof(client, "", Sched.mono-ms() + 2000))
+                    | Ok(resp) ->
+                      if (String.contains("200 OK", resp) && String.contains("ok", resp)) -> 0 | 4
+                    | Err(_) -> 5
+                Net.close(client)
+                Task.cancel(server)
+                Task.join(server)
+                result
+              }
+            }
+      }
+
+; Cancel the server task while parked in accept; serve-timeout-limits' defer
+; closes the listening fd so the port can be bound again.
+let step-cancel() -> Int =
+  match (free-port())
+    | Err(_) -> 1
+    | Ok(port) ->
+      {
+        let server =
+          Task.spawn(
+            fn () {
+              match (Http.serve(port, ok-handler))
+                | Ok(_) -> 0
+                | Err(_) -> 1
+            }
+          )
+        match (connect-ready(port, 100))
+          | Err(_) ->
+            {
+              Task.cancel(server)
+              Task.join(server)
+              2
+            }
+          | Ok(client) ->
+            {
+              let wrote =
+                match (Net.write-timeout(client, "GET / HTTP/1.1\r\nHost: h\r\n\r\n", 2000))
+                  | Ok(_) -> true
+                  | Err(_) -> false
+              if (not(wrote)) -> 3 |
+              {
+                let served =
+                  match (read-until-eof(client, "", Sched.mono-ms() + 2000))
+                    | Ok(resp) -> String.contains("200 OK", resp)
+                    | Err(_) -> false
+                Net.close(client)
+                if (not(served)) -> 4 |
+                {
+                  match (Task.sleep-ms(20))
+                    | Ok(_) -> ()
+                    | Err(_) -> ()
+                  Task.cancel(server)
+                  Task.join(server)
+                  match (Net.listen(port))
+                    | Ok(listener) ->
+                      {
+                        Net.close(listener)
+                        0
+                      }
+                    | Err(_) -> 5
+                }
+              }
+            }
+      }
+
+let main() -> Int {
+  let a = step-return()
+  if (a != 0) ->
+    {
+      println("return-fail")
+      1
+    } |
+  {
+    println("1")
+    let b = step-cancel()
+    if (b != 0) ->
+      {
+        println("cancel-fail")
+        1
+      } |
+    {
+      println("2")
+      0
+    }
+  }
+}

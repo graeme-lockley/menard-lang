@@ -79,6 +79,18 @@ describe("Build F http", () => {
     { timeout: 180_000 },
   );
 
+  test.skipIf(!Bun.which("clang"))(
+    "native: Http.serve closes accepted and listening fds on return and cancel",
+    () => {
+      const r = runNative("tests/http/serve-close.mnd");
+      expect(r.stderr).not.toContain("panic");
+      expect(r.stderr).not.toContain("error:");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("1\n2\n");
+    },
+    { timeout: 180_000 },
+  );
+
   test("inter: Http.request returns NetErr(Unsupported) (CONC-10)", () => {
     const r = runInter("tests/http/unsupported.mnd");
     expect(r.stderr).not.toContain("panic");
