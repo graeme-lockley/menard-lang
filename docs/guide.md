@@ -300,11 +300,13 @@ can be one of several shapes, and you want the type to say so.
 ```
 type Color =
   | Red
-  | Rgb(r: Int, g: Int, b: Int)
+  | Rgb(Int, Int, Int)
 ```
 
-A nullary constructor is a value of its type — write `Red`, not `Red()`. A
-constructor with a payload is still a call: `Rgb(1, 2, 3)`, `Some(1)`.
+Variant payloads are positional, unlike a `record`'s named fields. A nullary
+constructor is a value of its type — write `Red`, not `Red()`. A constructor
+with a payload is still a call: `Rgb(1, 2, 3)`, `Some(1)`. Matching binds the
+payload positionally with the pattern `Rgb(r, g, b)`.
 
 `Maybe`, `Result`, and `List` are variants the language already knows:
 
