@@ -1,5 +1,6 @@
 # Delivery board: plan → human release → deps → branch → build+QC → rebase → review → pr → land.
-# Models: `reasoning` (design/review) and `fast` (build). Map them in $SYSTEM_HOME/server.yaml.
+# Models: `fast` (plan, build, review) with one `reasoning` retry for a stuck build. Map them in
+# $SYSTEM_HOME/server.yaml.
 # Build is linear (wip 1): one gate run is make, make ci, ./mn test, the memory checks and,
 # unless the diff is docs-only, the fixed point — about 10–15 minutes on this host. The cheap
 # review and rebase columns are parallel so cards do not queue behind a long build.
@@ -17,7 +18,7 @@ columns:
       prompt: .ai-harness/prompts/plan.md
       budget: 60m
       escalation:
-        - { attempts: 2, model: reasoning, description: "Design is reasoning work; retry before a human sees it." }
+        - { attempts: 2, model: fast, description: "Two fast attempts; retry before a human sees it." }
     gates:
       - id: shape
         type: card
@@ -222,7 +223,7 @@ columns:
       prompt: .ai-harness/prompts/review.md
       budget: 20m
       escalation:
-        - { attempts: 1, model: reasoning, description: "One attempt on the reasoning model: review is read-only." }
+        - { attempts: 1, model: fast, description: "One attempt on the fast model: review is read-only." }
     # Two hops: a provider error also counts as a failed review and spends one.
     rework: { column: build, limit: 2 }
     gates:

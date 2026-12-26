@@ -7,7 +7,8 @@ Do not re-run them. Do not implement. Do not commit. Do not push.
 The rules from this column's skills are already in this prompt: do not spend a tool call
 reading skill files or AGENTS.md.
 
-The card is `$HARNESS_CARD`. If it has an `item`, read its `### <item> —` section in
+The card is the file at `$HARNESS_CARD` (usually `.harness/card.md`); read it with the `read`
+tool and write your Review there. If it has an `item`, read its `### <item> —` section in
 `docs/reviews/`: that is the specification, and the review's **Standing
 acceptance criteria** apply too.
 
@@ -18,7 +19,10 @@ time, never `cat` the whole patch into one tool result. If it is absent, run
 `git diff --stat origin/main...HEAD`, then `git diff origin/main...HEAD -- <file>` for every
 file in the stat until every changed line has been read. Read the tests as carefully as the
 code, and judge from the code, not the Work log. A review that did not see every changed line
-has not reviewed it.
+has not reviewed it. Batch independent lookups (diff sections, the spec, the owning file) 3–4
+at a time in one turn: every turn re-reads the whole context, so one call per turn is the
+biggest cost. Do not read skill files, AGENTS.md, the gate scripts (`gates/*.sh`,
+`cardlib.py`) or `.harness/requirements.json`.
 
 ## The document spine
 

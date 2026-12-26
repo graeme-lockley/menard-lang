@@ -4,7 +4,9 @@ commit, create a branch, push, or run the test suite as a substitute for the gat
 The rules from this column's skills are already in this prompt: do not spend a tool call
 reading skill files or AGENTS.md.
 
-The card is `$HARNESS_CARD`. Edit that file. The harness harvests your edit.
+The card is the file at `$HARNESS_CARD` (usually `.harness/card.md`). Read it with the `read`
+tool and edit that file; the harness harvests your edit. Never `echo` a `$HARNESS_*` variable and
+do not search the tree for the card — the path is right there.
 
 ## What “done” means here
 
@@ -33,9 +35,15 @@ Do **not** tick Tasks or Quality — those gates run later.
    `--help` or a throwaway invocation in a temp dir; the card's own text can be wrong. You may
    run `./mn` or `bun run host/src/cli/menard.ts` on a scratch file to see today's behaviour;
    that is research, not the gate.
-   **Read cheaply.** Never `echo` a `$HARNESS_*` variable, never `cat $HARNESS_CARD`, and
-   never `cat` or `sed` a file over ~200 lines (`docs/*.md`, spec, review); use `read` with
-   offset/limit or `rg` the section or symbol you need. Nothing here needs an env dump.
+   **Read cheaply, in parallel.** Hand `$HARNESS_CARD` straight to `read`; never `cat` or
+   `sed` a file over ~200 lines (`docs/*.md`, spec, review), use `read` with offset/limit or
+   `rg` the section or symbol you need. **Batch** independent `read`/`rg` lookups 3–4 at a time
+   in one turn instead of one call per turn: every turn re-reads the whole context, so one call
+   per turn is the single biggest cost. Do not re-read a file you already read.
+   **Budget it.** Read only the owning functions and the spec/review sections you quote; aim to
+   start writing the card within ~40 tool calls. Do not read `.ai-harness/gates/*`,
+   `gates/cardlib.py` or `.harness/requirements.json` — the gate rules are in this prompt and
+   the harness runs the gates.
 4. **Choose a design.** **Solution** is the plan another agent will execute: what is true
    after, the files and functions that own it, the seam if one moves, and how the interpreter
    and the native build stay in agreement. **Approach** holds rejected alternatives (one line
@@ -150,7 +158,9 @@ Plan's gates are `shape` (sections and fields non-empty, `depends_on` resolves),
 (one mermaid `flowchart TD`, every label quoted `A["…"]`, at most eight nodes, labels equal to
 Tasks), `named-tests` (Approach names a test), `acceptance` (one row per AC with evidence and a
 command) and `pr-title`. None judges whether the plan is good — a human will. Do not run
-`make test`, `make ci`, `./mn test` or `make check-fixed-point`.
+`make test`, `make ci`, `./mn test` or `make check-fixed-point`, and do not read the gate
+scripts (`gates/*.sh`, `cardlib.py`) or `.harness/requirements.json` — the rules above are the
+whole contract and the harness runs the gates.
 
 If you cannot plan without implementing, write `{"outcome":"stuck","summary":"…"}` to
 `$HARNESS_OUTPUT` instead of a fake plan.

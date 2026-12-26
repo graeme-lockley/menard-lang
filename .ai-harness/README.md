@@ -81,13 +81,13 @@ needs from git must already be on `origin/<facts.branch>`.
 
 | Column | Who | Model | What | After |
 |---|---|---|---|---|
-| `plan` | agent | `reasoning` | Cursor-grade Solution, Approach, mermaid Task graph, unticked Tasks, AC evidence table | `shape` (incl. resolved deps), `task-graph`, `named-tests`, `acceptance`, `pr-title` |
+| `plan` | agent | `fast` | Cursor-grade Solution, Approach, mermaid Task graph, unticked Tasks, AC evidence table | `shape` (incl. resolved deps), `task-graph`, `named-tests`, `acceptance`, `pr-title` |
 | `release` | **human** | — | Pass only if you would execute the plan as-is (`prompts/release.md`) | rework to `plan` |
 | `deps` | coordinator | — | Wait until every card in `depends_on` is `closed` | `dependencies` |
 | `branch` | command | — | Branch `card/<slug>-<idprefix>` from `origin/main`, push, `facts.branch` | `on-branch` |
 | `build` | agent | `fast`, then one `reasoning` retry | Rebase onto main, walk the Task graph as conventional commits | see below |
 | `rebase` | command | — | Rebase and push the card branch onto `origin/main` before review; a conflict reworks to `build` | no gates; rework `rebase → build` |
-| `review` | agent | `reasoning` | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality |
+| `review` | agent | `fast` | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality |
 | `pr` | command | — | `gh pr create` with the card's `pr_title`, in the PR template's shape; `facts.pr` | `conflict-free`, `pr-open` |
 | `land` | coordinator | — | `publish: land` onto `main`; GitHub marks the PR merged | — |
 

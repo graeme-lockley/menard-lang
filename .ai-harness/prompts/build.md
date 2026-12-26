@@ -4,10 +4,15 @@ This column is **build only**. Quality control is the **gates after you**, not y
 The rules from this column's skills are already in this prompt: do not spend a tool call
 reading skill files or AGENTS.md.
 
-The card is `$HARNESS_CARD` (a file path). `$HARNESS_FACTS` holds the facts JSON itself, not
-a path: `echo "$HARNESS_FACTS"`, never `cat` it. You are already on `facts.branch`. Do not
-checkout `main`. Do not push `main`. Do not `git push` at all — the rebase script pushes the
-branch with a lease and a later gate pushes it too.
+The card is the file at `$HARNESS_CARD` (usually `.harness/card.md`); read it with the `read`
+tool. `$HARNESS_FACTS` holds the facts JSON itself, not a path: `echo "$HARNESS_FACTS"`, never
+`cat` it. You are already on `facts.branch`. Do not checkout `main`. Do not push `main`. Do not
+`git push` at all — the rebase script pushes the branch with a lease and a later gate pushes it
+too.
+
+Work in parallel: batch independent `read`/`rg` lookups 3–4 at a time in one turn — every turn
+re-reads the whole context, so one call per turn is the biggest cost. Do not read skill files,
+AGENTS.md, the gate scripts (`gates/*.sh`, `cardlib.py`) or `.harness/requirements.json`.
 
 ## How to build
 
