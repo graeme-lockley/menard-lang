@@ -80,6 +80,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
 - [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text)
 - [2026-10-31 — Map keys use `compare`; AVL not HAMT (LIB-06)](#d-2026-10-31-lib-06)
 - [2026-10-26 — Canonical Float text: Ryu in C, mirrored in the host (LANG-02)](#d-2026-10-26-lang-02)
@@ -113,6 +114,61 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-28-lib-08" name="d-2026-12-28-lib-08"></a>
+
+## 2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)
+
+**Status:** current
+
+### The decision
+
+`std/int` publishes only `from-str : Str -> Maybe Int` for parsing; `parse`
+and its private `parse-rest` helper are removed. `Int.from-str` accepts only
+an optional leading `-` followed by one or more ASCII digits. Empty strings,
+a lone `-`, a leading `+`, whitespace, and trailing junk are `None`. It
+checks the 63-bit range while accumulating — the negative magnitude directly
+with threshold `-461168601842738790` and final digit `<= 4`, the positive
+magnitude with threshold `461168601842738790` and final digit `<= 3` — so
+`-4611686018427387904` and `4611686018427387903` are accepted exactly and
+`-4611686018427387905` and `4611686018427387904` are `None` without ever
+forming an out-of-range intermediate.
+
+### Why
+
+`Int.parse` returned `0` for `"abc"`, a wrong answer that looks like a real
+one. The review asked for it to be removed in favour of the existing honest
+`Int.from-str : Str -> Maybe Int` API. The old `from-str` accumulation also
+wrapped silently at the 63-bit boundary, turning `4611686018427387904` into
+`Some(-4611686018427387904)`. Keeping the range check in the ordinary Menard
+library makes the parser exact and total on both the interpreter and the
+native build, which execute the same source.
+
+### Rejected
+
+Keeping `Int.parse` as a deprecated alias leaves the lying callable; using
+`?? 0` inside `filter-map` turns invalid tokens into zeros instead of
+dropping them; clamping on overflow is the same wrong-answer-looking-real
+defect; putting overflow detection in the host or native runtime splits the
+shared parser; adding the `mn fix --rule int-from-str` codemod here is
+TOOL-12's scope.
+
+### Consequences
+
+- Breaking: `Int.parse`/`I.parse` is gone. Live uses migrate by hand to
+  `List.filter-map(Int.from-str, ...)`, which produces `List Int` and drops
+  invalid tokens, or to explicit `match`/`?? 0` where a default is intended.
+- No compiler or runtime ABI change: `stdlib/int.mnd` is not imported by
+  `src/mn.mnd`, so the bitcode fixed point is unchanged.
+- Edition and version: first compatibility edition `2027` (OTH-10), release
+  line `0.6.0`. `mn fix --rule int-from-str` is deferred to TOOL-12 and
+  documented in [migration.md](migration.md#lib-08).
+- Spec §2.8.3, `docs/stdlib.md`, `docs/guide.md`, `docs/syntax.md`,
+  `README.md`, `examples/sc.mnd` and `docs/migration.md` move with the API;
+  `tests/unit/repo` sync tests pin the live exports, docs, README example
+  and the repository-wide grep.
 
 ---
 

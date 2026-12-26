@@ -96,3 +96,31 @@ JavaScript strings with parser byte offsets.
 
 **Edition.** Tied to OTH-10 when editions land; until then this is a flag-day
 change for anyone on the old call form.
+
+---
+
+<a id="lib-08" name="lib-08"></a>
+
+## LIB-08 — `Int.from-str` replaces `Int.parse`
+
+**Was.** `Int.parse(s)` read the leading decimal digits and returned `0`
+when there were none. `Int.parse("abc")` and `Int.parse("")` were `0`,
+`Int.parse("12x")` was `12`, and values outside the 63-bit range wrapped.
+
+**Is.** `Int.from-str(s)` is the only integer parser and returns `Maybe Int`.
+It accepts only an optional leading `-` followed by one or more ASCII digits
+inside `[-4611686018427387904, 4611686018427387903]`; `""`, `"-"`, `"12x"`,
+`"-12x"`, `" 12"`, a leading `+`, trailing junk, and overflow are `None`.
+A string that used to parse as `0` for garbage now returns `None`, not `0`.
+
+**Codemod.** `mn fix --rule int-from-str` (TOOL-12) is deferred to Phase 4.
+Until it lands, migrate by hand: use `Int.from-str(s) ?? 0` only where a
+missing or invalid integer should genuinely default to `0`, and use
+`List.filter-map(Int.from-str, xs)` (or a `match`) to drop or report invalid
+tokens instead of turning them into zeros. `List.filter-map(Int.from-str,
+...)` produces `List Int` and discards every `None`.
+
+**Edition.** First compatibility edition `2027` (OTH-10); release line
+`0.6.0`. Until editions land this is a flag-day change for code calling the
+removed `Int.parse`. TOOL-12 and the edition switch remain out of scope for
+this change.
