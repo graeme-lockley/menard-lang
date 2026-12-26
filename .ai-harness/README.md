@@ -7,13 +7,19 @@ once it is pushed (and the server reloads the board).
 | Path | Role |
 |---|---|
 | `harness.yaml` | Project binding: `integration: branch`, board `build` |
-| `boards/build.board.yaml` | Delivery path (plan → release → deps → branch → build → review → pr → land) |
+| `boards/build.board.yaml` | Delivery path (plan → release → deps → branch → build → rebase → review → pr → land) |
 | `templates/story.md` | Card shape: `item`, `issue`, `phase`, kind, estimate, AC table, plan/build/review sections |
-| `prompts/` | Agent and human instructions per column |
-| `gates/` | Deterministic command gates, `create-branch.sh`, `rebase-onto-main.sh`, `cardlib.py` |
+| `prompts/` | Agent and human instructions per column, and `session.md` for the operator's interactive session (self-contained: they carry the skill rules, so board agents do not re-read skill files) |
+| `gates/` | Deterministic command gates, `create-branch.sh`, `rebase-onto-main.sh`, `rebase-before-review.sh`, `fixup.sh`, `cardlib.py` |
 
 Pi skills live in [`.pi/skills/`](../.pi/skills/). Models `reasoning` and `fast` must be mapped
-in the server's `$SYSTEM_HOME/server.yaml`.
+in the server's `$SYSTEM_HOME/server.yaml`. Board agents load the workspace skill directory but
+the column prompts carry their own rules and do not tell an agent to read a skill file as a
+startup step.
+
+The project session is the operator's interactive Pi in `workspaces/<project>/session/`; its
+prompt lives at `.ai-harness/prompts/session.md` with the longer how-to in
+`.pi/skills/harness-session/`.
 
 ## Cards are the work queue
 
@@ -31,7 +37,7 @@ delivers a review item sets:
 - `phase` — the review's phase (§9). The human release column is the phase gate: release a
   card ahead of its phase only on purpose.
 - `depends_on` — the cards for the item's prerequisites. The `deps` column holds the card until
-  every one is `closed`.
+  every one is `closed`; the plan `shape` gate also verifies the ids resolve.
 
 Priority is the card header's `priority` (`high` for the review's P0 items).
 
@@ -73,22 +79,30 @@ harness card submit <id>
 Entry is `plan`. Keep-publish **releases the workspace and slot**, so anything a later column
 needs from git must already be on `origin/<facts.branch>`.
 
-| Column | Who | What | After |
-|---|---|---|---|
-| `plan` | agent (`reasoning`) | Solution, Approach, mermaid Task graph, unticked Tasks, AC evidence table | `shape`, `task-graph`, `acceptance` |
-| `release` | **human** | Pass only if you would execute the plan as-is (`prompts/release.md`) | rework to `plan` |
-| `deps` | coordinator | Wait until every card in `depends_on` is `closed` | `dependencies` |
-| `branch` | command | Branch `card/<slug>-<idprefix>` from `origin/main`, push, `facts.branch` | `on-branch` |
-| `build` | agent (`fast`, then one `reasoning` retry) | Rebase onto main, walk the Task graph as conventional commits | see below |
-| `review` | agent (`reasoning`) | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality |
-| `pr` | command | `gh pr create` with the card's `pr_title`, in the PR template's shape; `facts.pr` | `conflict-free`, `pr-open` |
-| `land` | coordinator | `publish: land` onto `main`; GitHub marks the PR merged | — |
+| Column | Who | Model | What | After |
+|---|---|---|---|---|
+| `plan` | agent | `reasoning` | Cursor-grade Solution, Approach, mermaid Task graph, unticked Tasks, AC evidence table | `shape` (incl. resolved deps), `task-graph`, `named-tests`, `acceptance`, `pr-title` |
+| `release` | **human** | — | Pass only if you would execute the plan as-is (`prompts/release.md`) | rework to `plan` |
+| `deps` | coordinator | — | Wait until every card in `depends_on` is `closed` | `dependencies` |
+| `branch` | command | — | Branch `card/<slug>-<idprefix>` from `origin/main`, push, `facts.branch` | `on-branch` |
+| `build` | agent | `fast`, then one `reasoning` retry | Rebase onto main, walk the Task graph as conventional commits | see below |
+| `rebase` | command | — | Rebase and push the card branch onto `origin/main` before review; a conflict reworks to `build` | no gates; rework `rebase → build` |
+| `review` | agent | `reasoning` | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality |
+| `pr` | command | — | `gh pr create` with the card's `pr_title`, in the PR template's shape; `facts.pr` | `conflict-free`, `pr-open` |
+| `land` | coordinator | — | `publish: land` onto `main`; GitHub marks the PR merged | — |
 
-Build's gates are the repo's own checks, cheap ones first: not-main, has-commits, clean-tree,
+Build's gates are the repo's own checks, cheap ones first: not-main, has-commits, fixup
+(mechanically formats the `.mnd` files the branch changed and stamps `facts.sha`), clean-tree,
 card-commits, facts-sha, closes-issue, `make fmt-check`, `make typecheck`,
 `make decisions-nav-check`, a cold `make`, `make test`, `make memory-checks`, `./mn test`,
 `make check-fixed-point` (skipped only when the diff is docs or harness definitions), push.
-Build is linear (WIP 1): one gate run is about 10–15 minutes.
+Build is linear (WIP 1): one gate run is about 10–15 minutes. `rebase` and `review` are
+parallel (WIP 3) because they are cheap and read-only, so cards do not queue behind a long
+build.
+
+The fixup gate owns `facts.sha` and mechanical formatting, so the build agent neither writes
+`facts.sha` nor runs `mn fmt`; a forgotten format or an agent-misquoted SHA cannot bounce the
+card.
 
 Each gate that builds or tests sources `gates/menard-env.sh`: it installs `host/node_modules`
 and sets `MENARD_CACHE` to the workspace's gitignored `build/menard-cache`, which the `mn` gate

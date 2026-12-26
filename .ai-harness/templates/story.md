@@ -33,7 +33,7 @@ sections:
   - heading: Solution
     guidance: "The plan's chosen design: what is true after, files, seams, and how the interpreter and the native build stay in agreement. Why not the alternatives."
   - heading: Approach
-    guidance: "How the work is staged, which tests lock behaviour (corpus, negative fixtures, @test lines, host tests), and what the human must not have to guess."
+    guidance: "How the work is staged, which tests lock behaviour, and what the human must not have to guess. Name at least one concrete test — a `*.test.mnd`, `*.test.ts`, `@test` line or `test(\"…\")` case — so the `named-tests` gate passes."
   - heading: Task graph
     guidance: "A mermaid flowchart TD of small incremental changes. Nodes are commits; edges are dependencies. No node does two things. Quote every label, A[\"type(scope): summary\"], and use the same text as its Tasks line."
   - heading: Tasks

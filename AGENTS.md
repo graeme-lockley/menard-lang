@@ -4,7 +4,9 @@
 
 Cards on the ai-harness `build` board (`.ai-harness/`, see its
 [README](.ai-harness/README.md)) are delivered by Pi agents. The column prompts in
-`.ai-harness/prompts/` name the skills to read; they live in [`.pi/skills/`](.pi/skills/):
+`.ai-harness/prompts/` carry their own rules and do not tell an agent to read a skill as a
+startup step; the skills below (in [`.pi/skills/`](.pi/skills/)) are for session agents and
+humans:
 
 | Skill | When |
 |---|---|
@@ -15,6 +17,7 @@ Cards on the ai-harness `build` board (`.ai-harness/`, see its
 | `deep-modules` | A seam or interface is moving |
 | `conventional-commits` | Creating a commit |
 | `incremental-commits` | Walking the Task graph in the build column |
+| `harness-session` | Operating the board from the interactive session (`harness` CLI, runbooks) |
 
 ## Machine-readable diagnostics
 
