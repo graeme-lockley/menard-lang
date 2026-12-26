@@ -1,0 +1,141 @@
+; LANG-06 corpus: `?` propagates None/Err through the enclosing function's return,
+; preserving the Err payload and skipping later side effects; `??` supplies a
+; fallback only on None/Err and does not evaluate it for Some/Ok. Mirrors the
+; semantic fixture and asserts propagated values and defer cleanup.
+let is-some-int(v: Maybe Int, want: Int) -> Bool =
+  match (v)
+    | Some(n) -> n == want
+    | None -> false
+
+let is-none-int(v: Maybe Int) -> Bool =
+  match (v)
+    | None -> true
+    | Some(_) -> false
+
+let is-ok-int(v: Result Int Str, want: Int) -> Bool =
+  match (v)
+    | Ok(n) -> n == want
+    | Err(_) -> false
+
+let is-err-str(v: Result Int Str, want: Str) -> Bool =
+  match (v)
+    | Ok(_) -> false
+    | Err(e) -> e == want
+
+let maybe-chain(x: Maybe Int) -> Maybe Int {
+  let n = x ?
+  Some(n + 1)
+}
+
+let inner-maybe(x: Maybe Int) -> Maybe Int =
+  Some(x ? + 10)
+
+let outer-maybe(x: Maybe Int) -> Maybe Int =
+  Some(inner-maybe(x) ? + 1)
+
+let via-lambda(x: Maybe Int) -> Maybe Int {
+  let f = fn (y: Maybe Int) -> Maybe Int = Some(y ? + 30)
+  f(x)
+}
+
+let result-chain(r: Result Int Str) -> Result Int Str {
+  let n = r ?
+  Ok(n + 1)
+}
+
+let result-inner(r: Result Int Str) -> Result Int Str =
+  Ok(r ? + 5)
+
+let result-outer(r: Result Int Str) -> Result Int Str =
+  Ok(result-inner(r) ? + 6)
+
+let loop-prop(xs: List (Maybe Int)) -> Maybe Int {
+  loop (rest = xs, total = 0)
+    match (rest)
+      | [] -> Some(total)
+      | x :: tail ->
+        {
+          let v = x ?
+          recur(tail, total + v)
+        }
+}
+
+let arm-prop(flag: Bool, r: Result Int Str) -> Result Int Str {
+  let v =
+    match (flag)
+      | true -> r ?
+      | false -> 7
+  Ok(v + 1)
+}
+
+let skipped-after-none(seen: Ref Int, x: Maybe Int) -> Maybe Int {
+  let v = x ?
+  set!(seen, 1)
+  Some(v)
+}
+
+let skipped-after-err(seen: Ref Int, r: Result Int Str) -> Result Int Str {
+  let v = r ?
+  set!(seen, 1)
+  Ok(v)
+}
+
+let fallback-call(calls: Ref Int) -> Int {
+  set!(calls, deref(calls) + 1)
+  42
+}
+
+let coalesce-maybe(x: Maybe Int, calls: Ref Int) -> Int =
+  x ?? fallback-call(calls)
+
+let coalesce-result(r: Result Int Str, calls: Ref Int) -> Int =
+  r ?? fallback-call(calls)
+
+let propagated-defer(order: Ref Int, r: Result Int Str) -> Result Int Str {
+  {
+    defer set!(order, deref(order) * 10 + 1)
+    {
+      defer set!(order, deref(order) * 10 + 2)
+      let v = r ?
+      Ok(v)
+    }
+  }
+}
+
+let main() -> Int {
+  if (is-some-int(maybe-chain(Some(4)), 5)) -> () | panic("maybe success")
+  if (is-none-int(maybe-chain(None))) -> () | panic("maybe propagation")
+  if (is-some-int(outer-maybe(Some(1)), 12)) -> () | panic("nested maybe success")
+  if (is-none-int(outer-maybe(None))) -> () | panic("nested maybe propagation")
+  if (is-some-int(via-lambda(Some(2)), 32)) -> () | panic("lambda maybe success")
+  if (is-none-int(via-lambda(None))) -> () | panic("lambda maybe propagation")
+  if (is-ok-int(result-chain(Ok(4)), 5)) -> () | panic("result success")
+  if (is-err-str(result-chain(Err("boom")), "boom")) -> () | panic("result payload")
+  if (is-ok-int(result-outer(Ok(1)), 12)) -> () | panic("nested result success")
+  if (is-err-str(result-outer(Err("deep")), "deep")) -> () | panic("nested result payload")
+  if (is-some-int(loop-prop([Some(1), Some(2), Some(3)]), 6)) -> () | panic("loop success")
+  if (is-none-int(loop-prop([Some(1), None, Some(3)]))) -> () | panic("loop propagation")
+  if (is-ok-int(arm-prop(true, Ok(4)), 5)) -> () | panic("match arm success")
+  if (is-err-str(arm-prop(true, Err("arm")), "arm")) -> () | panic("match arm propagation")
+  if (is-ok-int(arm-prop(false, Err("arm")), 8)) -> () | panic("match arm no ?")
+  let none-seen = ref(0)
+  if (is-none-int(skipped-after-none(none-seen, None))) -> () | panic("skip maybe")
+  if (deref(none-seen) == 0) -> () | panic("maybe skipped side effect")
+  let err-seen = ref(0)
+  if (is-err-str(skipped-after-err(err-seen, Err("skip")), "skip")) -> () | panic("skip result")
+  if (deref(err-seen) == 0) -> () | panic("result skipped side effect")
+  let calls = ref(0)
+  if (coalesce-maybe(Some(3), calls) == 3) -> () | panic("coalesce Some")
+  if (deref(calls) == 0) -> () | panic("coalesce Some evaluated fallback")
+  if (coalesce-maybe(None, calls) == 42) -> () | panic("coalesce None")
+  if (deref(calls) == 1) -> () | panic("coalesce None skipped fallback")
+  if (coalesce-result(Ok(5), calls) == 5) -> () | panic("coalesce Ok")
+  if (deref(calls) == 1) -> () | panic("coalesce Ok evaluated fallback")
+  if (coalesce-result(Err("bad"), calls) == 42) -> () | panic("coalesce Err")
+  if (deref(calls) == 2) -> () | panic("coalesce Err skipped fallback")
+  let order = ref(0)
+  if (is-err-str(propagated-defer(order, Err("defer")), "defer")) -> () | panic("defer payload")
+  if (deref(order) == 21) -> () | panic("defer order around ?")
+  println("ok")
+  0
+}
