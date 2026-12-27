@@ -43,7 +43,7 @@ MENARD_VERSION := $(shell cat VERSION)
 
 .DEFAULT_GOAL := mn
 
-.PHONY: mn bootstrap test typecheck decisions-nav-check stability-lint docs-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
+.PHONY: mn bootstrap test typecheck decisions-nav-check stability-lint docs-check ci memory-checks native-test repl-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
 
 # Build B FFI proving ground: SQLite (cross-platform).
 # Dedicated link target — does not bake libsqlite3 into ./mn.
@@ -84,6 +84,11 @@ mn: VERSION
 # does not sit inside the agreement tests.
 test: stability-lint
 	cd host && bun test --timeout 30000 --path-ignore-patterns '**/gc-stress/**' ../tests
+
+# Menard-native eval/REPL, parity, no-host-dependency and performance suite.
+# Requires ./mn; `mn` is a prerequisite and builds it if absent (make/bootstrap).
+repl-test: mn
+	cd host && bun test ../tests/repl
 
 # `tsc` needs @types/bun from host/node_modules, which is gitignored: a fresh
 # checkout has none. Name the fix instead of emitting TS2688.
