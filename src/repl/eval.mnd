@@ -1,0 +1,1566 @@
+; Evaluator for the Menard-native `mn eval` and REPL (TOOL-13).
+; Mirrors host/src/interp/eval.ts on desugared core forms.
+import std/map as Map
+import std/string as String
+import std/char as Char
+import std/float as Float
+import std/int as Int
+import std/string-buffer as Buf
+import "../reader/ast.mnd"
+import "../type/check.mnd"
+import "./value.mnd"
+
+pub record ReplError {
+  span: Span
+  code: Str
+  message: Str
+  help: Maybe Str
+  path: Str
+}
+
+pub record Session {
+  env: Ref (Map Str Value)
+  type-session: TypeSession
+  refs: Ref (List Value)
+  closures: Ref (List Closure)
+  ctors: Ctors
+  defer-stack: Ref (List Deferred)
+}
+
+type Step =
+  | Done(Value)
+  | EvReturn(Value)
+  | EvRecur(List Value)
+  | EvFail(ReplError)
+
+type ArgStep =
+  | ArgsDone(List Value)
+  | ArgsReturn(Value)
+  | ArgsRecur(List Value)
+  | ArgsFail(ReplError)
+
+; ---------------------------------------------------------------------------
+; Tables pinned by parity and docs tests
+pub let supported-forms() -> List Str =
+  ["let", "fn", "defn", "defrec", "variant", "alias", "if", "match", "guard", "do", "loop", "recur", "return", "defer", "set!", "project", "slot", "tuple", "ref", "deref", "panic", "?", "??", "quote", "char", "print-text", "show", "show-char", "print", "println"]
+
+pub let unsupported-primitives() -> List Str =
+  ["read-file", "read-line", "write-file", "write", "exists", "rename", "isatty", "mtime", "cwd", "ensure-dir", "list-dir", "realpath", "now-ms", "remove", "is-dir", "spawn", "spawn-capture", "exit", "arg-count", "arg", "dump", "getenv", "mn_exit", "mn_arg_count", "mn_arg", "mn_getenv", "mn_write", "mn_read_file", "mn_read_line", "mn_write_file", "mn_exists", "mn_rename", "mn_isatty", "mn_mtime", "mn_cwd", "mn_ensure_dir", "mn_list_dir", "mn_realpath", "mn_now_ms", "mn_remove", "mn_is_dir", "mn_spawn", "mn_spawn_capture", "mn_task_spawn", "mn_task_self", "mn_task_suspend_for_test", "mn_task_resume", "mn_task_join", "mn_task_cancel", "mn_task_yield", "mn_task_wait_new", "mn_task_wait", "mn_task_notify", "mn_task_notify_all", "mn_task_release", "mn_task_status", "mn_task_cell_release", "mn_task_count", "mn_task_dict_set", "mn_task_dict_get", "mn_task_defer_enter", "mn_task_defer_push", "mn_task_defer_leave", "mn_mono_ms", "mn_task_wait_until", "mn_task_sleep_ms", "mn_task_join_timeout", "mn_tcp_listen", "mn_tcp_accept", "mn_tcp_connect", "mn_tcp_read", "mn_tcp_write", "mn_tcp_close", "mn_tcp_local_port", "mn_tcp_accept_timeout", "mn_tcp_connect_timeout", "mn_tcp_read_timeout", "mn_tcp_write_timeout", "mn_udp_bind", "mn_udp_send", "mn_udp_recv", "mn_udp_close", "mn_tls_client", "mn_tls_server", "mn_tls_read", "mn_tls_write", "mn_tls_close", "mn_tls_client_insecure", "mn_tls_client_insecure_timeout", "mn_tls_client_timeout", "mn_tls_server_timeout", "mn_tls_read_timeout", "mn_tls_write_timeout"]
+
+pub let unsupported-categories() -> List Str =
+  ["filesystem/io", "process", "network/tls", "concurrency", "ffi/extern", "system/env/exit"]
+
+; ---------------------------------------------------------------------------
+let str-in(xs: List Str, s: Str) -> Bool =
+  match (xs)
+    | [] -> false
+    | x :: rest -> x == s || str-in(rest, s)
+
+let starts-with-prefix(prefix: Str, s: Str) -> Bool =
+  String.starts-with(prefix, s)
+
+let strip-colon(s: Str) -> Str =
+  if (String.ends-with(":", s)) -> String.slice(0, String.length(s) - 1, s) | s
+
+let ast-sym(a: Ast) -> Maybe Str =
+  match (a)
+    | SymNode(s, _) -> Some(s)
+    | _ -> None
+
+let is-sym-ast(a: Ast, name: Str) -> Bool =
+  match (a)
+    | SymNode(s, _) -> s == name
+    | _ -> false
+
+let paren-elems(a: Ast) -> Maybe (List Ast) =
+  match (a)
+    | ParenNode(xs, _) -> Some(xs)
+    | _ -> None
+
+let mk-err(sp: Span, code: Str, msg: Str) -> ReplError =
+  ReplError(sp, code, msg, None, "")
+
+let fail-runtime(sp: Span, msg: Str) -> Step =
+  EvFail(mk-err(sp, "E_REPL_RUNTIME", msg))
+
+let fail-unsupported(sp: Span, what: Str) -> Step =
+  EvFail(mk-err(sp, "E_REPL_UNSUPPORTED", String.concat("unsupported in evaluator: ", what)))
+
+let span-of(a: Ast) -> Span =
+  ast-span(a)
+
+let zero-span() -> Span =
+  Span(0, 0, 0, 1)
+
+; ---------------------------------------------------------------------------
+; List helpers
+let list-nth[a](xs: List a, i: Int) -> Maybe a =
+  match (xs)
+    | [] -> None
+    | h :: rest ->
+      if (i <= 0) -> Some(h) | list-nth(rest, i - 1)
+
+let drop-list[a](xs: List a, n: Int) -> List a =
+  if (n <= 0) -> xs |
+  match (xs)
+    | [] -> []
+    | _ :: rest -> drop-list(rest, n - 1)
+
+let reverse-onto[a](xs: List a, acc: List a) -> List a =
+  match (xs)
+    | [] -> acc
+    | h :: rest -> reverse-onto(rest, h :: acc)
+
+let reverse-list[a](xs: List a) -> List a =
+  reverse-onto(xs, [])
+
+let list-length[a](xs: List a) -> Int =
+  match (xs)
+    | [] -> 0
+    | _ :: rest -> 1 + list-length(rest)
+
+let replace-at(xs: List Value, idx: Int, v: Value, i: Int) -> List Value =
+  match (xs)
+    | [] -> []
+    | h :: rest ->
+      if (i == idx) -> v :: rest | h :: replace-at(rest, idx, v, i + 1)
+
+let index-of-str(xs: List Str, s: Str, i: Int) -> Maybe Int =
+  match (xs)
+    | [] -> None
+    | x :: rest ->
+      if (x == s) -> Some(i) | index-of-str(rest, s, i + 1)
+
+let merge-map(base: Map Str Value, extra: Map Str Value) -> Map Str Value =
+  match (Map.to-list(extra))
+    | [] -> base
+    | (k, v) :: rest -> merge-map(Map.set(k, v, base), Map.from-list(rest))
+
+let map-find(entries: List (Value * Value), key: Value, ctors: Ctors) -> Maybe Value =
+  match (entries)
+    | [] -> None
+    | (k, v) :: rest ->
+      if (compare-value(ctors, k, key) == 0) -> Some(v) | map-find(rest, key, ctors)
+
+let map-insert-sorted(ctors: Ctors, entries: List (Value * Value), key: Value, val: Value) -> List (Value * Value) =
+  match (entries)
+    | [] -> [(key, val)]
+    | (k, v) :: rest ->
+      {
+        let c = compare-value(ctors, k, key)
+        if (c == 0) -> (key, val) :: rest | if (c > 0) -> (key, val) :: (k, v) :: rest | (k, v) :: map-insert-sorted(ctors, rest, key, val)
+      }
+
+let map-keys-list(entries: List (Value * Value)) -> List Value =
+  match (entries)
+    | [] -> []
+    | (k, _) :: rest -> k :: map-keys-list(rest)
+
+let values-to-cons-chain(xs: List Value) -> Value =
+  match (reverse-list(xs))
+    | [] -> VVariant("Nil", [])
+    | h :: rest -> cons-loop(h, rest)
+
+let cons-loop(acc: Value, xs: List Value) -> Value =
+  match (xs)
+    | [] -> acc
+    | h :: rest -> cons-loop(VVariant("Cons", [h, acc]), rest)
+
+let list-elems-of(v: Value) -> Maybe (List Value) =
+  match (v)
+    | VList(xs) -> Some(xs)
+    | VVariant("Nil", []) -> Some([])
+    | VVariant("Cons", [h, t]) ->
+      match (list-elems-of(t))
+        | Some(rest) -> Some(h :: rest)
+        | None -> None
+    | _ -> None
+
+; ---------------------------------------------------------------------------
+; Session state
+pub let session-new(loaded: TypeSession) -> Session {
+  let cs = ctors-new()
+  register-ctor!(cs, "Nil", "List", "variant", 0, [])
+  register-ctor!(cs, "Cons", "List", "variant", 2, [])
+  register-ctor!(cs, "None", "Maybe", "variant", 0, [])
+  register-ctor!(cs, "Some", "Maybe", "variant", 1, [])
+  register-ctor!(cs, "Ok", "Result", "variant", 1, [])
+  register-ctor!(cs, "Err", "Result", "variant", 1, [])
+  register-ctor!(cs, "NotFound", "IoError", "variant", 0, [])
+  register-ctor!(cs, "Permission", "IoError", "variant", 0, [])
+  register-ctor!(cs, "Exists", "IoError", "variant", 0, [])
+  register-ctor!(cs, "IsADirectory", "IoError", "variant", 0, [])
+  register-ctor!(cs, "NotADirectory", "IoError", "variant", 0, [])
+  register-ctor!(cs, "InvalidPath", "IoError", "variant", 0, [])
+  register-ctor!(cs, "TooLarge", "IoError", "variant", 0, [])
+  register-ctor!(cs, "Timeout", "IoError", "variant", 0, [])
+  register-ctor!(cs, "TlsVerifyFailed", "IoError", "variant", 0, [])
+  register-ctor!(cs, "Unsupported", "IoError", "variant", 0, [])
+  register-ctor!(cs, "TlsHandshakeFailed", "IoError", "variant", 0, [])
+  register-ctor!(cs, "Other", "IoError", "variant", 1, [])
+  register-ctor!(cs, "Exited", "ProcessError", "variant", 1, [])
+  register-ctor!(cs, "Signalled", "ProcessError", "variant", 1, [])
+  register-ctor!(cs, "SpawnOutput", "ProcessError", "variant", 3, [])
+  register-ctor!(cs, "NotExecutable", "ProcessError", "variant", 0, [])
+  register-ctor!(cs, "InvalidArgument", "ProcessError", "variant", 0, [])
+  register-ctor!(cs, "TooManyArguments", "ProcessError", "variant", 0, [])
+  Session(ref(Map.empty()), loaded, ref([]), ref([]), cs, ref([]))
+}
+
+pub let session-empty() -> Session =
+  session-new(type-session-new())
+
+let env-get(session: Session, name: Str) -> Maybe Value =
+  Map.lookup(name, deref(session.env))
+
+let env-set!(session: Session, name: Str, v: Value) -> Unit =
+  set!(session.env, Map.set(name, v, deref(session.env)))
+
+let defer-depth(session: Session) -> Int =
+  list-length(deref(session.defer-stack))
+
+let trim-defers(session: Session, old: Int) -> Unit {
+  let now = defer-depth(session)
+  if (now > old) -> set!(session.defer-stack, drop-list(deref(session.defer-stack), now - old))
+}
+
+let clear-defers!(session: Session) -> Unit =
+  set!(session.defer-stack, [])
+
+let closure-count(session: Session) -> Int =
+  list-length(deref(session.closures))
+
+let closure-at(session: Session, id: Int) -> Maybe Closure {
+  let xs = deref(session.closures)
+  let total = list-length(xs)
+  let idx = total - 1 - id
+  if (idx < 0 || idx >= total) -> None | list-nth(xs, idx)
+}
+
+let add-closure(session: Session, c: Closure) -> Int {
+  let id = closure-count(session)
+  set!(session.closures, c :: deref(session.closures))
+  id
+}
+
+let add-ref(session: Session, v: Value) -> Int {
+  let id = list-length(deref(session.refs))
+  set!(session.refs, v :: deref(session.refs))
+  id
+}
+
+let ref-at(session: Session, id: Int) -> Maybe Value {
+  let xs = deref(session.refs)
+  let total = list-length(xs)
+  let idx = total - 1 - id
+  if (idx < 0 || idx >= total) -> None | list-nth(xs, idx)
+}
+
+let set-ref-at(session: Session, id: Int, v: Value) -> Bool {
+  let xs = deref(session.refs)
+  let total = list-length(xs)
+  let idx = total - 1 - id
+  if (idx < 0 || idx >= total) -> false |
+  {
+    set!(session.refs, replace-at(xs, idx, v, 0))
+    true
+  }
+}
+
+; ---------------------------------------------------------------------------
+; Deferred bodies
+let run-defers-to(session: Session, old: Int) -> Result Unit ReplError =
+  if (defer-depth(session) <= old) -> Ok(()) |
+  match (deref(session.defer-stack))
+    | [] -> Ok(())
+    | d :: rest ->
+      {
+        set!(session.defer-stack, rest)
+        match (eval-expr(session, deferred-env(d), deferred-body(d)))
+          | Done(_) -> run-defers-to(session, old)
+          | EvReturn(_) -> run-defers-to(session, old)
+          | EvFail(e) ->
+            {
+              trim-defers(session, old)
+              Err(e)
+            }
+          | EvRecur(_) ->
+            {
+              trim-defers(session, old)
+              Err(mk-err(span-of(deferred-body(d)), "E_REPL_RUNTIME", "recur outside loop"))
+            }
+      }
+
+pub let run-deferred(session: Session) -> Result Unit ReplError =
+  run-defers-to(session, 0)
+
+; ---------------------------------------------------------------------------
+; Patterns
+let nilary-match(name: Str, val: Value, env: Map Str Value) -> Maybe (Map Str Value) =
+  match (val)
+    | VVariant(c, []) ->
+      if (c == name) -> Some(env) | None
+    | VRecord(r, []) ->
+      if (r == name) -> Some(env) | None
+    | _ -> None
+
+let match-sym-pat(session: Session, name: Str, val: Value, env: Map Str Value) -> Maybe (Map Str Value) =
+  if (name == "_") -> Some(env) |
+  match (ctor-info(session.ctors, name))
+    | Some(info) ->
+      if (repl-ctor-arity(info) == 0) -> nilary-match(name, val, env) | Some(Map.set(name, val, env))
+    | None -> Some(Map.set(name, val, env))
+
+let match-pattern(session: Session, pat: Ast, val: Value, env: Map Str Value) -> Maybe (Map Str Value) =
+  match (pat)
+    | SymNode("Nil", _) ->
+      match (val)
+        | VVariant("Nil", []) -> Some(env)
+        | VList([]) -> Some(env)
+        | _ -> None
+    | SymNode(name, _) -> match-sym-pat(session, name, val, env)
+    | IntNode(n, _) ->
+      match (val)
+        | VInt(m) ->
+          if (n == m) -> Some(env) | None
+        | _ -> None
+    | FloatNode(text, _) ->
+      match (Float.from-str(text))
+        | Some(f) ->
+          match (val)
+            | VFloat(g) ->
+              if (equal-value(VFloat(f), VFloat(g))) -> Some(env) | None
+            | _ -> None
+        | None -> None
+    | StrNode(s, _) ->
+      match (val)
+        | VStr(t) ->
+          if (s == t) -> Some(env) | None
+        | _ -> None
+    | BoolNode(b, _) ->
+      match (val)
+        | VBool(c) ->
+          if (b == c) -> Some(env) | None
+        | _ -> None
+    | BracketNode(ps, _) ->
+      match (list-elems-of(val))
+        | Some(vs) -> bind-pats(session, ps, vs, env)
+        | None -> None
+    | ParenNode(elems, _) ->
+      match (elems)
+        | [] ->
+          match (val)
+            | VUnit -> Some(env)
+            | _ -> None
+        | [SymNode("char", _), IntNode(n, _)] ->
+          match (val)
+            | VChar(c) ->
+              if (Char.to-code(c) == n) -> Some(env) | None
+            | _ -> None
+        | SymNode("tuple", _) :: ps ->
+          match (val)
+            | VTuple(vs) -> bind-pats(session, ps, vs, env)
+            | _ -> None
+        | SymNode(head, _) :: ps ->
+          match (val)
+            | VVariant(ctor, payloads) ->
+              if (ctor == head) -> bind-pats(session, ps, payloads, env) | None
+            | VRecord(name, fields) ->
+              if (name == head) -> bind-pats(session, ps, fields, env) | None
+            | _ -> None
+        | _ -> None
+
+let bind-pats(session: Session, pats: List Ast, vals: List Value, env: Map Str Value) -> Maybe (Map Str Value) =
+  match (pats, vals)
+    | ([], []) -> Some(env)
+    | (p :: ps, v :: vs) ->
+      match (match-pattern(session, p, v, env))
+        | Some(env2) -> bind-pats(session, ps, vs, env2)
+        | None -> None
+    | (_, _) -> None
+
+; ---------------------------------------------------------------------------
+; Closures
+let apply-closure(session: Session, id: Int, args: List Value, sp: Span) -> Step =
+  match (closure-at(session, id))
+    | None -> fail-runtime(sp, "unknown closure")
+    | Some(c) ->
+      if (list-length(closure-params(c)) != list-length(args)) -> fail-runtime(sp, String.concat("arity mismatch: expected ", String.concat(show(list-length(closure-params(c))), String.concat(", found ", show(list-length(args)))))) |
+      {
+        let locals = bind-params(closure-params(c), args, closure-env(c))
+        match (eval-expr(session, locals, closure-body(c)))
+          | Done(v) -> Done(v)
+          | EvReturn(v) -> Done(v)
+          | EvRecur(_) -> fail-runtime(sp, "recur outside loop")
+          | EvFail(e) -> EvFail(e)
+      }
+
+let bind-params(params: List Str, args: List Value, env: Map Str Value) -> Map Str Value =
+  match (params, args)
+    | ([], []) -> env
+    | (p :: ps, a :: as) -> bind-params(ps, as, Map.set(p, a, env))
+    | (_, _) -> env
+
+; ---------------------------------------------------------------------------
+; Argument evaluation
+let eval-args(session: Session, locals: Map Str Value, args: List Ast) -> ArgStep =
+  match (args)
+    | [] -> ArgsDone([])
+    | a :: rest ->
+      match (eval-expr(session, locals, a))
+        | Done(v) ->
+          match (eval-args(session, locals, rest))
+            | ArgsDone(vs) -> ArgsDone(v :: vs)
+            | ArgsReturn(v2) -> ArgsReturn(v2)
+            | ArgsRecur(vs) -> ArgsRecur(vs)
+            | ArgsFail(e) -> ArgsFail(e)
+        | EvReturn(v) -> ArgsReturn(v)
+        | EvRecur(vs) -> ArgsRecur(vs)
+        | EvFail(e) -> ArgsFail(e)
+
+; ---------------------------------------------------------------------------
+; Constructors and builtins
+let construct-value(session: Session, name: Str, args: List Value, sp: Span) -> Step =
+  match (ctor-info(session.ctors, name))
+    | Some(info) ->
+      if (list-length(args) != repl-ctor-arity(info)) -> fail-runtime(sp, String.concat("arity mismatch: expected ", String.concat(show(repl-ctor-arity(info)), String.concat(", found ", show(list-length(args)))))) | if (repl-ctor-kind(info) == "record") -> Done(VRecord(name, args)) | Done(VVariant(name, args))
+    | None -> fail-unsupported(sp, name)
+
+let ctor-maybe-value(session: Session, name: Str) -> Maybe Value =
+  match (ctor-info(session.ctors, name))
+    | Some(info) ->
+      if (repl-ctor-arity(info) == 0) ->
+        Some(
+          if (repl-ctor-kind(info) == "record") -> VRecord(name, []) | VVariant(name, [])
+        ) | None
+    | None -> None
+
+let is-unsupported-name(name: Str) -> Bool =
+  str-in(unsupported-primitives(), name) || starts-with-prefix("mn_", name)
+
+let apply-builtin(session: Session, name: Str, args: List Value, sp: Span) -> Step =
+  if (is-unsupported-name(name)) -> fail-unsupported(sp, name) |
+  match (name)
+    | "id" ->
+      match (args)
+        | [v] -> Done(v)
+        | _ -> fail-runtime(sp, "id expects one argument")
+    | "not" ->
+      match (args)
+        | [VBool(b)] -> Done(VBool(not(b)))
+        | _ -> fail-runtime(sp, "not expects a Bool")
+    | "min" ->
+      match (args)
+        | [VInt(a), VInt(b)] ->
+          Done(
+            VInt(
+              if (a < b) -> a | b
+            )
+          )
+        | _ -> fail-runtime(sp, "min expects two Ints")
+    | "max" ->
+      match (args)
+        | [VInt(a), VInt(b)] ->
+          Done(
+            VInt(
+              if (a > b) -> a | b
+            )
+          )
+        | _ -> fail-runtime(sp, "max expects two Ints")
+    | "abs" ->
+      match (args)
+        | [VInt(a)] ->
+          Done(
+            VInt(
+              if (a < 0) -> 0 - a | a
+            )
+          )
+        | [VFloat(f)] ->
+          Done(
+            VFloat(
+              if (compare(f, 0.0) < 0) -> f-(0.0, f) | f
+            )
+          )
+        | _ -> fail-runtime(sp, "abs expects one argument")
+    | "clamp" ->
+      match (args)
+        | [VInt(lo), VInt(hi), VInt(n)] ->
+          Done(
+            VInt(
+              if (n < lo) -> lo | if (n > hi) -> hi | n
+            )
+          )
+        | _ -> fail-runtime(sp, "clamp expects three Ints")
+    | "always" ->
+      match (args)
+        | [v] ->
+          {
+            let env = Map.set("__always", v, Map.empty())
+            let id = add-closure(session, Closure(["_"], SymNode("__always", zero-span()), env))
+            Done(VClosure(id))
+          }
+        | _ -> fail-runtime(sp, "always expects one argument")
+    | "+" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VInt(a + b))
+        | _ -> fail-runtime(sp, "+ expects two Ints")
+    | "-" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VInt(a - b))
+        | _ -> fail-runtime(sp, "- expects two Ints")
+    | "*" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VInt(a * b))
+        | _ -> fail-runtime(sp, "* expects two Ints")
+    | "/" ->
+      match (args)
+        | [VInt(a), VInt(b)] ->
+          if (b == 0) -> fail-runtime(sp, "division by zero") | Done(VInt(a / b))
+        | _ -> fail-runtime(sp, "/ expects two Ints")
+    | "%" ->
+      match (args)
+        | [VInt(a), VInt(b)] ->
+          if (b == 0) -> fail-runtime(sp, "division by zero") | Done(VInt(a % b))
+        | _ -> fail-runtime(sp, "% expects two Ints")
+    | "<" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VBool(a < b))
+        | [VFloat(a), VFloat(b)] -> Done(VBool(compare(a, b) < 0))
+        | [VChar(a), VChar(b)] -> Done(VBool(compare(a, b) < 0))
+        | [VStr(a), VStr(b)] -> Done(VBool(compare(a, b) < 0))
+        | _ -> fail-runtime(sp, "< expects two orderable values")
+    | ">" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VBool(a > b))
+        | [VFloat(a), VFloat(b)] -> Done(VBool(compare(a, b) > 0))
+        | [VChar(a), VChar(b)] -> Done(VBool(compare(a, b) > 0))
+        | [VStr(a), VStr(b)] -> Done(VBool(compare(a, b) > 0))
+        | _ -> fail-runtime(sp, "> expects two orderable values")
+    | "<=" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VBool(a <= b))
+        | [VFloat(a), VFloat(b)] -> Done(VBool(compare(a, b) <= 0))
+        | [VChar(a), VChar(b)] -> Done(VBool(compare(a, b) <= 0))
+        | [VStr(a), VStr(b)] -> Done(VBool(compare(a, b) <= 0))
+        | _ -> fail-runtime(sp, "<= expects two orderable values")
+    | ">=" ->
+      match (args)
+        | [VInt(a), VInt(b)] -> Done(VBool(a >= b))
+        | [VFloat(a), VFloat(b)] -> Done(VBool(compare(a, b) >= 0))
+        | [VChar(a), VChar(b)] -> Done(VBool(compare(a, b) >= 0))
+        | [VStr(a), VStr(b)] -> Done(VBool(compare(a, b) >= 0))
+        | _ -> fail-runtime(sp, ">= expects two orderable values")
+    | "=" ->
+      match (args)
+        | [a, b] -> Done(VBool(equal-value(a, b)))
+        | _ -> fail-runtime(sp, "= expects two arguments")
+    | "compare" ->
+      match (args)
+        | [a, b] -> Done(VInt(compare-value(session.ctors, a, b)))
+        | _ -> fail-runtime(sp, "compare expects two arguments")
+    | "show" ->
+      match (args)
+        | [v] ->
+          match (show-value(v))
+            | Ok(s) -> Done(VStr(s))
+            | Err(e) -> fail-runtime(sp, e)
+        | _ -> fail-runtime(sp, "show expects one argument")
+    | "show-char" ->
+      match (args)
+        | [VChar(c)] -> Done(VStr(show(c)))
+        | _ -> fail-runtime(sp, "show-char expects a Char")
+    | "print-text" ->
+      match (args)
+        | [VStr(s)] ->
+          {
+            print(s)
+            Done(VUnit)
+          }
+        | [v] ->
+          match (show-value(v))
+            | Ok(s) ->
+              {
+                print(s)
+                Done(VUnit)
+              }
+            | Err(e) -> fail-runtime(sp, e)
+        | _ -> fail-runtime(sp, "print-text expects one argument")
+    | "print" -> write-values(args, false, sp)
+    | "println" -> write-values(args, true, sp)
+    | "f+" ->
+      match (args)
+        | [VFloat(a), VFloat(b)] -> Done(VFloat(f+(a, b)))
+        | _ -> fail-runtime(sp, "f+ expects two Floats")
+    | "f-" ->
+      match (args)
+        | [VFloat(a), VFloat(b)] -> Done(VFloat(f-(a, b)))
+        | _ -> fail-runtime(sp, "f- expects two Floats")
+    | "f*" ->
+      match (args)
+        | [VFloat(a), VFloat(b)] -> Done(VFloat(f*(a, b)))
+        | _ -> fail-runtime(sp, "f* expects two Floats")
+    | "f/" ->
+      match (args)
+        | [VFloat(a), VFloat(b)] -> Done(VFloat(f/(a, b)))
+        | _ -> fail-runtime(sp, "f/ expects two Floats")
+    | "ref" ->
+      match (args)
+        | [v] -> Done(VRef(add-ref(session, v)))
+        | _ -> fail-runtime(sp, "ref expects one argument")
+    | "deref" ->
+      match (args)
+        | [VRef(id)] ->
+          match (ref-at(session, id))
+            | Some(v) -> Done(v)
+            | None -> fail-runtime(sp, "deref of non-ref")
+        | _ -> fail-runtime(sp, "deref of non-ref")
+    | "set!" ->
+      match (args)
+        | [VRef(id), v] ->
+          if (set-ref-at(session, id, v)) -> Done(VUnit) | fail-runtime(sp, "set! of unknown ref")
+        | _ -> fail-runtime(sp, "set! expects a Ref and a value")
+    | "str-byte-length" ->
+      match (args)
+        | [VStr(s)] -> Done(VInt(String.length(s)))
+        | _ -> fail-runtime(sp, "str-byte-length expects a Str")
+    | "str-byte" ->
+      match (args)
+        | [VStr(s), VInt(i)] -> Done(VInt(String.byte(i, s)))
+        | _ -> fail-runtime(sp, "str-byte expects a Str and Int")
+    | "string-byte" ->
+      match (args)
+        | [VInt(i), VStr(s)] -> Done(VInt(String.byte(i, s)))
+        | _ -> fail-runtime(sp, "string-byte expects an Int and Str")
+    | "str-slice" ->
+      match (args)
+        | [VStr(s), VInt(start), VInt(len)] -> Done(VStr(String.slice(start, len, s)))
+        | _ -> fail-runtime(sp, "str-slice expects Str, Int, Int")
+    | "string-slice" ->
+      match (args)
+        | [VInt(start), VInt(len), VStr(s)] -> Done(VStr(String.slice(start, len, s)))
+        | _ -> fail-runtime(sp, "string-slice expects Int, Int, Str")
+    | "str-concat" -> concat-strings(args, sp)
+    | "char->str" ->
+      match (args)
+        | [VChar(c)] -> Done(VStr(String.from-char(c)))
+        | _ -> fail-runtime(sp, "char->str expects a Char")
+    | "char-code" ->
+      match (args)
+        | [VChar(c)] -> Done(VInt(Char.to-code(c)))
+        | _ -> fail-runtime(sp, "char-code expects a Char")
+    | "char-from-code" ->
+      match (args)
+        | [VInt(n)] ->
+          match (Char.from-code(n))
+            | Some(c) -> Done(VVariant("Some", [VChar(c)]))
+            | None -> Done(VVariant("None", []))
+        | _ -> fail-runtime(sp, "char-from-code expects an Int")
+    | "map-new" -> Done(VMap([]))
+    | "map-set" ->
+      match (args)
+        | [VMap(entries), k, v] -> Done(VMap(map-insert-sorted(session.ctors, entries, k, v)))
+        | _ -> fail-runtime(sp, "map-set expects a Map, key, and value")
+    | "map-get" ->
+      match (args)
+        | [VMap(entries), k] ->
+          match (map-find(entries, k, session.ctors))
+            | Some(v) -> Done(VVariant("Some", [v]))
+            | None -> Done(VVariant("None", []))
+        | _ -> fail-runtime(sp, "map-get expects a Map and key")
+    | "map-has" ->
+      match (args)
+        | [VMap(entries), k] ->
+          match (map-find(entries, k, session.ctors))
+            | Some(_) -> Done(VBool(true))
+            | None -> Done(VBool(false))
+        | _ -> fail-runtime(sp, "map-has expects a Map and key")
+    | "map-size" ->
+      match (args)
+        | [VMap(entries)] -> Done(VInt(list-length(entries)))
+        | _ -> fail-runtime(sp, "map-size expects a Map")
+    | "map-keys" ->
+      match (args)
+        | [VMap(entries)] -> Done(values-to-cons-chain(map-keys-list(entries)))
+        | _ -> fail-runtime(sp, "map-keys expects a Map")
+    | "sb-new" -> Done(VBuf(Buf.new()))
+    | "sb-append!" ->
+      match (args)
+        | [VBuf(sb), VStr(s)] ->
+          {
+            Buf.append!(sb, s)
+            Done(VUnit)
+          }
+        | _ -> fail-runtime(sp, "sb-append! expects a StringBuffer and Str")
+    | "sb-append-byte!" ->
+      match (args)
+        | [VBuf(sb), VInt(b)] ->
+          {
+            Buf.append-byte!(sb, b)
+            Done(VUnit)
+          }
+        | _ -> fail-runtime(sp, "sb-append-byte! expects a StringBuffer and Int")
+    | "sb-length" ->
+      match (args)
+        | [VBuf(sb)] -> Done(VInt(Buf.length(sb)))
+        | _ -> fail-runtime(sp, "sb-length expects a StringBuffer")
+    | "sb-clear!" ->
+      match (args)
+        | [VBuf(sb)] ->
+          {
+            Buf.clear!(sb)
+            Done(VUnit)
+          }
+        | _ -> fail-runtime(sp, "sb-clear! expects a StringBuffer")
+    | "sb-to-str" ->
+      match (args)
+        | [VBuf(sb)] -> Done(VStr(Buf.to-str(sb)))
+        | _ -> fail-runtime(sp, "sb-to-str expects a StringBuffer")
+    | "sb-take-str!" ->
+      match (args)
+        | [VBuf(sb)] -> Done(VStr(Buf.take-str!(sb)))
+        | _ -> fail-runtime(sp, "sb-take-str! expects a StringBuffer")
+    | "parse-decimal" ->
+      match (args)
+        | [VStr(s)] -> Done(VFloat(float-parse-text(s)))
+        | _ -> fail-runtime(sp, "parse-decimal expects a Str")
+    | "is-nan" ->
+      match (args)
+        | [VFloat(f)] -> Done(VBool(Float.is-nan(f)))
+        | _ -> fail-runtime(sp, "is-nan expects a Float")
+    | "is-infinite" ->
+      match (args)
+        | [VFloat(f)] -> Done(VBool(Float.is-infinite(f)))
+        | _ -> fail-runtime(sp, "is-infinite expects a Float")
+    | "sqrt" ->
+      match (args)
+        | [VFloat(f)] -> Done(VFloat(Float.sqrt(f)))
+        | _ -> fail-runtime(sp, "sqrt expects a Float")
+    | "floor" ->
+      match (args)
+        | [VFloat(f)] -> Done(VFloat(Float.floor(f)))
+        | _ -> fail-runtime(sp, "floor expects a Float")
+    | "ceil" ->
+      match (args)
+        | [VFloat(f)] -> Done(VFloat(Float.ceil(f)))
+        | _ -> fail-runtime(sp, "ceil expects a Float")
+    | "round" ->
+      match (args)
+        | [VFloat(f)] -> Done(VFloat(Float.round(f)))
+        | _ -> fail-runtime(sp, "round expects a Float")
+    | "trunc" ->
+      match (args)
+        | [VFloat(f)] -> Done(VFloat(Float.trunc(f)))
+        | _ -> fail-runtime(sp, "trunc expects a Float")
+    | "to-int-trunc" ->
+      match (args)
+        | [VFloat(f)] ->
+          match (Float.to-int(f))
+            | Some(n) -> Done(VInt(n))
+            | None -> Done(VInt(0))
+        | _ -> fail-runtime(sp, "to-int-trunc expects a Float")
+    | "slot" ->
+      match (args)
+        | [VTuple(fields), VInt(i)] -> slot-field(fields, i, sp)
+        | [VRecord(_, fields), VInt(i)] -> slot-field(fields, i, sp)
+        | _ -> fail-runtime(sp, "slot expects a product and index")
+    | _ -> fail-unsupported(sp, name)
+
+let float-parse-text(s: Str) -> Float =
+  match (Float.from-str(s))
+    | Some(f) -> f
+    | None -> 0.0
+
+let slot-field(fields: List Value, i: Int, sp: Span) -> Step =
+  if (i < 0 || i >= list-length(fields)) -> fail-runtime(sp, "slot index out of range") |
+  match (list-nth(fields, i))
+    | Some(v) -> Done(v)
+    | None -> fail-runtime(sp, "slot index out of range")
+
+let concat-strings(args: List Value, sp: Span) -> Step =
+  match (args)
+    | [] -> fail-runtime(sp, "str-concat expects at least one argument")
+    | VStr(s) :: rest -> str-concat-loop(s, rest, sp)
+    | _ -> fail-runtime(sp, "str-concat expects Strs")
+
+let str-concat-loop(acc: Str, args: List Value, sp: Span) -> Step =
+  match (args)
+    | [] -> Done(VStr(acc))
+    | VStr(s) :: rest -> str-concat-loop(String.concat(acc, s), rest, sp)
+    | _ -> fail-runtime(sp, "str-concat expects Strs")
+
+let write-values(args: List Value, newline: Bool, sp: Span) -> Step =
+  match (write-value-loop(args, sp))
+    | Ok(_) ->
+      if (newline) ->
+        {
+          println("")
+          Done(VUnit)
+        } | Done(VUnit)
+    | Err(e) -> EvFail(e)
+
+let write-value-loop(args: List Value, sp: Span) -> Result Unit ReplError =
+  match (args)
+    | [] -> Ok(())
+    | v :: rest ->
+      match (v)
+        | VStr(s) ->
+          {
+            print(s)
+            write-value-loop(rest, sp)
+          }
+        | _ ->
+          match (show-value(v))
+            | Ok(s) ->
+              {
+                print(s)
+                write-value-loop(rest, sp)
+              }
+            | Err(e) -> Err(mk-err(sp, "E_REPL_RUNTIME", e))
+
+; ---------------------------------------------------------------------------
+; Core forms
+let eval-expr(session: Session, locals: Map Str Value, expr: Ast) -> Step =
+  match (expr)
+    | IntNode(n, _) -> Done(VInt(n))
+    | FloatNode(text, sp) ->
+      match (Float.from-str(text))
+        | Some(f) -> Done(VFloat(f))
+        | None -> fail-runtime(sp, "invalid float literal")
+    | StrNode(s, _) -> Done(VStr(s))
+    | BoolNode(b, _) -> Done(VBool(b))
+    | BracketNode(xs, _) -> eval-list-literal(session, locals, xs)
+    | SymNode(name, sp) -> eval-sym(session, locals, name, sp)
+    | ParenNode(elems, sp) ->
+      match (elems)
+        | [] -> Done(VUnit)
+        | SymNode(head, _) :: args -> eval-head-form(session, locals, head, args, sp)
+        | _ -> eval-call-expression(session, locals, elems, sp)
+
+let eval-sym(session: Session, locals: Map Str Value, name: Str, sp: Span) -> Step =
+  match (Map.lookup(name, locals))
+    | Some(v) -> Done(v)
+    | None ->
+      match (env-get(session, name))
+        | Some(v) -> Done(v)
+        | None ->
+          match (ctor-maybe-value(session, name))
+            | Some(v) -> Done(v)
+            | None -> Done(VBuiltin(name))
+
+let eval-call-expression(session: Session, locals: Map Str Value, elems: List Ast, sp: Span) -> Step =
+  match (elems)
+    | callee :: args ->
+      match (eval-expr(session, locals, callee))
+        | Done(f) -> eval-call-with-head(session, locals, f, args, sp)
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | [] -> Done(VUnit)
+
+let eval-list-literal(session: Session, locals: Map Str Value, xs: List Ast) -> Step =
+  match (eval-args(session, locals, xs))
+    | ArgsDone(vs) -> Done(values-to-cons-chain(vs))
+    | ArgsReturn(v) -> EvReturn(v)
+    | ArgsRecur(vs) -> EvRecur(vs)
+    | ArgsFail(e) -> EvFail(e)
+
+let eval-call-with-head(session: Session, locals: Map Str Value, f: Value, args: List Ast, sp: Span) -> Step =
+  match (eval-args(session, locals, args))
+    | ArgsDone(vs) -> apply-value(session, f, vs, sp)
+    | ArgsReturn(v) -> EvReturn(v)
+    | ArgsRecur(vs) -> EvRecur(vs)
+    | ArgsFail(e) -> EvFail(e)
+
+let apply-value(session: Session, f: Value, args: List Value, sp: Span) -> Step =
+  match (f)
+    | VClosure(id) -> apply-closure(session, id, args, sp)
+    | VBuiltin(name) ->
+      match (ctor-info(session.ctors, name))
+        | Some(_) -> construct-value(session, name, args, sp)
+        | None -> apply-builtin(session, name, args, sp)
+    | _ -> fail-runtime(sp, "value is not callable")
+
+let eval-head-form(session: Session, locals: Map Str Value, head: Str, args: List Ast, sp: Span) -> Step =
+  match (head)
+    | "let" -> eval-let-expr(session, locals, args, sp)
+    | "do" -> eval-do(session, locals, args)
+    | "if" -> eval-if(session, locals, args, sp)
+    | "fn" -> eval-fn(session, locals, args, sp)
+    | "match" -> eval-match-form(session, locals, args, sp)
+    | "loop" -> eval-loop(session, locals, args, sp)
+    | "recur" -> eval-recur-form(session, locals, args)
+    | "return" -> eval-return-form(session, locals, args, sp)
+    | "defer" -> eval-defer-form(session, locals, args, sp)
+    | "project" -> eval-project-form(session, locals, args, sp)
+    | "slot" -> eval-slot-form(session, locals, args, sp)
+    | "tuple" -> eval-tuple-form(session, locals, args, sp)
+    | "?" -> eval-ques-form(session, locals, args, sp)
+    | "??" -> eval-coalesce-form(session, locals, args, sp)
+    | "panic" -> eval-panic-form(session, locals, args, sp)
+    | "char" -> eval-char-form(session, locals, args, sp)
+    | "quote" -> eval-quote-form(session, locals, args, sp)
+    | "and" -> eval-and-or-form(session, locals, args, sp, true)
+    | "or" -> eval-and-or-form(session, locals, args, sp, false)
+    | "cond" -> fail-unsupported(sp, "cond")
+    | "when" -> fail-unsupported(sp, "when")
+    | "while" -> fail-unsupported(sp, "while")
+    | "mmatch" -> fail-unsupported(sp, "mmatch")
+    | "defn" -> fail-unsupported(sp, "defn in expression position")
+    | "defrec" -> fail-unsupported(sp, "defrec in expression position")
+    | "variant" -> fail-unsupported(sp, "variant in expression position")
+    | "pub" -> fail-unsupported(sp, "pub in expression position")
+    | "import" -> fail-unsupported(sp, "import in expression position")
+    | "extern" -> fail-unsupported(sp, "extern in expression position")
+    | "runtime" -> fail-unsupported(sp, "runtime in expression position")
+    | "alias" -> Done(VUnit)
+    | _ -> eval-head-call(session, locals, head, args, sp)
+
+let eval-head-call(session: Session, locals: Map Str Value, head: Str, args: List Ast, sp: Span) -> Step =
+  match (Map.lookup(head, locals))
+    | Some(f) -> eval-call-with-head(session, locals, f, args, sp)
+    | None ->
+      match (env-get(session, head))
+        | Some(f) -> eval-call-with-head(session, locals, f, args, sp)
+        | None ->
+          match (ctor-info(session.ctors, head))
+            | Some(info) ->
+              if (repl-ctor-arity(info) == 0) ->
+                Done(
+                  if (repl-ctor-kind(info) == "record") -> VRecord(head, []) | VVariant(head, [])
+                ) | eval-call-with-head(session, locals, VBuiltin(head), args, sp)
+            | None ->
+              if (is-unsupported-name(head)) -> fail-unsupported(sp, head) | eval-call-with-head(session, locals, VBuiltin(head), args, sp)
+
+; ---------------------------------------------------------------------------
+; Form helpers
+let eval-if(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [cond-ast, then-ast] ->
+      match (eval-expr(session, locals, cond-ast))
+        | Done(VBool(true)) -> eval-expr(session, locals, then-ast)
+        | Done(VBool(false)) -> Done(VUnit)
+        | Done(_) -> fail-runtime(sp, "if condition is not a Bool")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | [cond-ast, then-ast, else-ast] ->
+      match (eval-expr(session, locals, cond-ast))
+        | Done(VBool(true)) -> eval-expr(session, locals, then-ast)
+        | Done(VBool(false)) -> eval-expr(session, locals, else-ast)
+        | Done(_) -> fail-runtime(sp, "if condition is not a Bool")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "if expects a condition and a branch")
+
+let eval-let-expr(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [binder, expr] -> eval-let-bind-expr(session, locals, binder, expr, [], sp)
+    | binder :: expr :: rest -> eval-let-bind-expr(session, locals, binder, expr, rest, sp)
+    | _ -> fail-runtime(sp, "let expects a binder and expression")
+
+let eval-let-bind-expr(session: Session, locals: Map Str Value, binder: Ast, expr: Ast, rest: List Ast, sp: Span) -> Step =
+  match (eval-expr(session, locals, expr))
+    | Done(v) ->
+      match (match-pattern(session, binder, v, locals))
+        | Some(locals2) ->
+          if (rest == []) -> Done(v) | eval-forms-raw(session, locals2, rest)
+        | None -> fail-runtime(sp, "let pattern did not match")
+    | EvReturn(v) -> EvReturn(v)
+    | EvRecur(vs) -> EvRecur(vs)
+    | EvFail(e) -> EvFail(e)
+
+let eval-forms-raw(session: Session, locals: Map Str Value, forms: List Ast) -> Step =
+  match (forms)
+    | [] -> Done(VUnit)
+    | f :: rest ->
+      match (f)
+        | ParenNode(SymNode("let", _) :: binder :: expr :: [], _) ->
+          match (eval-expr(session, locals, expr))
+            | Done(v) ->
+              match (match-pattern(session, binder, v, locals))
+                | Some(locals2) ->
+                  if (rest == []) -> Done(v) | eval-forms-raw(session, locals2, rest)
+                | None -> fail-runtime(span-of(f), "let pattern did not match")
+            | EvReturn(v) -> EvReturn(v)
+            | EvRecur(vs) -> EvRecur(vs)
+            | EvFail(e) -> EvFail(e)
+        | _ ->
+          match (eval-expr(session, locals, f))
+            | Done(v) ->
+              if (rest == []) -> Done(v) | eval-forms-raw(session, locals, rest)
+            | EvReturn(v) -> EvReturn(v)
+            | EvRecur(vs) -> EvRecur(vs)
+            | EvFail(e) -> EvFail(e)
+
+let eval-do(session: Session, locals: Map Str Value, forms: List Ast) -> Step {
+  let old = defer-depth(session)
+  eval-seq(session, locals, forms, old)
+}
+
+let leave-block(session: Session, old: Int, step: Step) -> Step =
+  match (step)
+    | EvFail(_) ->
+      {
+        trim-defers(session, old)
+        step
+      }
+    | _ ->
+      match (run-defers-to(session, old))
+        | Ok(_) -> step
+        | Err(e) -> EvFail(e)
+
+let eval-seq(session: Session, locals: Map Str Value, forms: List Ast, old: Int) -> Step =
+  match (forms)
+    | [] -> leave-block(session, old, Done(VUnit))
+    | f :: rest ->
+      match (f)
+        | ParenNode(SymNode("let", _) :: binder :: expr :: [], _) ->
+          match (eval-expr(session, locals, expr))
+            | Done(v) ->
+              match (match-pattern(session, binder, v, locals))
+                | Some(locals2) ->
+                  if (rest == []) -> leave-block(session, old, Done(v)) | eval-seq(session, locals2, rest, old)
+                | None -> leave-block(session, old, fail-runtime(span-of(f), "let pattern did not match"))
+            | EvReturn(v) -> leave-block(session, old, EvReturn(v))
+            | EvRecur(vs) -> leave-block(session, old, EvRecur(vs))
+            | EvFail(e) -> leave-block(session, old, EvFail(e))
+        | _ ->
+          match (eval-expr(session, locals, f))
+            | Done(v) ->
+              if (rest == []) -> leave-block(session, old, Done(v)) | eval-seq(session, locals, rest, old)
+            | EvReturn(v) -> leave-block(session, old, EvReturn(v))
+            | EvRecur(vs) -> leave-block(session, old, EvRecur(vs))
+            | EvFail(e) -> leave-block(session, old, EvFail(e))
+
+let eval-fn(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | params-ast :: rest ->
+      match (paren-elems(params-ast))
+        | None -> fail-runtime(sp, "fn expects parameters")
+        | Some(param-asts) ->
+          match (param-names-of(param-asts))
+            | None -> fail-runtime(sp, "invalid fn parameters")
+            | Some(params) ->
+              {
+                let body-forms = fn-body-forms(rest)
+                let body = build-body(body-forms, sp)
+                let id = add-closure(session, Closure(params, body, locals))
+                Done(VClosure(id))
+              }
+    | [] -> fail-runtime(sp, "fn expects parameters")
+
+let fn-body-forms(rest: List Ast) -> List Ast =
+  match (rest)
+    | [] -> []
+    | arrow :: _ret :: body ->
+      if (is-sym-ast(arrow, "->")) -> body | rest
+    | _ -> rest
+
+let build-body(forms: List Ast, sp: Span) -> Ast =
+  match (forms)
+    | [] -> ParenNode([], sp)
+    | [b] -> b
+    | b :: rest -> ParenNode(SymNode("do", sp) :: b :: rest, sp)
+
+let param-name-of(ast: Ast) -> Maybe Str =
+  match (ast)
+    | SymNode(n, _) -> Some(strip-colon(n))
+    | ParenNode(SymNode(n, _) :: _, _) -> Some(strip-colon(n))
+    | _ -> None
+
+let param-names-of(ps: List Ast) -> Maybe (List Str) =
+  match (ps)
+    | [] -> Some([])
+    | p :: rest ->
+      match (param-name-of(p))
+        | Some(n) ->
+          match (param-names-of(rest))
+            | Some(ns) -> Some(n :: ns)
+            | None -> None
+        | None -> None
+
+let split-at-arrow(xs: List Ast) -> Maybe (List Ast * List Ast) =
+  match (xs)
+    | [] -> None
+    | x :: rest ->
+      if (is-sym-ast(x, "->")) -> Some(([], rest)) |
+      match (split-at-arrow(rest))
+        | Some(pair) -> Some((x :: pair.1, pair.2))
+        | None -> None
+
+let defn-parts(rest: List Ast) -> Maybe (List Ast * List Ast) =
+  match (split-at-arrow(rest))
+    | Some(pair) ->
+      match (pair.2)
+        | _ret :: body -> Some((pair.1, body))
+        | [] -> Some((pair.1, []))
+    | None ->
+      match (reverse-list(rest))
+        | body :: rev-params -> Some((reverse-list(rev-params), [body]))
+        | [] -> Some(([], []))
+
+let defn-name-of(ast: Ast) -> Maybe Str =
+  match (ast)
+    | SymNode(n, _) -> Some(n)
+    | ParenNode(SymNode(n, _) :: _, _) -> Some(n)
+    | _ -> None
+
+let eval-defn-top(session: Session, name-ast: Ast, rest: List Ast, sp: Span) -> Step =
+  match (defn-name-of(name-ast))
+    | None -> fail-runtime(sp, "invalid defn name")
+    | Some(name) ->
+      match (defn-parts(rest))
+        | None -> fail-runtime(sp, "invalid defn")
+        | Some(parts) ->
+          match (param-names-of(parts.1))
+            | None -> fail-runtime(sp, "invalid defn parameters")
+            | Some(params) ->
+              {
+                let body = build-body(parts.2, sp)
+                let id = add-closure(session, Closure(params, body, Map.empty()))
+                env-set!(session, name, VClosure(id))
+                Done(VUnit)
+              }
+
+let eval-match-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | subject :: arms ->
+      match (eval-expr(session, locals, subject))
+        | Done(v) -> eval-match-arms(session, locals, v, arms, sp)
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | [] -> fail-runtime(sp, "match expects a subject")
+
+let eval-match-arms(session: Session, locals: Map Str Value, value: Value, arms: List Ast, sp: Span) -> Step =
+  match (arms)
+    | [] -> fail-runtime(sp, "non-exhaustive match")
+    | pat :: rest ->
+      match (rest)
+        | [] -> fail-runtime(sp, "match arm missing body")
+        | body :: rest2 ->
+          match (pat)
+            | ParenNode([SymNode("guard", _), inner-pat, guard-expr], _) ->
+              match (match-pattern(session, inner-pat, value, locals))
+                | None -> eval-match-arms(session, locals, value, rest2, sp)
+                | Some(locals2) ->
+                  match (eval-expr(session, locals2, guard-expr))
+                    | Done(VBool(true)) -> eval-expr(session, locals2, body)
+                    | Done(VBool(false)) -> eval-match-arms(session, locals, value, rest2, sp)
+                    | Done(_) -> fail-runtime(span-of(guard-expr), "match guard is not a Bool")
+                    | EvReturn(v) -> EvReturn(v)
+                    | EvRecur(vs) -> EvRecur(vs)
+                    | EvFail(e) -> EvFail(e)
+            | _ ->
+              match (match-pattern(session, pat, value, locals))
+                | Some(locals2) -> eval-expr(session, locals2, body)
+                | None -> eval-match-arms(session, locals, value, rest2, sp)
+
+let eval-recur-form(session: Session, locals: Map Str Value, args: List Ast) -> Step =
+  match (eval-args(session, locals, args))
+    | ArgsDone(vs) -> EvRecur(vs)
+    | ArgsReturn(v) -> EvReturn(v)
+    | ArgsRecur(vs) -> EvRecur(vs)
+    | ArgsFail(e) -> EvFail(e)
+
+let eval-return-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [] -> EvReturn(VUnit)
+    | [a] ->
+      match (eval-expr(session, locals, a))
+        | Done(v) -> EvReturn(v)
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "return expects at most one expression")
+
+let eval-defer-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [body] ->
+      {
+        set!(session.defer-stack, Deferred(body, locals) :: deref(session.defer-stack))
+        Done(VUnit)
+      }
+    | _ -> fail-runtime(sp, "defer expects one expression")
+
+let eval-loop(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [init-ast, body] -> eval-loop-init(session, locals, init-ast, body, sp)
+    | _ -> fail-runtime(sp, "loop expects bindings and a body")
+
+let eval-loop-init(session: Session, locals: Map Str Value, init-ast: Ast, body: Ast, sp: Span) -> Step =
+  match (paren-elems(init-ast))
+    | None -> fail-runtime(sp, "loop expects bindings")
+    | Some(bindings) ->
+      match (loop-collect-bindings(session, locals, bindings))
+        | Err(e) -> EvFail(e)
+        | Ok(pairs) ->
+          {
+            let names = loop-names(pairs)
+            let cur = bind-loop-vars(locals, pairs)
+            eval-loop-run(session, locals, names, cur, body, sp)
+          }
+
+let loop-collect-bindings(session: Session, locals: Map Str Value, bindings: List Ast) -> Result (List (Str * Value)) ReplError =
+  match (bindings)
+    | [] -> Ok([])
+    | b :: rest ->
+      match (paren-elems(b))
+        | Some(name-ast :: expr :: _) ->
+          match (ast-sym(name-ast))
+            | Some(n) ->
+              match (eval-expr(session, locals, expr))
+                | Done(v) ->
+                  match (loop-collect-bindings(session, locals, rest))
+                    | Ok(rest-vals) -> Ok((n, v) :: rest-vals)
+                    | Err(e) -> Err(e)
+                | EvFail(e) -> Err(e)
+                | EvReturn(_) -> Err(mk-err(span-of(b), "E_REPL_RUNTIME", "return inside loop initializer"))
+                | EvRecur(_) -> Err(mk-err(span-of(b), "E_REPL_RUNTIME", "recur outside loop"))
+            | None -> Err(mk-err(span-of(b), "E_REPL_RUNTIME", "invalid loop binding"))
+        | _ -> Err(mk-err(span-of(b), "E_REPL_RUNTIME", "invalid loop binding"))
+
+let loop-names(pairs: List (Str * Value)) -> List Str =
+  match (pairs)
+    | [] -> []
+    | (n, _) :: rest -> n :: loop-names(rest)
+
+let bind-loop-vars(locals: Map Str Value, pairs: List (Str * Value)) -> Map Str Value =
+  match (pairs)
+    | [] -> locals
+    | (n, v) :: rest -> bind-loop-vars(Map.set(n, v, locals), rest)
+
+let rebind-loop-vars(locals: Map Str Value, names: List Str, vals: List Value) -> Result (Map Str Value) ReplError =
+  match (names, vals)
+    | ([], _) -> Ok(locals)
+    | (n :: ns, v :: vs) ->
+      match (rebind-loop-vars(locals, ns, vs))
+        | Ok(m) -> Ok(Map.set(n, v, m))
+        | Err(e) -> Err(e)
+    | (_ :: _, []) -> Err(ReplError(zero-span(), "E_REPL_RUNTIME", "recur arity mismatch", None, ""))
+
+let eval-loop-run(session: Session, base: Map Str Value, names: List Str, cur: Map Str Value, body: Ast, sp: Span) -> Step =
+  match (eval-expr(session, cur, body))
+    | Done(v) -> Done(v)
+    | EvReturn(v) -> EvReturn(v)
+    | EvFail(e) -> EvFail(e)
+    | EvRecur(vals) ->
+      match (rebind-loop-vars(base, names, vals))
+        | Ok(next) -> eval-loop-run(session, base, names, next, body, sp)
+        | Err(e) -> EvFail(e)
+
+let eval-set-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [target, value-ast] ->
+      match (eval-expr(session, locals, target))
+        | Done(VRef(id)) ->
+          match (eval-expr(session, locals, value-ast))
+            | Done(v) ->
+              if (set-ref-at(session, id, v)) -> Done(VUnit) | fail-runtime(sp, "set! of unknown ref")
+            | EvReturn(v) -> EvReturn(v)
+            | EvRecur(vs) -> EvRecur(vs)
+            | EvFail(e) -> EvFail(e)
+        | Done(_) -> fail-runtime(sp, "set! expects a Ref")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "set! expects a ref and a value")
+
+let eval-project-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [obj, field] ->
+      match (eval-expr(session, locals, obj))
+        | Done(v) ->
+          match (field)
+            | IntNode(n, _) -> project-int(v, n, sp)
+            | SymNode(name, _) -> project-name(session, v, name, sp)
+            | _ -> fail-runtime(sp, "invalid project field")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "project expects an object and field")
+
+let project-int(v: Value, n: Int, sp: Span) -> Step =
+  if (n < 1) -> fail-runtime(sp, "tuple index out of range") |
+  match (v)
+    | VTuple(fields) ->
+      if (n > list-length(fields)) -> fail-runtime(sp, "tuple index out of range") |
+      match (list-nth(fields, n - 1))
+        | Some(v2) -> Done(v2)
+        | None -> fail-runtime(sp, "tuple index out of range")
+    | _ -> fail-runtime(sp, "cannot project from a non-tuple")
+
+let project-name(session: Session, v: Value, name: Str, sp: Span) -> Step =
+  match (v)
+    | VRecord(rname, fields) ->
+      match (ctor-info(session.ctors, rname))
+        | Some(info) ->
+          match (index-of-str(repl-ctor-fields(info), name, 0))
+            | Some(i) ->
+              match (list-nth(fields, i))
+                | Some(x) -> Done(x)
+                | None -> fail-runtime(sp, String.concat("unknown field ", name))
+            | None -> fail-runtime(sp, String.concat("unknown field ", name))
+        | None -> fail-runtime(sp, String.concat("unknown field ", name))
+    | VTuple(fields) ->
+      match (Int.from-str(name))
+        | Some(n) -> project-int(VTuple(fields), n, sp)
+        | None -> fail-runtime(sp, String.concat("cannot project ", name))
+    | _ -> fail-runtime(sp, String.concat("cannot project ", name))
+
+let eval-slot-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [obj, index-ast] ->
+      match (eval-expr(session, locals, obj))
+        | Done(v) ->
+          match (eval-expr(session, locals, index-ast))
+            | Done(VInt(i)) ->
+              match (v)
+                | VTuple(fields) -> slot-field(fields, i, sp)
+                | VRecord(_, fields) -> slot-field(fields, i, sp)
+                | _ -> fail-runtime(sp, "slot expects a product")
+            | Done(_) -> fail-runtime(sp, "slot index is not an Int")
+            | EvReturn(v) -> EvReturn(v)
+            | EvRecur(vs) -> EvRecur(vs)
+            | EvFail(e) -> EvFail(e)
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "slot expects a product and index")
+
+let eval-tuple-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  if (list-length(args) < 2) -> fail-runtime(sp, "tuple needs at least two elements") |
+  match (eval-args(session, locals, args))
+    | ArgsDone(vs) -> Done(VTuple(vs))
+    | ArgsReturn(v) -> EvReturn(v)
+    | ArgsRecur(vs) -> EvRecur(vs)
+    | ArgsFail(e) -> EvFail(e)
+
+let eval-ques-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [lhs] ->
+      match (eval-expr(session, locals, lhs))
+        | Done(VVariant("Some", [v])) -> Done(v)
+        | Done(VVariant("Ok", [v])) -> Done(v)
+        | Done(VVariant("None", [])) -> EvReturn(VVariant("None", []))
+        | Done(VVariant("Err", [e])) -> EvReturn(VVariant("Err", [e]))
+        | Done(_) -> fail-runtime(sp, "? expects a Maybe or Result")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "? expects a Maybe or Result")
+
+let eval-coalesce-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [lhs, rhs] ->
+      match (eval-expr(session, locals, lhs))
+        | Done(VVariant("Some", [v])) -> Done(v)
+        | Done(VVariant("Ok", [v])) -> Done(v)
+        | Done(VVariant("None", [])) -> eval-expr(session, locals, rhs)
+        | Done(VVariant("Err", [_])) -> eval-expr(session, locals, rhs)
+        | Done(_) -> fail-runtime(sp, "?? expects a Maybe or Result")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "?? expects a Maybe or Result and a default")
+
+let eval-panic-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [arg] ->
+      match (eval-expr(session, locals, arg))
+        | Done(VStr(s)) -> fail-runtime(sp, String.concat("panic: ", s))
+        | Done(v) ->
+          match (show-value(v))
+            | Ok(s) -> fail-runtime(sp, String.concat("panic: ", s))
+            | Err(e) -> fail-runtime(sp, String.concat("panic: ", e))
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "panic expects a message")
+
+let eval-char-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [IntNode(n, _)] ->
+      match (Char.from-code(n))
+        | Some(c) -> Done(VChar(c))
+        | None -> fail-runtime(sp, "invalid char code")
+    | [arg] ->
+      match (eval-expr(session, locals, arg))
+        | Done(VInt(n)) ->
+          match (Char.from-code(n))
+            | Some(c) -> Done(VChar(c))
+            | None -> fail-runtime(sp, "invalid char code")
+        | Done(_) -> fail-runtime(sp, "char expects an Int")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "char expects an Int")
+
+let eval-quote-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span) -> Step =
+  match (args)
+    | [a] -> Done(quote-ast(a))
+    | _ -> fail-runtime(sp, "quote expects one argument")
+
+let quote-ast(a: Ast) -> Value =
+  match (a)
+    | SymNode(name, _) -> VSym(name)
+    | IntNode(n, _) -> VInt(n)
+    | FloatNode(text, _) ->
+      match (Float.from-str(text))
+        | Some(f) -> VFloat(f)
+        | None -> VFloat(0.0)
+    | StrNode(s, _) -> VStr(s)
+    | BoolNode(b, _) -> VBool(b)
+    | BracketNode(xs, _) -> VList(map-quote-asts(xs))
+    | ParenNode(xs, _) -> VList(map-quote-asts(xs))
+
+let map-quote-asts(xs: List Ast) -> List Value =
+  match (xs)
+    | [] -> []
+    | x :: rest -> quote-ast(x) :: map-quote-asts(rest)
+
+let eval-and-or-form(session: Session, locals: Map Str Value, args: List Ast, sp: Span, is-and: Bool) -> Step =
+  match (args)
+    | [a, b] ->
+      match (eval-expr(session, locals, a))
+        | Done(VBool(x)) ->
+          if (is-and) ->
+            if (x) -> eval-expr(session, locals, b) | Done(VBool(false)) | if (x) -> Done(VBool(true)) | eval-expr(session, locals, b)
+        | Done(_) -> fail-runtime(sp, "and/or condition is not a Bool")
+        | EvReturn(v) -> EvReturn(v)
+        | EvRecur(vs) -> EvRecur(vs)
+        | EvFail(e) -> EvFail(e)
+    | _ -> fail-runtime(sp, "and/or expects two arguments")
+
+; ---------------------------------------------------------------------------
+; Declarations and top-level forms
+let type-name-of(ast: Ast) -> Maybe Str =
+  match (ast)
+    | SymNode(n, _) -> Some(n)
+    | ParenNode(SymNode(n, _) :: _, _) -> Some(n)
+    | _ -> None
+
+let field-name-of(ast: Ast) -> Maybe Str =
+  match (ast)
+    | SymNode(n, _) -> Some(strip-colon(n))
+    | ParenNode(SymNode(n, _) :: _, _) -> Some(strip-colon(n))
+    | _ -> None
+
+let field-names-of(fields: List Ast) -> List Str =
+  match (fields)
+    | [] -> []
+    | f :: rest ->
+      match (field-name-of(f))
+        | Some(n) -> n :: field-names-of(rest)
+        | None -> field-names-of(rest)
+
+let register-record(session: Session, name: Str, fields: List Ast) -> Unit {
+  let names = field-names-of(fields)
+  register-ctor!(session.ctors, name, name, "record", list-length(names), names)
+  env-set!(session, name, VBuiltin(name))
+}
+
+let register-variant-arms(session: Session, type-name: Str, arms: List Ast) -> Unit =
+  match (arms)
+    | [] -> ()
+    | arm :: rest ->
+      {
+        match (paren-elems(arm))
+          | Some(SymNode(name, _) :: payloads) ->
+            {
+              let arity = list-length(payloads)
+              register-ctor!(session.ctors, name, type-name, "variant", arity, [])
+              if (arity == 0) -> env-set!(session, name, VVariant(name, [])) | env-set!(session, name, VBuiltin(name))
+            }
+          | _ -> ()
+        register-variant-arms(session, type-name, rest)
+      }
+
+let register-variant(session: Session, elems: List Ast, sp: Span) -> Step =
+  match (elems)
+    | _head :: name-ast :: arms ->
+      match (type-name-of(name-ast))
+        | Some(tname) ->
+          {
+            register-variant-arms(session, tname, arms)
+            Done(VUnit)
+          }
+        | None -> fail-runtime(sp, "invalid variant declaration")
+    | _ -> fail-runtime(sp, "invalid variant declaration")
+
+let eval-top-let(session: Session, binder: Ast, expr: Ast, sp: Span) -> Step =
+  match (eval-expr(session, Map.empty(), expr))
+    | Done(v) ->
+      match (match-pattern(session, binder, v, Map.empty()))
+        | Some(bindings) ->
+          {
+            set!(session.env, merge-map(deref(session.env), bindings))
+            Done(v)
+          }
+        | None -> fail-runtime(sp, "let pattern did not match")
+    | EvReturn(v) -> Done(v)
+    | EvRecur(_) -> fail-runtime(sp, "recur outside loop")
+    | EvFail(e) -> EvFail(e)
+
+let eval-top-form(session: Session, form: Ast) -> Step =
+  match (form)
+    | ParenNode(SymNode("pub", _) :: inner :: [], _) -> eval-top-form(session, inner)
+    | ParenNode(SymNode("defn", _) :: name-ast :: rest, sp) -> eval-defn-top(session, name-ast, rest, sp)
+    | ParenNode(SymNode("defrec", _) :: SymNode(name, _) :: fields, _) ->
+      {
+        register-record(session, name, fields)
+        Done(VUnit)
+      }
+    | ParenNode(SymNode("variant", _) :: elems, sp) -> register-variant(session, elems, sp)
+    | ParenNode(SymNode("let", _) :: binder :: expr :: [], sp) -> eval-top-let(session, binder, expr, sp)
+    | ParenNode(SymNode("alias", _) :: _, _) -> Done(VUnit)
+    | ParenNode(SymNode("test", _) :: _, _) -> Done(VUnit)
+    | ParenNode(SymNode("extern", _) :: name-ast :: _, _) -> declare-builtin(session, name-ast)
+    | ParenNode(SymNode("runtime", _) :: name-ast :: _, _) -> declare-builtin(session, name-ast)
+    | ParenNode(SymNode("import", _) :: _, _) -> Done(VUnit)
+    | _ -> eval-expr(session, Map.empty(), form)
+
+let declare-builtin(session: Session, name-ast: Ast) -> Step =
+  match (defn-name-of(name-ast))
+    | Some(name) ->
+      {
+        env-set!(session, name, VBuiltin(name))
+        Done(VUnit)
+      }
+    | None -> Done(VUnit)
+
+; ---------------------------------------------------------------------------
+; Public entry points
+pub let eval-form(session: Session, form: Ast) -> Result Value ReplError =
+  match (eval-top-form(session, form))
+    | Done(v) -> Ok(v)
+    | EvReturn(v) -> Ok(v)
+    | EvFail(e) ->
+      {
+        clear-defers!(session)
+        Err(e)
+      }
+    | EvRecur(_) ->
+      {
+        clear-defers!(session)
+        Err(ReplError(span-of(form), "E_REPL_RUNTIME", "recur outside loop", None, ""))
+      }
+
+pub let eval-program(session: Session, forms: List Ast) -> Result Value ReplError =
+  match (eval-program-loop(session, forms, VUnit))
+    | Ok(v) ->
+      match (run-deferred(session))
+        | Ok(_) -> Ok(v)
+        | Err(e) -> Err(e)
+    | Err(e) -> Err(e)
+
+let eval-program-loop(session: Session, forms: List Ast, last: Value) -> Result Value ReplError =
+  match (forms)
+    | [] -> Ok(last)
+    | f :: rest ->
+      match (eval-top-form(session, f))
+        | Done(v) -> eval-program-loop(session, rest, v)
+        | EvReturn(v) -> eval-program-loop(session, rest, v)
+        | EvFail(e) -> Err(e)
+        | EvRecur(_) -> Err(ReplError(span-of(f), "E_REPL_RUNTIME", "recur outside loop", None, ""))

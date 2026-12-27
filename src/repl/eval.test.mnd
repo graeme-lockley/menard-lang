@@ -1,0 +1,106 @@
+; TOOL-13 Task C: the evaluator runs desugared core forms and reports
+; host-shaped values, defer order, and E_REPL_UNSUPPORTED.
+import "../reader/ast.mnd"
+import std/string as String
+import "../reader/read.mnd"
+import "../desugar/desugar.mnd"
+import "../type/check.mnd"
+import "./value.mnd"
+import "./eval.mnd"
+
+let prep(src: Str) -> Maybe (List Ast) =
+  match (read-all(src))
+    | Err(_) -> None
+    | Ok(forms) ->
+      match (desugar-all(forms))
+        | Err(_) -> None
+        | Ok(ds) -> Some(ds)
+
+let eval-src(src: Str) -> Maybe Str =
+  match (prep(src))
+    | None -> None
+    | Some(forms) ->
+      {
+        let s = session-empty()
+        match (eval-program(s, forms))
+          | Err(_) -> None
+          | Ok(v) ->
+            match (show-value(v))
+              | Ok(t) -> Some(t)
+              | Err(_) -> None
+      }
+
+let eval-shown(src: Str) -> Str =
+  eval-src(src) ?? "<fail>"
+
+let eval-err-code(src: Str) -> Str =
+  match (prep(src))
+    | None -> "<parse>"
+    | Some(forms) ->
+      {
+        let s = session-empty()
+        match (eval-program(s, forms))
+          | Ok(_) -> "<ok>"
+          | Err(ReplError(_, code, _, _, _)) -> code
+      }
+
+test "arithmetic, let, closures and calls" = {
+  eval-shown("let x = 2\nlet inc(y: Int) -> Int = y + 1\nlet add = fn (a: Int, b: Int) -> Int = a + b\nadd(inc(x), 4)") == "7"
+}
+
+test "match arms and guards" = {
+  eval-shown("let pick(x: Int) -> Int = match (x)\n  | n when n > 10 -> n - 10\n  | n -> n + 1\npick(12) + pick(3)") == "6"
+}
+
+test "records, variants, tuples and projections" = {
+  eval-shown("record Point {\n  x: Int\n  y: Int\n}\ntype Color =\n  | Red\n  | Rgb(Int, Int, Int)\nlet p = Point(3, 4)\nlet c = Rgb(1, 2, 3)\nlet t = (1, 5)\np.x + t.2 + (match (c)\n  | Red -> 0\n  | Rgb(r, g, b) -> r + g + b)") == "14"
+}
+
+test "maps print in sorted key order" = {
+  eval-shown("let m = { \"b\" => 2, \"a\" => 1 }\nm") == "{\"a\" => 1, \"b\" => 2}"
+}
+
+test "string buffers build strings" = {
+  eval-shown("let sb = sb-new()\nsb-append!(sb, \"hi\")\nsb-append-byte!(sb, 33)\nsb-to-str(sb)") == "\"hi!\""
+}
+
+test "defer runs LIFO and returns through blocks" = {
+  eval-shown("let r = ref(\"\")\nlet main() -> Unit {\n  defer set!(r, \"a\")\n  defer set!(r, \"b\")\n}\nmain()\nderef(r)") == "\"a\""
+}
+
+test "question propagation and coalesce" = {
+  let prop = eval-shown("let f(x: Maybe Int) -> Maybe Int = {\n  let y = x ?\n  Some(y + 1)\n}\n[f(Some(4)), f(None)]") == "[Some(5), None]"
+  let coal = eval-shown("let f(x: Maybe Int) -> Maybe Int = {\n  let y = x ?? 0\n  Some(y + 1)\n}\n[f(Some(4)) ?? 0, None ?? 9, f(None) ?? 9]") == "[5, 9, 1]"
+  prop && coal
+}
+
+test "loop, while and refs update state" = {
+  let l = eval-shown("let r = ref(0)\nloop (i = 0) if (i < 5) -> {\n  set!(r, deref(r) + i)\n  recur(i + 1)\n} | ()\nderef(r)") == "10"
+  let w = eval-shown("let r = ref(0)\nlet i = ref(0)\nwhile (deref(i) < 5) {\n  set!(r, deref(r) + deref(i))\n  set!(i, deref(i) + 1)\n}\nderef(r)") == "10"
+  l && w
+}
+
+test "defer runs on return and recur, not on panic" = {
+  let ret = eval-shown("let r = ref(0)\nlet f() -> Int {\n  defer set!(r, 7)\n  return(9)\n}\nf() + deref(r)") == "16"
+  let lp = eval-shown("let r = ref(0)\nloop (i = 0) if (i < 3) -> {\n  defer set!(r, deref(r) + 1)\n  recur(i + 1)\n} | ()\nderef(r)") == "3"
+  let pan = eval-err-code("let r = ref(0)\nlet f() -> Int {\n  defer set!(r, 7)\n  panic(\"boom\")\n}\nf()") == "E_REPL_RUNTIME"
+  ret && lp && pan
+}
+
+let show-ok(v: Value) -> Str =
+  match (show-value(v))
+    | Ok(s) -> s
+    | Err(e) -> String.concat("<err:", e)
+
+test "show-value matches host constructor-call shapes" = {
+  show-ok(VUnit) == "()" && show-ok(VBool(true)) == "true" && show-ok(VInt(3)) == "3" && show-ok(VStr("hi")) == "\"hi\"" && show-ok(VList([VInt(1), VInt(2)])) == "[1, 2]" && show-ok(VVariant("None", [])) == "None" && show-ok(VVariant("Some", [VInt(1)])) == "Some(1)" && show-ok(VRecord("Point", [VInt(1), VInt(2)])) == "Point(1, 2)" && show-ok(VTuple([VInt(1), VInt(2)])) == "(1, 2)"
+}
+
+test "compare-value follows host total order" = {
+  let cs = ctors-new()
+  compare-value(cs, VInt(1), VInt(2)) == -1 && compare-value(cs, VInt(2), VInt(1)) == 1 && compare-value(cs, VInt(2), VInt(2)) == 0 && compare-value(cs, VStr("a"), VStr("b")) < 0 && compare-value(cs, VVariant("None", []), VVariant("Some", [VInt(1)])) < 0
+}
+
+test "unsupported primitives report E_REPL_UNSUPPORTED" = {
+  eval-err-code("read-file(\"nope\")") == "E_REPL_UNSUPPORTED"
+}

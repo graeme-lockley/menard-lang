@@ -1,0 +1,340 @@
+; Values, constructors, show, equality, and compare for the REPL evaluator.
+; Mirrors the host interpreter's value model and show/compare semantics.
+import std/map as Map
+import std/string as String
+import std/float as Float
+import "../reader/ast.mnd"
+
+pub record Closure {
+  params: List Str
+  body: Ast
+  env: Map Str Value
+}
+
+pub record ReplCtor {
+  tag: Int
+  type-name: Str
+  kind: Str
+  arity: Int
+  fields: List Str
+}
+
+pub record Ctors {
+  defs: Ref (Map Str ReplCtor)
+  next-tag: Ref Int
+}
+
+pub record Deferred {
+  body: Ast
+  env: Map Str Value
+}
+
+pub type Value =
+  | VUnit
+  | VBool(Bool)
+  | VInt(Int)
+  | VFloat(Float)
+  | VChar(Char)
+  | VStr(Str)
+  | VSym(Str)
+  | VList(List Value)
+  | VTuple(List Value)
+  | VVariant(Str, List Value)
+  | VRecord(Str, List Value)
+  | VMap(List (Value * Value))
+  | VRef(Int)
+  | VClosure(Int)
+  | VBuiltin(Str)
+  | VBuf(StringBuffer)
+
+pub let closure-params(c: Closure) -> List Str =
+  c.params
+
+pub let closure-body(c: Closure) -> Ast =
+  c.body
+
+pub let closure-env(c: Closure) -> Map Str Value =
+  c.env
+
+pub let deferred-body(d: Deferred) -> Ast =
+  d.body
+
+pub let deferred-env(d: Deferred) -> Map Str Value =
+  d.env
+
+pub let repl-ctor-tag(c: ReplCtor) -> Int =
+  c.tag
+
+pub let repl-ctor-type-name(c: ReplCtor) -> Str =
+  c.type-name
+
+pub let repl-ctor-kind(c: ReplCtor) -> Str =
+  c.kind
+
+pub let repl-ctor-arity(c: ReplCtor) -> Int =
+  c.arity
+
+pub let repl-ctor-fields(c: ReplCtor) -> List Str =
+  c.fields
+
+; ---------------------------------------------------------------------------
+; Constructor table (host ctor-tags.ts parity)
+pub let builtin-ctor-tag(name: Str) -> Maybe Int =
+  if (name == "Nil") -> Some(0) | if (name == "Cons") -> Some(1) | if (name == "None") -> Some(2) | if (name == "Some") -> Some(3) | if (name == "Ok") -> Some(4) | if (name == "Err") -> Some(5) | if (name == "NotFound") -> Some(20) | if (name == "Permission") -> Some(21) | if (name == "Exists") -> Some(22) | if (name == "IsADirectory") -> Some(23) | if (name == "NotADirectory") -> Some(24) | if (name == "InvalidPath") -> Some(25) | if (name == "TooLarge") -> Some(26) | if (name == "Other") -> Some(27) | if (name == "Timeout") -> Some(28) | if (name == "TlsVerifyFailed") -> Some(29) | if (name == "Exited") -> Some(30) | if (name == "Signalled") -> Some(31) | if (name == "SpawnOutput") -> Some(32) | if (name == "NotExecutable") -> Some(33) | if (name == "InvalidArgument") -> Some(34) | if (name == "TooManyArguments") -> Some(35) | if (name == "Unsupported") -> Some(36) | if (name == "TlsHandshakeFailed") -> Some(37) | None
+
+pub let ctors-new() -> Ctors =
+  Ctors(ref(Map.empty()), ref(1000))
+
+pub let register-ctor!(ctors: Ctors, name: Str, type-name: Str, kind: Str, arity: Int, fields: List Str) -> Unit {
+  match (Map.lookup(name, deref(ctors.defs)))
+    | Some(info) -> set!(ctors.defs, Map.set(name, ReplCtor(info.tag, type-name, kind, arity, fields), deref(ctors.defs)))
+    | None ->
+      match (builtin-ctor-tag(name))
+        | Some(tag) -> set!(ctors.defs, Map.set(name, ReplCtor(tag, type-name, kind, arity, fields), deref(ctors.defs)))
+        | None ->
+          {
+            let tag = deref(ctors.next-tag)
+            set!(ctors.next-tag, tag + 1)
+            set!(ctors.defs, Map.set(name, ReplCtor(tag, type-name, kind, arity, fields), deref(ctors.defs)))
+          }
+}
+
+pub let ctor-info(ctors: Ctors, name: Str) -> Maybe ReplCtor =
+  Map.lookup(name, deref(ctors.defs))
+
+pub let ctor-tag(ctors: Ctors, name: Str) -> Int =
+  match (builtin-ctor-tag(name))
+    | Some(tag) -> tag
+    | None ->
+      match (Map.lookup(name, deref(ctors.defs)))
+        | Some(info) -> info.tag
+        | None ->
+          {
+            let tag = deref(ctors.next-tag)
+            set!(ctors.next-tag, tag + 1)
+            set!(ctors.defs, Map.set(name, ReplCtor(tag, "", "variant", 0, []), deref(ctors.defs)))
+            tag
+          }
+
+; ---------------------------------------------------------------------------
+; Show
+let show-values(xs: List Value, acc: Str, first: Bool) -> Result Str Str =
+  match (xs)
+    | [] -> Ok(acc)
+    | x :: rest ->
+      match (show-value(x))
+        | Ok(s) ->
+          {
+            let shown =
+              if (first) -> s | String.concat(acc, String.concat(", ", s))
+            show-values(rest, shown, false)
+          }
+        | Err(e) -> Err(e)
+
+let value-list-elems(v: Value) -> Result (List Value) Str =
+  match (v)
+    | VList(xs) -> Ok(xs)
+    | VVariant("Nil", []) -> Ok([])
+    | VVariant("Cons", [h, t]) ->
+      match (value-list-elems(t))
+        | Ok(rest) -> Ok(h :: rest)
+        | Err(e) -> Err(e)
+    | _ -> Err("cannot show a list with an invalid tail")
+
+let show-list-elems(v: Value) -> Result Str Str =
+  match (value-list-elems(v))
+    | Ok(xs) ->
+      match (show-values(xs, "", true))
+        | Ok(s) -> Ok(String.concat("[", String.concat(s, "]")))
+        | Err(e) -> Err(e)
+    | Err(e) -> Err(e)
+
+let show-map-entries(entries: List (Value * Value), acc: Str, first: Bool) -> Result Str Str =
+  match (entries)
+    | [] -> Ok(String.concat("{", String.concat(acc, "}")))
+    | (k, v) :: rest ->
+      match (show-value(k))
+        | Err(e) -> Err(e)
+        | Ok(ks) ->
+          match (show-value(v))
+            | Err(e) -> Err(e)
+            | Ok(vs) ->
+              {
+                let part = String.concat(ks, String.concat(" => ", vs))
+                let next =
+                  if (first) -> part | String.concat(acc, String.concat(", ", part))
+                show-map-entries(rest, next, false)
+              }
+
+pub let show-value(v: Value) -> Result Str Str =
+  match (v)
+    | VUnit -> Ok("()")
+    | VBool(b) ->
+      Ok(
+        if (b) -> "true" | "false"
+      )
+    | VInt(n) -> Ok(show(n))
+    | VFloat(f) -> Ok(Float.to-str(f))
+    | VChar(c) -> Ok(show(c))
+    | VStr(s) -> Ok(show(s))
+    | VSym(s) -> Ok(String.concat("'", s))
+    | VList(_) -> show-list-elems(v)
+    | VVariant("Nil", _) -> show-list-elems(v)
+    | VVariant("Cons", _) -> show-list-elems(v)
+    | VVariant(ctor, []) -> Ok(ctor)
+    | VVariant(ctor, payloads) ->
+      match (show-values(payloads, "", true))
+        | Ok(s) -> Ok(String.concat(ctor, String.concat("(", String.concat(s, ")"))))
+        | Err(e) -> Err(e)
+    | VRecord(name, fields) ->
+      match (show-values(fields, "", true))
+        | Ok(s) -> Ok(String.concat(name, String.concat("(", String.concat(s, ")"))))
+        | Err(e) -> Err(e)
+    | VTuple(fields) ->
+      match (show-values(fields, "", true))
+        | Ok(s) -> Ok(String.concat("(", String.concat(s, ")")))
+        | Err(e) -> Err(e)
+    | VMap(entries) -> show-map-entries(entries, "", true)
+    | VRef(_) -> Err("type ref is not showable")
+    | VClosure(_) -> Err("type fn is not showable")
+    | VBuiltin(_) -> Err("type builtin is not showable")
+    | VBuf(_) -> Err("type sb is not showable")
+
+; ---------------------------------------------------------------------------
+; Equality
+let list-elems-opt(v: Value) -> Maybe (List Value) =
+  match (v)
+    | VList(xs) -> Some(xs)
+    | VVariant("Nil", []) -> Some([])
+    | VVariant("Cons", [h, t]) ->
+      match (list-elems-opt(t))
+        | Some(rest) -> Some(h :: rest)
+        | None -> None
+    | _ -> None
+
+let equal-lists(xs: List Value, ys: List Value) -> Bool =
+  match (xs, ys)
+    | ([], []) -> true
+    | (hx :: tx, hy :: ty) -> equal-value(hx, hy) && equal-lists(tx, ty)
+    | (_, _) -> false
+
+let equal-maps(xs: List (Value * Value), ys: List (Value * Value)) -> Bool =
+  match (xs, ys)
+    | ([], []) -> true
+    | (pa :: tx, pb :: ty) -> equal-value(pa.1, pb.1) && equal-value(pa.2, pb.2) && equal-maps(tx, ty)
+    | (_, _) -> false
+
+pub let equal-value(a: Value, b: Value) -> Bool =
+  match (list-elems-opt(a), list-elems-opt(b))
+    | (Some(xs), Some(ys)) -> equal-lists(xs, ys)
+    | (_, _) ->
+      match (a, b)
+        | (VUnit, VUnit) -> true
+        | (VBool(x), VBool(y)) -> x == y
+        | (VInt(x), VInt(y)) -> x == y
+        | (VFloat(x), VFloat(y)) -> x == y
+        | (VChar(x), VChar(y)) -> x == y
+        | (VStr(x), VStr(y)) -> x == y
+        | (VSym(x), VSym(y)) -> x == y
+        | (VTuple(xs), VTuple(ys)) -> equal-lists(xs, ys)
+        | (VVariant(c, xs), VVariant(d, ys)) -> c == d && equal-lists(xs, ys)
+        | (VRecord(n, xs), VRecord(m, ys)) -> n == m && equal-lists(xs, ys)
+        | (VMap(xs), VMap(ys)) -> equal-maps(xs, ys)
+        | (VRef(x), VRef(y)) -> x == y
+        | (VClosure(x), VClosure(y)) -> x == y
+        | (VBuiltin(x), VBuiltin(y)) -> x == y
+        | (VBuf(x), VBuf(y)) -> x == y
+        | (_, _) -> false
+
+; ---------------------------------------------------------------------------
+; Compare (host compareValue parity)
+let rank-of(v: Value) -> Int =
+  match (v)
+    | VBool(_) -> 0
+    | VBuiltin(_) -> 1
+    | VChar(_) -> 2
+    | VFloat(_) -> 3
+    | VClosure(_) -> 4
+    | VInt(_) -> 5
+    | VList(_) -> 6
+    | VMap(_) -> 7
+    | VRecord(_, _) -> 8
+    | VRef(_) -> 9
+    | VBuf(_) -> 10
+    | VStr(_) -> 11
+    | VSym(_) -> 12
+    | VTuple(_) -> 13
+    | VUnit -> 14
+    | VVariant(_, _) -> 15
+
+let cmp-int(x: Int, y: Int) -> Int =
+  if (x < y) -> -1 | if (x > y) -> 1 | 0
+
+let cmp-str(x: Str, y: Str) -> Int {
+  let c = compare(x, y)
+  if (c < 0) -> -1 | if (c > 0) -> 1 | 0
+}
+
+let cmp-bool(x: Bool, y: Bool) -> Int =
+  if (x == y) -> 0 | if (not(x)) -> -1 | 1
+
+let compare-list-values(ctors: Ctors, xs: List Value, ys: List Value) -> Int =
+  match (xs, ys)
+    | ([], []) -> 0
+    | ([], _ :: _) -> -1
+    | (_ :: _, []) -> 1
+    | (hx :: tx, hy :: ty) ->
+      {
+        let c = compare-value(ctors, hx, hy)
+        if (c != 0) -> c | compare-list-values(ctors, tx, ty)
+      }
+
+let compare-map-entries(ctors: Ctors, xs: List (Value * Value), ys: List (Value * Value)) -> Int =
+  match (xs, ys)
+    | ([], []) -> 0
+    | ([], _ :: _) -> -1
+    | (_ :: _, []) -> 1
+    | (pa :: tx, pb :: ty) ->
+      {
+        let ck = compare-value(ctors, pa.1, pb.1)
+        if (ck != 0) -> ck |
+        {
+          let cv = compare-value(ctors, pa.2, pb.2)
+          if (cv != 0) -> cv | compare-map-entries(ctors, tx, ty)
+        }
+      }
+
+let list-or-empty(v: Value) -> List Value =
+  match (list-elems-opt(v))
+    | Some(xs) -> xs
+    | None -> []
+
+let compare-same-rank(ctors: Ctors, a: Value, b: Value) -> Int =
+  match (a, b)
+    | (VBool(x), VBool(y)) -> cmp-bool(x, y)
+    | (VUnit, VUnit) -> 0
+    | (VInt(x), VInt(y)) -> cmp-int(x, y)
+    | (VFloat(x), VFloat(y)) -> cmp-int(compare(x, y), 0)
+    | (VChar(x), VChar(y)) -> cmp-int(compare(x, y), 0)
+    | (VStr(x), VStr(y)) -> cmp-str(x, y)
+    | (VSym(x), VSym(y)) -> cmp-str(x, y)
+    | (VTuple(xs), VTuple(ys)) -> compare-list-values(ctors, xs, ys)
+    | (VVariant(c, xs), VVariant(d, ys)) ->
+      if (c == d) -> compare-list-values(ctors, xs, ys) | cmp-int(ctor-tag(ctors, c), ctor-tag(ctors, d))
+    | (VRecord(n, xs), VRecord(m, ys)) ->
+      {
+        let nc = cmp-str(n, m)
+        if (nc != 0) -> nc | compare-list-values(ctors, xs, ys)
+      }
+    | (VMap(xs), VMap(ys)) -> compare-map-entries(ctors, xs, ys)
+    | (_, _) -> 0
+
+pub let compare-value(ctors: Ctors, a: Value, b: Value) -> Int =
+  match (list-elems-opt(a), list-elems-opt(b))
+    | (Some(xs), Some(ys)) -> compare-list-values(ctors, xs, ys)
+    | (_, _) ->
+      {
+        let ra = rank-of(a)
+        let rb = rank-of(b)
+        if (ra != rb) -> cmp-int(ra, rb) | compare-same-rank(ctors, a, b)
+      }
