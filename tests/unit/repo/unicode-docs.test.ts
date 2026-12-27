@@ -121,8 +121,8 @@ describe("LIB-03 Unicode documentation sync", () => {
     ]) {
       expect(spec).toContain(phrase);
     }
-    expect(spec).toContain("`std/string` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`");
-    expect(spec).toContain("`std/char` | `to-code`, `from-code`, `is-digit`");
+    expect(spec).toContain("`std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`");
+    expect(spec).toContain("`std/char` | `@stable` | `to-code`, `from-code`, `is-digit`");
 
     for (const phrase of [
       "Unicode and Char runtime (LIB-03",
