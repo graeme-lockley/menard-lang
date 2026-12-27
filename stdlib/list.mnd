@@ -259,29 +259,41 @@ pub let member[a](x: a, xs: List a) -> Bool =
     | h :: t ->
       if (h == x) -> true | member(x, t)
 
+; Reverse the merge accumulator without recursion so a 100k native sort
+; stays within one C frame.
+let reverse-loop-onto[a](xs: List a, acc: List a) -> List a =
+  loop (rest = xs, out = acc)
+    match (rest)
+      | [] -> out
+      | h :: t -> recur(t, h :: out)
+
 ; Merge two lists already in the derived order, taking the left element on
-; equality so equal elements keep their earlier position.
+; equality so equal elements keep their earlier position. The linear merge
+; is a loop so a 100k list does not overflow the native C stack.
 let merge[a](left: List a, right: List a, acc: List a) -> List a =
-  match (left)
-    | [] -> reverse-onto(acc, right)
-    | l :: lt ->
-      match (right)
-        | [] -> reverse-onto(acc, left)
-        | r :: rt ->
-          if (compare(l, r) <= 0) -> merge(lt, right, l :: acc) | merge(left, rt, r :: acc)
+  loop (l = left, r = right, out = acc)
+    match (l)
+      | [] -> reverse-loop-onto(out, r)
+      | lh :: lt ->
+        match (r)
+          | [] -> reverse-loop-onto(out, l)
+          | rh :: rt ->
+            if (compare(lh, rh) <= 0) -> recur(lt, r, lh :: out) | recur(l, rt, rh :: out)
 
 ; Number of elements in xs, accumulated.
 let list-length[a](xs: List a, acc: Int) -> Int =
-  match (xs)
-    | [] -> acc
-    | _ :: t -> list-length(t, acc + 1)
+  loop (rest = xs, n = acc)
+    match (rest)
+      | [] -> n
+      | _ :: t -> recur(t, n + 1)
 
 ; Split xs after n elements into (prefix, rest).
 let split-at[a](xs: List a, n: Int, acc: List a) -> List a * List a =
-  match (xs)
-    | [] -> (reverse-onto(acc, []), [])
-    | h :: t ->
-      if (n <= 0) -> (reverse-onto(acc, []), xs) | split-at(t, n - 1, h :: acc)
+  loop (rest = xs, k = n, out = acc)
+    match (rest)
+      | [] -> (reverse-loop-onto(out, []), [])
+      | h :: t ->
+        if (k <= 0) -> (reverse-loop-onto(out, []), rest) | recur(t, k - 1, h :: out)
 
 ; Top-down merge sort, recursion depth O(log n).
 let sort-list[a](xs: List a) -> List a =
@@ -365,22 +377,25 @@ let drop-some[a](n: Int, xs: List a) -> List a =
     | [] -> []
     | _ :: t -> drop(n - 1, t)
 
-; Decorate each element with its key, preserving order.
+; Decorate each element with its key, preserving order. Loop over the list
+; so the key pass is stack-safe on the native build too.
 let decorate-onto[a, b](key: (a) -> b, xs: List a, acc: List (b * a)) -> List (b * a) =
-  match (xs)
-    | [] -> reverse-onto(acc, [])
-    | h :: t -> decorate-onto(key, t, (key(h), h) :: acc)
+  loop (rest = xs, out = acc)
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | h :: t -> recur(t, (key(h), h) :: out)
 
 ; Merge two keyed lists already in key order, comparing keys only and taking
 ; the left element on equality so equal keys keep their earlier position.
 let merge-keyed[a, b](left: List (b * a), right: List (b * a), acc: List (b * a)) -> List (b * a) =
-  match (left)
-    | [] -> reverse-onto(acc, right)
-    | (lk, lv) :: lt ->
-      match (right)
-        | [] -> reverse-onto(acc, left)
-        | (rk, rv) :: rt ->
-          if (compare(lk, rk) <= 0) -> merge-keyed(lt, right, (lk, lv) :: acc) | merge-keyed(left, rt, (rk, rv) :: acc)
+  loop (l = left, r = right, out = acc)
+    match (l)
+      | [] -> reverse-loop-onto(out, r)
+      | (lk, lv) :: lt ->
+        match (r)
+          | [] -> reverse-loop-onto(out, l)
+          | (rk, rv) :: rt ->
+            if (compare(lk, rk) <= 0) -> recur(lt, r, (lk, lv) :: out) | recur(l, rt, (rk, rv) :: out)
 
 ; Top-down merge sort of keyed pairs, recursion depth O(log n).
 let sort-keyed[a, b](pairs: List (b * a)) -> List (b * a) =
@@ -393,9 +408,10 @@ let sort-keyed[a, b](pairs: List (b * a)) -> List (b * a) =
 
 ; Original elements of sorted keyed pairs, in order.
 let extract-values[a, b](pairs: List (b * a), acc: List a) -> List a =
-  match (pairs)
-    | [] -> reverse-onto(acc, [])
-    | (_, v) :: rest -> extract-values(rest, v :: acc)
+  loop (rest = pairs, out = acc)
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | (_, v) :: t -> recur(t, v :: out)
 
 ; xs ordered by key. The sort is stable, O(n log n), and equal keys keep
 ; the earlier element first.
