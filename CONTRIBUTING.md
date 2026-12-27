@@ -9,13 +9,16 @@ the normative language rules are in [docs/menard-spec.md](docs/menard-spec.md).
 
 ## Prerequisites
 
-- [Bun](https://bun.sh) **1.4.2** (the version pinned in `host/package.json`
-  and in CI's host matrix).
-- clang/LLVM 23: the project is developed against Homebrew clang 23 on arm64
-  macOS, and CI uses clang on Ubuntu; LLVM 17 or newer is the stated minimum.
+- Bun 1.4.2 ([bun.sh](https://bun.sh)); the version pinned in
+  `host/package.json` and in CI's host matrix.
+- clang 23 / LLVM 23: the project is developed against Homebrew clang 23 on
+  arm64 macOS, and CI uses clang on Ubuntu; LLVM 17 or newer is the stated
+  minimum.
 - GNU Make.
 - OpenSSL 3 for the native TLS seam.
 - Supported development hosts: macOS arm64 (Apple Silicon) and Linux x86_64.
+
+## Setup and bootstrap
 
 Install the host dependencies and make sure the checked-in compiler builds
 from source. Nothing prebuilt is committed:
