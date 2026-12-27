@@ -1326,7 +1326,8 @@ import (§2.7).
 | `std/map` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
 | `std/string` | `length`, `byte`, `slice`, `concat`, `from-char`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
 | `std/char` | `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
-| `std/int` | `from-str` |
+| `std/int` | `from-str`, `to-float` |
+| `std/float` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
 | `std/string-buffer` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
 | `std/result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` |
 | `std/maybe` | `map`, `and-then`, `map2` |
@@ -1336,6 +1337,14 @@ import (§2.7).
 | `std/console` | `tty-color`, `paint` |
 | `std/cli` | flag and positional parsing over an argument list |
 | `std/test` | discovery, pass/fail counts, the summary line |
+
+`std/float` is runtime-bearing alongside `std/string`, `std/map`, and
+`std/string-buffer`, but it is not a seam module: it declares no `extern` and
+never calls `mn_*` directly. Its nine runtime operations (`parse-decimal`,
+`is-nan`, `is-infinite`, `to-int-trunc`, `sqrt`, `floor`, `ceil`, `round`,
+`trunc`) are internal compiler-known wrappers with C and host counterparts.
+`to-str` is `show` (no second formatter); `std/int` imports `std/float` for
+`Int.to-float`, never the reverse.
 
 The **Runtime ABI** (`mn_*`) and the **Platform API** (`stdlib/`) are different
 contracts. Programs depend on `std/…`. A small runtime does not imply a small
@@ -1766,7 +1775,11 @@ gives `-inf < finite < +inf < nan` and `-0.0 < 0.0`. Equality is bit equality
 and agrees with `compare` exactly: `-0.0 = 0.0` is false. This is not IEEE 754
 `totalOrder` (which orders NaN sign/payload); the simpler rule is deliberate
 because all NaNs are canonicalised. The predicates `f<` / `f<=` / `f>` / `f>=`
-agree with `compare`; infix `<=` is not an operator on `Float`.
+agree with `compare`; infix `<=` is not an operator on `Float`. There is no
+`Float.compare`: `compare` is the only comparator, and `std/float` publishes
+only those named helpers plus `min`/`max`, which fold the same total order.
+With no arguments `Float.min()` and `Float.max()` return the constants `DBL_MIN`
+(smallest positive normal double) and `DBL_MAX` (largest finite double).
 
 **Ties and consistency.** The order must be *total on distinct values*, because
 ties reintroduce nondeterminism. Two rules secure this:

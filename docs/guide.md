@@ -82,6 +82,9 @@ infix `+`. Ordering uses `compare` and `f<` / `f<=` / `f>` / `f>=` under one
 total order (`-inf < finite < +inf < nan`, with `-0.0 < 0.0`). `show` of a
 `Float` is a shortest round-trip spelling shared by both hosts (`1.0`, `0.1`,
 `1e+21`, `nan`, `inf`, `-inf`); `-0.0` is distinct from `0.0`, and `nan = nan`.
+Parsing, canonical text, constants, the named order helpers, IEEE math, and
+conversions live in [`std/float`](stdlib.md#float); `compare` remains the only
+comparator, with no `Float.compare`.
 
 Binary operators need a space on both sides. `n + 1` is addition; `n+1` is
 one identifier (and an unbound-variable error unless you defined that name).

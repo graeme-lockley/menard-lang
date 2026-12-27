@@ -43,6 +43,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | concurrency | [2026-10-24 — Build F: defer, net, HTTP, OpenSSL, bounded mailboxes](#d-2026-10-24-build-f) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05) |
+| stdlib | [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01) |
 
 ## Topic index
 
@@ -80,6 +81,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
 - [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
 - [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
 - [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text)
@@ -116,6 +118,91 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-30-lib-01" name="d-2026-12-30-lib-01"></a>
+
+## 2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)
+
+**Status:** current
+
+### The decision
+
+`std/float` is the fourth runtime-bearing standard-library module, alongside
+`std/string`, `std/map`, and `std/string-buffer`, and is not a seam module: it
+declares no `extern` and never calls `mn_*` directly. It owns the float API:
+strict whole-string `from-str`, canonical text `to-str` (exactly `show`, sharing
+the LANG-02 `mn_format_float`/`formatFloat` implementation), NaN/infinity
+predicates, the `nan`/`infinity`/`epsilon` constants, the named total-order
+helpers `f<`/`f<=`/`f>`/`f>=`, `abs`, total-order `min`/`max`, and the IEEE
+operations `sqrt`/`floor`/`ceil`/`round`/`trunc`. `Float.to-int` truncates toward
+zero and returns `None` outside `[-2^62, 2^62)`; `Int.to-float` lives in
+`std/int`, imports `std/float`, and rounds to nearest ties-to-even (exact for
+`|n| <= 2^53`, correctly rounded for larger 63-bit values). Nine internal
+runtime operations (`parse-decimal`, `is-nan`, `is-infinite`, `to-int-trunc`,
+`sqrt`, `floor`, `ceil`, `round`, `trunc`) map to new `mn_float_*` C symbols and
+host builtins; the runtime-module allowlist adds `/stdlib/float.mnd`.
+
+`Float.from-str` accepts only the strict decimal grammar (optional leading `-`,
+digits, optional fraction, optional exponent; at least a `.` or exponent) and
+exactly `nan`, `inf`, `-inf`. It rejects empty strings, whitespace, a leading
+`+`, trailing junk, `.5`, `1.`, `1e`, `infinity`, and `nan(payload)`; overflow
+is `None` and underflow keeps its signed zero. Validation is pure Menard and
+`parse-decimal` performs the correctly-rounded conversion.
+
+There is no `Float.compare`. `compare` is the language total order and the only
+comparator; the named helpers agree with it under `-inf < finite < +inf < nan`
+and `-0.0 < 0.0`, with every NaN canonicalised to one quiet NaN. `Float.min`
+and `Float.max` use rest parameters so the same names serve as both the
+zero-argument constants and the folds over the total order: `min` with no
+arguments returns `DBL_MIN` (`2.2250738585072014e-308`, the smallest positive
+normal double), `max` with no arguments returns `DBL_MAX`
+(`1.7976931348623157e+308`, the largest finite double), and the folds follow
+the same total order (`min(nan, 1.0) = 1.0`, `max(nan, 1.0) = nan`).
+
+### Why
+
+Without the module, callers had no strict float parser, no named spelling of the
+canonical text, no NaN/infinity predicates, no named order helpers, and no
+portable IEEE math surface; `show` and `compare` existed but were the whole
+story. Keeping parsing validation pure Menard makes overflow/underflow and
+grammar identical on both hosts, while a tiny runtime conversion preserves
+correct rounding. Keeping one canonical-text implementation (LANG-02) and one
+comparator (`compare`) avoids duplicate implementations that would drift across
+the interpreter, native runtime, and fixed point.
+
+### Rejected
+
+Adding `Float.compare` duplicates the language comparator; adding a second
+`to-str` formatter duplicates the LANG-02 formatter; making `std/float` a seam
+module would leak `extern mn_*` into a library that can be wrapped behind the
+runtime allowlist; module-value globals for constants would expose the libc-name
+collision surface, so `nan`/`infinity`/`epsilon`/`min()`/`max()` are zero-arg
+functions. Using IEEE `minimum`/`maximum` NaN propagation was rejected: folding
+the language total order gives `min(nan, 1.0) = 1.0` and `max(nan, 1.0) = nan`
+and keeps `min`/`max` consistent with `compare` and `List.sort`. Accepting
+bare integer lexemes or a leading `+` in `from-str` was rejected as a stricter
+boundary for this card; JSON may revisit that in LIB-05. Adding a runtime
+intrinsic for `Int.to-float` was rejected because the pure Menard decimal
+round-trip is correctly rounded and needs no ABI change.
+
+### Consequences
+
+- `stdlib/float.mnd` exports 21 functions and carries the doc comment and `@test`
+  lines required by the stdlib docs check; `stdlib/int.mnd` gains `to-float`.
+- The runtime allowlist message becomes "runtime is confined to stdlib string,
+  map, string-buffer, and float"; `docs/errors.md` and the diagnostic sample
+  move with it.
+- The compiler extern table grows from 142 to 151 (`mn_float_*` appended after
+  `mn_show_char`); the bitcode fixed point must be re-established even though
+  `src/mn.mnd` does not import `std/float`.
+- `stdlib/float.mnd` is not a seam module and has no `extern`/`mn_*`; the nine
+  runtime ops are documented as internal in `docs/runtime-abi.md`.
+- Spec §2.8.3 adds `std/float` and `Int.to-float`; §2.12 states Float's total
+  order and that `compare` is the only comparator (no `Float.compare`);
+  `docs/stdlib.md`, `docs/guide.md`, and `examples/float-ops.mnd` move with the
+  API and are pinned by `tests/unit/repo/float-docs.test.ts`.
 
 ---
 

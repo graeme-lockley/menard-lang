@@ -63,6 +63,27 @@ Public façade: `stdlib/task.mnd` (no `extern`; wraps `std/sched`).
 | `mn_task_defer_push` | `Sched.defer-push` | Push zero-arg cleanup closure |
 | `mn_task_defer_leave` | `Sched.defer-leave` | Run LIFO cleanups for current depth |
 
+### Float runtime (LIB-01 — internal, not Platform API)
+
+`stdlib/float.mnd` is runtime-bearing but not a seam module: it declares no
+`extern` and never calls `mn_*` directly. The compiler maps its nine runtime
+operations to these internal C symbols (mirrored by host builtins in
+`host/src/interp/float-ops.ts`). The LANG-02 formatter `mn_format_float`
+(`runtime/src/float_text.c`) is shared with `show`; there is no second
+formatter.
+
+| Symbol | Runtime operation | Notes |
+|---|---|---|
+| `mn_float_parse` | `parse-decimal` | Strict decimal conversion after pure Menard lexeme validation; C `strtod` / JS `Number` |
+| `mn_float_is_nan` | `is-nan` | NaN predicate |
+| `mn_float_is_infinite` | `is-infinite` | Either infinity |
+| `mn_float_to_int_trunc` | `to-int-trunc` | Safe truncating cast after Menard range/special checks |
+| `mn_float_sqrt` | `sqrt` | Boxing canonicalises NaN; preserves `-0.0` |
+| `mn_float_floor` | `floor` | Preserves `-0.0` |
+| `mn_float_ceil` | `ceil` | Preserves `-0.0` |
+| `mn_float_round` | `round` | Half away from zero |
+| `mn_float_trunc` | `trunc` | Preserves `-0.0` |
+
 ### Network + TLS (Build F)
 
 See [build-f-network.md](design/builds/f-network.md). Platform façade: `stdlib/net.mnd`.

@@ -210,7 +210,60 @@ or `"-4611686018427387905"`) is `None` rather than wrapping. For a fallback, use
 tokens from a list use `List.filter-map(Int.from-str, xs)`. See the
 [LIB-08 migration](migration.md#lib-08).
 
-`String.from-int` is the other direction.
+`Int.to-float` converts an `Int` to the `Float` nearest to it, rounding ties to
+even: it is exact for `|n| <= 2^53` and correctly rounded for larger 63-bit
+values, implemented in Menard through `String.from-int` and `Float.from-str`.
+`Float.to-int` is the reverse conversion and truncates toward zero, returning
+`None` outside the 63-bit range. See [`std/float`](#float) for the full module
+and rounding rules. `String.from-int` is the other direction for decimal text.
+
+## Float
+
+`import std/float as Float`
+
+`Float.to-str(f)` is `show(f)`: the one canonical LANG-02 text implementation
+([menard-spec.md](menard-spec.md) §2.13), mirrored byte for byte by the C
+`mn_format_float` and the host `formatFloat`. It prints the shortest round-trip
+decimal lexeme (`1.0`, `0.1`, `1e+21`), keeps `-0.0` distinct from `0.0`, and
+spells non-finite values `nan`, `inf`, `-inf`; no second formatter exists.
+`Float.from-str` parses that same strict grammar.
+
+`Float` uses the language total order
+([menard-spec.md](menard-spec.md) §2.12): `-inf < finite < +inf < nan` and
+`-0.0 < 0.0`, with every NaN canonicalised to one quiet NaN so `nan = nan`.
+`compare` is the only comparator; there is no `Float.compare`. The named helpers
+`f<`, `f<=`, `f>`, and `f>=` are total and agree with `compare`.
+
+| Function | |
+| --- | --- |
+| `from-str(s)` | `Some` of the `Float` spelled by the whole string when it is a strict decimal lexeme (optional leading `-`, digits, optional fraction, optional `e`/`E` exponent with digits; at least a `.` or an exponent) or exactly `nan`, `inf`, or `-inf`, otherwise `None`. Rejects `""`, whitespace, a leading `+`, trailing junk, `.5`, `1.`, `1e`, `infinity`, and `nan(payload)`. Overflow is `None`; underflow keeps its signed zero (`-0.0` and `0.0` stay distinct). |
+| `to-str(f)` | The canonical LANG-02 text of `f`, exactly `show(f)` (§2.13). |
+| `is-nan(f)` | Whether `f` is NaN. |
+| `is-infinite(f)` | Whether `f` is positive or negative infinity. |
+| `is-finite(f)` | Whether `f` is neither NaN nor an infinity. |
+| `nan()` | The canonical quiet NaN value. |
+| `infinity()` | Positive infinity. |
+| `epsilon()` | Machine epsilon `2^-52` (`2.220446049250313e-16`). |
+| `f<(a, b)` | True when `a` comes before `b` in the total order. |
+| `f<=(a, b)` | True when `a` comes before or equals `b` in the total order. |
+| `f>(a, b)` | True when `a` comes after `b` in the total order. |
+| `f>=(a, b)` | True when `a` comes after or equals `b` in the total order. |
+| `abs(f)` | The absolute value: `abs(-0.0)` is `0.0` and `abs(nan)` is `nan`. |
+| `min(...xs)` | Folds the total order to the lower value (`min(nan, 1.0)` is `1.0`, `min(-0.0, 0.0)` is `-0.0`). With no arguments returns `DBL_MIN`, the smallest positive normal double (`2.2250738585072014e-308`); one argument returns it. |
+| `max(...xs)` | Folds the total order to the higher value (`max(nan, 1.0)` is `nan`, `max(0.0, -0.0)` is `0.0`). With no arguments returns `DBL_MAX`, the largest finite double (`1.7976931348623157e+308`); one argument returns it. |
+| `sqrt(f)` | The IEEE square root; negative values yield the canonical NaN and `sqrt(-0.0)` is `-0.0`. |
+| `floor(f)` | Greatest integer not greater than `f`, as a `Float`; preserves `-0.0`. |
+| `ceil(f)` | Least integer not less than `f`, as a `Float`; preserves `-0.0`. |
+| `round(f)` | Nearest integer to `f` as a `Float`, rounding half away from zero. |
+| `trunc(f)` | Integer part of `f` toward zero, as a `Float`; preserves `-0.0`. |
+| `to-int(f)` | Truncates `f` toward zero to a `Maybe Int`; `None` for `nan`, `±inf`, values `< -2^62`, or values `>= 2^62`. `-2^62` itself is `Some(-4611686018427387904)` and `-0.0` is `Some(0)`. |
+
+`Int.to-float(n)` in `std/int` is the reverse conversion: round to the nearest
+`Float`, ties to even. It is exact for `|n| <= 2^53` and correctly rounded for
+larger 63-bit values (the extremes map to `±4611686018427388000.0`); it is pure
+Menard with no new runtime intrinsic. `Float.to-int` truncates toward zero and
+returns `None` outside the 63-bit range. `std/int` imports `std/float`, never
+the reverse. See the [Int section](#int) for the other direction.
 
 ## StringBuffer
 
