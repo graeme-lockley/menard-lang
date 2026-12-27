@@ -37,6 +37,34 @@ pub record Limits {
 pub let default-limits() -> Limits =
   Limits(8192, 65536, 100, 8388608)
 
+; Active-connection admission bound for serve-* (CONC-16). Sits below the
+; runtime's 256 net waiter slots; values below one clamp to one.
+; @test default-max-connections() == 128
+pub let default-max-connections() -> Int =
+  128
+
+; Server admission configuration: per-connection deadline, byte/header limits,
+; and maximum concurrently active connections.
+pub record ServerConfig {
+  conn-ms: Int
+  limits: Limits
+  max-connections: Int
+}
+
+; Default server configuration: 30s deadline, default Limits, 128 connections.
+; @test {
+;   match (default-server-config())
+;     | ServerConfig(ms, Limits(rl, hb, nh, mb), max) ->
+;       ms == 30000 && rl == 8192 && hb == 65536 && nh == 100 && mb == 8388608 && max == 128
+; } => true
+pub let default-server-config() -> ServerConfig =
+  ServerConfig(default-conn-deadline-ms(), default-limits(), default-max-connections())
+
+; Derive a server config that keeps the default connection admission bound.
+let config-with(conn-ms: Int, limits: Limits) -> ServerConfig =
+  match (default-server-config())
+    | ServerConfig(_, _, max-connections) -> ServerConfig(conn-ms, limits, max-connections)
+
 pub type Method =
   | GET
   | POST
@@ -418,58 +446,97 @@ let handle-conn(conn: Int, deadline: Int, limits: Limits, handler: (Request) -> 
                   }
 }
 
+; Decrement the active count and wake the accept loop when a slot frees.
+let release-admission(active: Ref Int, gate: Int) -> Unit {
+  set!(active, deref(active) - 1)
+  Sched.notify(gate)
+}
+
 ; Local spawn-in avoids the cross-module generic spawn-in rooting edge under
-; MENARD_GC_STRESS (same shape as Task.spawn-in, monomorphised here).
-let spawn-handler(scope: Task.Scope, conn: Int, deadline: Int, limits: Limits, handler: (Request) -> Response) -> Unit {
-  let t = Task.spawn(fn () = handle-conn(conn, deadline, limits, handler))
+; MENARD_GC_STRESS (same shape as Task.spawn-in, monomorphised here). The
+; wrapper releases its admission slot on every exit via defer.
+let spawn-admitted(scope: Task.Scope, active: Ref Int, gate: Int, conn: Int, deadline: Int, limits: Limits, handler: (Request) -> Response) -> Unit {
+  let t =
+    Task.spawn(
+      fn () {
+        defer release-admission(active, gate)
+        handle-conn(conn, deadline, limits, handler)
+      }
+    )
   let n = Task.id(t)
   let tail = deref(scope)
   set!(scope, n :: tail)
   ()
 }
 
-; Accept loop on an already-listening fd (caller owns close). Native only.
+; Accept loop with a wait-cell admission gate. Native only.
 ; @test-native
-pub let serve-on(listener: Int, conn-ms: Int, limits: Limits, handler: (Request) -> Response) -> Result Unit HttpError {
-  Task.scope(
-    fn (scope) {
-      loop ()
-        {
-          Task.prune(scope)
-          match (Net.accept(listener))
-            | Err(_) -> ()
-            | Ok(conn) ->
+pub let serve-on-config(listener: Int, config: ServerConfig, handler: (Request) -> Response) -> Result Unit HttpError {
+  match (config)
+    | ServerConfig(conn-ms, limits, max-connections) ->
+      {
+        let limit =
+          if (max-connections < 1) -> 1 | max-connections
+        let active = ref(0)
+        let gate = Sched.wait-new()
+        defer Sched.release-cell(gate)
+        Task.scope(
+          fn (scope) {
+            loop ()
               {
-                let deadline = Sched.mono-ms() + conn-ms
-                spawn-handler(scope, conn, deadline, limits, handler)
-                recur()
+                Task.prune(scope)
+                match (deref(active) >= limit)
+                  | true ->
+                    match (Sched.wait(gate))
+                      | Ok(_) -> recur()
+                      | Err(_) -> ()
+                  | false ->
+                    match (Net.accept(listener))
+                      | Err(_) -> ()
+                      | Ok(conn) ->
+                        {
+                          set!(active, deref(active) + 1)
+                          let deadline = Sched.mono-ms() + conn-ms
+                          spawn-admitted(scope, active, gate, conn, deadline, limits, handler)
+                          recur()
+                        }
               }
-        }
-    }
-  )
-  Ok(())
+          }
+        )
+        Ok(())
+      }
 }
 
-; Accept loop under Task.scope with explicit limits. Native only.
+; Accept loop on an already-listening fd (caller owns close). Native only.
 ; @test-native
-pub let serve-timeout-limits(port: Int, conn-ms: Int, limits: Limits, handler: (Request) -> Response) -> Result Unit HttpError =
+pub let serve-on(listener: Int, conn-ms: Int, limits: Limits, handler: (Request) -> Response) -> Result Unit HttpError =
+  serve-on-config(listener, config-with(conn-ms, limits), handler)
+
+; Bind, then run the admission-gated accept loop. Native only.
+; @test-native
+pub let serve-config(port: Int, config: ServerConfig, handler: (Request) -> Response) -> Result Unit HttpError =
   match (Net.listen(port))
     | Err(e) -> Err(NetErr(e))
     | Ok(listener) ->
       {
         defer Net.close(listener)
-        serve-on(listener, conn-ms, limits, handler)
+        serve-on-config(listener, config, handler)
       }
+
+; Accept loop under Task.scope with explicit limits. Native only.
+; @test-native
+pub let serve-timeout-limits(port: Int, conn-ms: Int, limits: Limits, handler: (Request) -> Response) -> Result Unit HttpError =
+  serve-config(port, config-with(conn-ms, limits), handler)
 
 ; Accept loop under Task.scope; each connection has a deadline. Native only.
 ; @test-native
 pub let serve-timeout(port: Int, conn-ms: Int, handler: (Request) -> Response) -> Result Unit HttpError =
-  serve-timeout-limits(port, conn-ms, default-limits(), handler)
+  serve-config(port, config-with(conn-ms, default-limits()), handler)
 
-; Accept loop with the default per-connection deadline. Native only.
+; Accept loop with the default server configuration. Native only.
 ; @test-native
 pub let serve(port: Int, handler: (Request) -> Response) -> Result Unit HttpError =
-  serve-timeout(port, default-conn-deadline-ms(), handler)
+  serve-config(port, default-server-config(), handler)
 
 ; Parse a response buffer under a deadline and Limits (header count + body).
 let finish-response(fd: Int, raw: Str, deadline: Int, max-headers: Int, max-body: Int) -> Result Response HttpError =

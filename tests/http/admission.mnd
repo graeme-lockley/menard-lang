@@ -1,0 +1,411 @@
+; CONC-16: bounded HTTP connection admission, backpressure, release paths,
+; bounded concurrency and stalled-connection bursts.
+import std/http as Http
+import std/int as Int
+import std/map as Map
+import std/net as Net
+import std/sched as Sched
+import std/string as String
+import std/task as Task
+
+let request-text() -> Str =
+  "GET / HTTP/1.1\r\nHost: h\r\n\r\n"
+
+; Read until the status line (or timeout/EOF). Returns the status code, or -1.
+let read-status(fd: Int, acc: Str, deadline: Int) -> Int =
+  match (String.index-of("\r\n", acc))
+    | Some(at) ->
+      {
+        let line = String.slice(0, at, acc)
+        match (String.split(" ", line))
+          | _ :: code :: _ ->
+            match (Int.from-str(code))
+              | Some(n) -> n
+              | None -> -1
+          | _ -> -1
+      }
+    | None ->
+      {
+        let left = deadline - Sched.mono-ms()
+        let ms =
+          if (left < 0) -> 0 | left
+        match (Net.read-timeout(fd, 512, ms))
+          | Err(_) -> -1
+          | Ok("") -> -1
+          | Ok(chunk) -> read-status(fd, String.concat(acc, chunk), deadline)
+      }
+
+; Send a raw request and return the response status (or -1).
+let raw-status(host: Str, port: Int, raw: Str, ms: Int) -> Int =
+  match (Net.connect-timeout(host, port, ms))
+    | Err(_) -> -1
+    | Ok(fd) ->
+      {
+        defer Net.close(fd)
+        let deadline = Sched.mono-ms() + ms
+        match (Net.write-timeout(fd, raw, ms))
+          | Err(_) -> -1
+          | Ok(_) -> read-status(fd, "", deadline)
+      }
+
+let ok-handler(req: Http.Request) -> Http.Response =
+  match (req)
+    | Http.Request(_, path, _, body) ->
+      {
+        let out =
+          if (body == "") -> path | body
+        Http.Response(200, Map.set("Content-Type", "text/plain", Map.empty()), out)
+      }
+
+; Start a server on an ephemeral port via serve-on-config.
+let start-server(ready: Int, port-cell: Ref Int, config: Http.ServerConfig, handler: (Http.Request) -> Http.Response) -> Task.Task Int =
+  Task.spawn(
+    fn () {
+      match (Net.listen(0))
+        | Err(_) -> 1
+        | Ok(listener) ->
+          {
+            defer Net.close(listener)
+            match (Net.local-port(listener))
+              | Err(_) -> 1
+              | Ok(port) ->
+                {
+                  set!(port-cell, port)
+                  Sched.notify(ready)
+                  match (Http.serve-on-config(listener, config, handler))
+                    | Ok(_) -> 0
+                    | Err(_) -> 1
+                }
+          }
+    }
+  )
+
+let stop(server: Task.Task Int) -> Unit {
+  Task.cancel(server)
+  Task.join(server)
+  ()
+}
+
+let join-all(ids: Ref (List Int)) -> Unit =
+  loop ()
+    match (deref(ids))
+      | [] -> ()
+      | n :: rest ->
+        {
+          set!(ids, rest)
+          match (Task.join(Task.Tid(n)))
+            | Ok(_) -> ()
+            | Err(_) -> ()
+          recur()
+        }
+
+let free-port() -> Result Int Int =
+  match (Net.listen(0))
+    | Err(_) -> Err(1)
+    | Ok(listener) ->
+      match (Net.local-port(listener))
+        | Err(_) ->
+          {
+            Net.close(listener)
+            Err(2)
+          }
+        | Ok(port) ->
+          {
+            Net.close(listener)
+            Ok(port)
+          }
+
+let connect-eventually(port: Int, tries: Int) -> Result Int Int =
+  match (Net.connect-timeout("127.0.0.1", port, 200))
+    | Ok(fd) -> Ok(fd)
+    | Err(_) ->
+      if (tries <= 0) -> Err(1) |
+      {
+        match (Task.sleep-ms(10))
+          | Ok(_) -> ()
+          | Err(_) -> ()
+        connect-eventually(port, tries - 1)
+      }
+
+; AC1 backpressure: max-connections 1; /hold occupies the slot and blocks on a
+; wait cell; /probe gets no response until /hold releases, then succeeds.
+let step-backpressure() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let hold-started = Sched.wait-new()
+  let release-hold = Sched.wait-new()
+  let handler =
+    fn (req: Http.Request) -> Http.Response {
+      match (req)
+        | Http.Request(_, path, _, _) ->
+          match (path)
+            | "/hold" ->
+              {
+                Sched.notify(hold-started)
+                match (Sched.wait(release-hold))
+                  | Ok(_) -> Http.Response(200, Map.empty(), "held")
+                  | Err(_) -> Http.Response(200, Map.empty(), "held")
+              }
+            | _ -> Http.Response(200, Map.empty(), "probe")
+    }
+  let server = start-server(ready, port-cell, Http.ServerConfig(3000, Http.default-limits(), 1), handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let hold-task = Task.spawn(fn () = raw-status("127.0.0.1", port, "GET /hold HTTP/1.1\r\nHost: h\r\n\r\n", 3000))
+  Sched.wait(hold-started)
+  let probe-result = ref(-2)
+  let probe-task =
+    Task.spawn(
+      fn () {
+        let st = raw-status("127.0.0.1", port, "GET /probe HTTP/1.1\r\nHost: h\r\n\r\n", 3000)
+        set!(probe-result, st)
+        st
+      }
+    )
+  match (Task.sleep-ms(80))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  let pending = deref(probe-result) == -2
+  Sched.notify(release-hold)
+  let hold-st =
+    match (Task.join(hold-task))
+      | Ok(n) -> n
+      | Err(_) -> -1
+  match (Task.join(probe-task))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  let probe-st = deref(probe-result)
+  stop(server)
+  if (pending && hold-st == 200 && probe-st == 200) -> 1 | 0
+}
+
+; Values below one clamp to one, so max-connections 0 still admits one.
+let step-clamp() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = start-server(ready, port-cell, Http.ServerConfig(3000, Http.default-limits(), 0), ok-handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let st = raw-status("127.0.0.1", port, request-text(), 3000)
+  stop(server)
+  if (st == 200) -> 1 | 0
+}
+
+; AC2 release-success: with max-connections 1 the slot returns after success.
+let step-release-success() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = start-server(ready, port-cell, Http.ServerConfig(3000, Http.default-limits(), 1), ok-handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let first = raw-status("127.0.0.1", port, request-text(), 3000)
+  let second = raw-status("127.0.0.1", port, request-text(), 3000)
+  stop(server)
+  if (first == 200 && second == 200) -> 1 | 0
+}
+
+; AC2 release-malformed: a 400 releases the slot for the next client.
+let step-release-malformed() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = start-server(ready, port-cell, Http.ServerConfig(3000, Http.default-limits(), 1), ok-handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let bad = raw-status("127.0.0.1", port, "GET / HTTP/1.1\r\n\r\n", 3000)
+  let good = raw-status("127.0.0.1", port, request-text(), 3000)
+  stop(server)
+  if (bad == 400 && good == 200) -> 1 | 0
+}
+
+; AC2 release-timeout: a stalled request hits the short conn-ms and releases.
+let step-release-timeout() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = start-server(ready, port-cell, Http.ServerConfig(120, Http.default-limits(), 1), ok-handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let result =
+    match (Net.connect-timeout("127.0.0.1", port, 1000))
+      | Err(_) -> 0
+      | Ok(fd) ->
+        {
+          let wrote =
+            match (Net.write-timeout(fd, "GET / HTTP/1.1\r\nHost: h\r\n", 500))
+              | Ok(_) -> true
+              | Err(_) -> false
+          match (Task.sleep-ms(250))
+            | Ok(_) -> ()
+            | Err(_) -> ()
+          Net.close(fd)
+          let good = raw-status("127.0.0.1", port, request-text(), 3000)
+          if (wrote && good == 200) -> 1 | 0
+        }
+  stop(server)
+  result
+}
+
+; AC2 release-cancel: serve-config, max-connections 1; cancel the parked
+; connection task and the next valid request is admitted.
+let step-release-cancel() -> Int =
+  match (free-port())
+    | Err(_) -> 0
+    | Ok(port) ->
+      {
+        let ready = Sched.wait-new()
+        let started = Sched.wait-new()
+        let child-id = ref(0)
+        let requests = ref(0)
+        let hold = Sched.wait-new()
+        let handler =
+          fn (req: Http.Request) -> Http.Response {
+            let n = deref(requests)
+            set!(requests, n + 1)
+            if (n == 0) ->
+              {
+                set!(child-id, Task.self())
+                Sched.notify(started)
+                match (Sched.wait(hold))
+                  | Ok(_) -> Http.Response(200, Map.empty(), "cancelled")
+                  | Err(_) -> Http.Response(200, Map.empty(), "cancelled")
+              } | Http.Response(200, Map.empty(), "next")
+          }
+        let config = Http.ServerConfig(5000, Http.default-limits(), 1)
+        let server =
+          Task.spawn(
+            fn () {
+              Sched.notify(ready)
+              match (Http.serve-config(port, config, handler))
+                | Ok(_) -> 0
+                | Err(_) -> 1
+            }
+          )
+        Sched.wait(ready)
+        match (connect-eventually(port, 100))
+          | Err(_) ->
+            {
+              stop(server)
+              0
+            }
+          | Ok(fd) ->
+            {
+              let wrote =
+                match (Net.write-timeout(fd, request-text(), 1000))
+                  | Ok(_) -> true
+                  | Err(_) -> false
+              if (not(wrote)) ->
+                {
+                  Net.close(fd)
+                  stop(server)
+                  0
+                } |
+              {
+                Sched.wait(started)
+                Sched.cancel(deref(child-id))
+                let left = Sched.mono-ms() + 1000
+                let first = read-status(fd, "", left)
+                Net.close(fd)
+                let next = raw-status("127.0.0.1", port, request-text(), 3000)
+                stop(server)
+                if (first == 200 && next == 200) -> 1 | 0
+              }
+            }
+      }
+
+let spawn-clients(n: Int, port: Int, ids: Ref (List Int), successes: Ref Int) -> Unit =
+  if (n <= 0) -> () |
+  {
+    let t =
+      Task.spawn(
+        fn () {
+          let st = raw-status("127.0.0.1", port, request-text(), 5000)
+          if (st == 200) -> set!(successes, deref(successes) + 1)
+          st
+        }
+      )
+    set!(ids, Task.id(t) :: deref(ids))
+    spawn-clients(n - 1, port, ids, successes)
+  }
+
+; AC4 bounded-concurrency: max-connections 4, 16 clients, observed <= 4.
+let step-bounded-concurrency() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let active = ref(0)
+  let peak = ref(0)
+  let handler =
+    fn (req: Http.Request) -> Http.Response {
+      set!(active, deref(active) + 1)
+      let now = deref(active)
+      if (now > deref(peak)) -> set!(peak, now)
+      match (Task.sleep-ms(150))
+        | Ok(_) -> ()
+        | Err(_) -> ()
+      set!(active, deref(active) - 1)
+      Http.Response(200, Map.empty(), "ok")
+    }
+  let server = start-server(ready, port-cell, Http.ServerConfig(5000, Http.default-limits(), 4), handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let ids = ref([])
+  let successes = ref(0)
+  spawn-clients(16, port, ids, successes)
+  join-all(ids)
+  let observed = deref(peak)
+  let ok = deref(successes)
+  stop(server)
+  if (ok == 16 && observed == 4) -> 1 | 0
+}
+
+let spawn-stalled(n: Int, port: Int, ids: Ref (List Int)) -> Unit =
+  if (n <= 0) -> () |
+  {
+    let t =
+      Task.spawn(
+        fn () =
+          match (Net.connect-timeout("127.0.0.1", port, 2000))
+            | Err(_) -> -2
+            | Ok(fd) ->
+              {
+                defer Net.close(fd)
+                match (Net.write-timeout(fd, "GET / HTTP/1.1\r\nHost: h\r\n", 500))
+                  | Err(_) -> -3
+                  | Ok(_) ->
+                    match (Net.read-timeout(fd, 64, 4000))
+                      | Ok(_) -> -1
+                      | Err(_) -> -1
+              }
+      )
+    set!(ids, Task.id(t) :: deref(ids))
+    spawn-stalled(n - 1, port, ids)
+  }
+
+; AC4 stalled-burst: 10 stalled connections under max-connections 2 with a
+; 120ms read timeout cannot panic or starve a normal probe.
+let step-stalled-burst() -> Int {
+  let ready = Sched.wait-new()
+  let port-cell = ref(0)
+  let server = start-server(ready, port-cell, Http.ServerConfig(120, Http.default-limits(), 2), ok-handler)
+  Sched.wait(ready)
+  let port = deref(port-cell)
+  let ids = ref([])
+  spawn-stalled(10, port, ids)
+  match (Task.sleep-ms(60))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  let probe = raw-status("127.0.0.1", port, request-text(), 5000)
+  join-all(ids)
+  stop(server)
+  if (probe == 200) -> 1 | 0
+}
+
+let main() -> Int {
+  println(step-backpressure())
+  println(step-clamp())
+  println(step-release-success())
+  println(step-release-malformed())
+  println(step-release-timeout())
+  println(step-release-cancel())
+  println(step-bounded-concurrency())
+  println(step-stalled-burst())
+  0
+}

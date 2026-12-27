@@ -91,6 +91,20 @@ describe("Build F http", () => {
     { timeout: 180_000 },
   );
 
+  test.skipIf(!Bun.which("clang"))(
+    "native HTTP admission",
+    () => {
+      const r = runNative("tests/http/admission.mnd");
+      expect(r.stderr).not.toContain("panic");
+      expect(r.stderr).not.toContain("error:");
+      expect(r.status).toBe(0);
+      // backpressure, clamp, release-success, release-malformed,
+      // release-timeout, release-cancel, bounded-concurrency, stalled-burst
+      expect(r.stdout).toBe("1\n1\n1\n1\n1\n1\n1\n1\n");
+    },
+    { timeout: 180_000 },
+  );
+
   test("inter: Http.request returns NetErr(Unsupported) (CONC-10)", () => {
     const r = runInter("tests/http/unsupported.mnd");
     expect(r.stderr).not.toContain("panic");
