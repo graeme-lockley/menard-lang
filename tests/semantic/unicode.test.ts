@@ -73,6 +73,17 @@ char 10ffff: Some:1114111
 char 110000: None
 to-code e9: 233
 to-code 1f600: 128512
+encoder empty: []
+encoder ascii: [65, 66, 67]
+encoder nul: [0]
+encoder boundaries: [127, 194, 128, 223, 191, 224, 160, 128, 239, 191, 191, 240, 144, 128, 128, 244, 143, 191, 191]
+encoder emoji: [240, 159, 152, 128]
+encoder bom: [239, 187, 191]
+encoder combining: [101, 204, 129]
+encoder mixed bytes: [101, 204, 129, 0, 240, 159, 152, 128]
+encoder mixed chars: Ok(['e', '\\u{301}', '\\u{0}', '\\u{1F600}'])
+encoder roundtrip: true
+encoder singletons match: true
 `;
 
 function runFixture() {
@@ -92,7 +103,7 @@ function runFixture() {
 }
 
 describe("LIB-03 std/string Unicode semantic fixture", () => {
-  test("covers UTF-8 decode, replacement, scalar count, and Char code points", () => {
+  test("covers UTF-8 decode, replacement, scalar count, encoding, and Char code points", () => {
     const { r, stdout, stderr } = runFixture();
     expect(stderr).toBe("");
     expect(r.ok).toBe(true);

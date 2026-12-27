@@ -1,8 +1,8 @@
 ; Helpers over Str bytes.
 ; @module std/string
 ; @stable
-; @test-import std/string-buffer as Buf
 import std/char as Char
+import std/string-buffer as Buf
 
 ; Byte length of s.
 ; @test length("hi") => 2
@@ -217,6 +217,59 @@ let count-strict-from(s: Str, i: Int, n: Int, total: Int) -> Result Int Utf8Erro
 ; } => true
 pub let char-count(s: Str) -> Result Int Utf8Error =
   count-strict-from(s, 0, length(s), 0)
+
+; Append the UTF-8 encoding of scalar c to sb.
+let append-char-utf8!(sb: StringBuffer, c: Char) -> Unit {
+  let cp = Char.to-code(c)
+  if (cp < 128) -> Buf.append-byte!(sb, cp) |
+  if (cp < 2048) ->
+    {
+      Buf.append-byte!(sb, 192 + cp / 64)
+      Buf.append-byte!(sb, 128 + cp % 64)
+    } |
+  if (cp < 65536) ->
+    {
+      Buf.append-byte!(sb, 224 + cp / 4096)
+      Buf.append-byte!(sb, 128 + cp / 64 % 64)
+      Buf.append-byte!(sb, 128 + cp % 64)
+    } |
+  {
+    Buf.append-byte!(sb, 240 + cp / 262144)
+    Buf.append-byte!(sb, 128 + cp / 4096 % 64)
+    Buf.append-byte!(sb, 128 + cp / 64 % 64)
+    Buf.append-byte!(sb, 128 + cp % 64)
+  }
+}
+
+; Append each char of cs in order to sb.
+let append-chars!(sb: StringBuffer, cs: List Char) -> Unit =
+  loop (rest = cs)
+    match (rest)
+      | [] -> ()
+      | c :: tail ->
+        {
+          append-char-utf8!(sb, c)
+          recur(tail)
+        }
+
+; cs encoded as UTF-8, in order, without normalisation or BOM mapping.
+; @test from-chars([]) => ""
+; @test from-chars(['A', '\u{E9}', '\u{20AC}', '\u{1F600}']) => "A\u{E9}\u{20AC}\u{1F600}"
+; @test from-chars(['\u{0}']) => "\u{0}"
+; @test from-chars(['\u{7F}']) => "\u{7F}"
+; @test from-chars(['\u{80}']) => "\u{80}"
+; @test from-chars(['\u{7FF}']) => "\u{7FF}"
+; @test from-chars(['\u{800}']) => "\u{800}"
+; @test from-chars(['\u{FFFF}']) => "\u{FFFF}"
+; @test from-chars(['\u{10000}']) => "\u{10000}"
+; @test from-chars(['\u{10FFFF}']) => "\u{10FFFF}"
+; @test from-chars(['\u{FEFF}']) => "\u{FEFF}"
+; @test from-chars(['e', '\u{301}']) => "e\u{301}"
+pub let from-chars(cs: List Char) -> Str {
+  let sb = Buf.new()
+  append-chars!(sb, cs)
+  Buf.to-str(sb)
+}
 
 ; Whether s begins with prefix.
 ; @test starts-with("he", "hello") => true
