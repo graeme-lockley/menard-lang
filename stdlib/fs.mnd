@@ -59,7 +59,7 @@ pub let ensure-dir(path: Str) -> Bool =
 
 ; The names in path in byte order, excluding `.` and `..`; empty when the directory is empty.
 ; @test list-dir("no-such-file-menard") => Err(NotFound)
-; @test list-dir(".") != Err(NotFound) => true
+; @test ((list-dir(".") ?? []) != []) => true
 pub let list-dir(path: Str) -> Result (List Str) IoError =
   match (mn_list_dir(path))
     | Err(e) -> Err(e)
