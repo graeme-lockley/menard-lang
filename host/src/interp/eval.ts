@@ -266,6 +266,11 @@ const STRING_RUNTIME: Record<string, string> = {
   "from-char": "char->str",
 };
 
+const CHAR_RUNTIME: Record<string, string> = {
+  "to-code": "char-code",
+  "from-code": "char-from-code",
+};
+
 const MAP_RUNTIME: Record<string, string> = {
   empty: "map-new",
   size: "map-size",
@@ -297,6 +302,7 @@ const FLOAT_RUNTIME: Record<string, string> = {
 function runtimeBuiltin(path: string, name: string): string | null {
   const p = path.startsWith("/") ? path : `/${path}`;
   if (p.endsWith("/stdlib/string.mnd")) return STRING_RUNTIME[name] ?? null;
+  if (p.endsWith("/stdlib/char.mnd")) return CHAR_RUNTIME[name] ?? null;
   if (p.endsWith("/stdlib/map.mnd")) return MAP_RUNTIME[name] ?? null;
   if (p.endsWith("/stdlib/string-buffer.mnd")) return BUFFER_RUNTIME[name] ?? null;
   if (p.endsWith("/stdlib/float.mnd")) return FLOAT_RUNTIME[name] ?? null;
@@ -1805,6 +1811,17 @@ function applyBuiltin(
     case "char->str": {
       const raw = args[0] as { value: number | bigint };
       return vStr(utf8OfScalar(Number(raw.value)));
+    }
+    case "char-code": {
+      const raw = args[0] as { value: number | bigint };
+      return vInt(BigInt(raw.value));
+    }
+    case "char-from-code": {
+      const n = (args[0] as { value: bigint }).value;
+      if (n < 0n || n > 0x10ffffn || (n >= 0xd800n && n <= 0xdfffn)) {
+        return vVariant("None");
+      }
+      return vVariant("Some", [vChar(Number(n))]);
     }
     case "map-new":
       return { tag: "map", map: mapNew() };

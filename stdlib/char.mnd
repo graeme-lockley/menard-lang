@@ -1,7 +1,27 @@
-; Predicates and ASCII case on Char.
-; Comparisons use character literals. There is no code-point conversion.
+; Predicates, ASCII case, and Unicode scalar code points on Char.
+; Predicates and case mapping stay ASCII-only; code-point conversion maps a
+; Char to and from its Unicode scalar value.
 ; @module std/char
 ; @stable
+
+; The Unicode scalar code point of c.
+; @test to-code('A') => 65
+; @test to-code('\u{E9}') => 233
+; @test to-code('\u{1F600}') => 128512
+pub runtime to-code(c: Char) -> Int
+
+; The Char for scalar n, or None when n is negative, above U+10FFFF, or a
+; surrogate (U+D800..U+DFFF).
+; @test from-code(65) => Some('A')
+; @test from-code(233) => Some('\u{E9}')
+; @test from-code(128512) => Some('\u{1F600}')
+; @test from-code(0) => Some('\u{0}')
+; @test from-code(-1) => None
+; @test from-code(55296) => None
+; @test from-code(57343) => None
+; @test from-code(1114111) => Some('\u{10FFFF}')
+; @test from-code(1114112) => None
+pub runtime from-code(n: Int) -> Maybe Char
 
 ; Whether c is an ASCII digit.
 ; @test is-digit('0') => true
@@ -59,6 +79,7 @@ let fold-case(pairs: List (Char * Char), c: Char) -> Char =
 ; @test to-upper('a') => 'A'
 ; @test to-upper('Z') => 'Z'
 ; @test to-upper('7') => '7'
+; @test to-upper('\u{E9}') => '\u{E9}'
 pub let to-upper(c: Char) -> Char =
   fold-case(upper-pairs(), c)
 

@@ -222,6 +222,25 @@ Float.sqrt(9.0) == 3.0 && Float.round(-2.5) == -3.0 && Float.is-nan(Float.parse-
     if (r.ok && r.value.tag === "bool") expect(r.value.value).toBe(true);
   });
 
+  test("runtime is allowed in stdlib/char and mirrors native code point ops", () => {
+    const host = hostWith({
+      "/stdlib/char.mnd": `pub runtime to-code(c: Char) -> Int
+pub runtime from-code(n: Int) -> Maybe Char
+`,
+      "/main.mnd": `import "./stdlib/char.mnd" as Char
+Char.to-code('\\u{E9}') == 233 && Char.to-code('\\u{1F600}') == 128512 && Char.from-code(65) == Some('A') && Char.from-code(-1) == None && Char.from-code(55296) == None && Char.from-code(1114112) == None
+`,
+    });
+    const src = host.readFile("/main.mnd");
+    expect(src.ok).toBe(true);
+    if (!src.ok) return;
+    const diags = diagnose(src.bytes, { path: "/main.mnd", host });
+    expect(diags).toEqual([]);
+    const r = run(src.bytes, { path: "/main.mnd", host });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "bool") expect(r.value.value).toBe(true);
+  });
+
   test("runtime outside an allowed module names float in the diagnostic", () => {
     const host = hostWith({
       "/user.mnd": `runtime foo() -> Int
@@ -233,7 +252,7 @@ Float.sqrt(9.0) == 3.0 && Float.round(-2.5) == -3.0 && Float.is-nan(Float.parse-
     const d = diags.find((x) => x.code === "E_RUNTIME_MODULE");
     expect(d).toBeDefined();
     expect(d!.message).toBe(
-      "runtime is confined to stdlib string, map, string-buffer, and float",
+      "runtime is confined to stdlib string, char, map, string-buffer, and float",
     );
   });
  });

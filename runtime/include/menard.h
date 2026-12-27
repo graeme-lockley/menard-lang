@@ -232,6 +232,9 @@ MnWord mn_str_byte_length(MnWord s);
 MnWord mn_str_byte(MnWord s, MnWord i_tagged);
 MnWord mn_str_slice(MnWord s, MnWord start_t, MnWord end_t);
 MnWord mn_char_to_str(MnWord c);
+/* LIB-03: Char scalar code point conversion. */
+MnWord mn_char_code(MnWord c);
+MnWord mn_char_from_code(MnWord n);
 void mn_print_str(MnWord s);
 /* Write all bytes to a tagged Int descriptor; returns Result Unit IoError. */
 MnWord mn_write(MnWord fd_tagged, MnWord s);

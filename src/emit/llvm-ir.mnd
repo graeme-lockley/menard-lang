@@ -236,7 +236,7 @@ pub let pool-extra-constants(objs: List PoolObj) -> Int =
 ; How many module-scope value ids the fixed runtime externs occupy.
 ; Defined here so the id helpers below can see it. The order those
 ; externs are declared in is documented with `extern-write-stdout-abs`.
-pub let extern-count = 155
+pub let extern-count = 157
 
 ; Cstring globals, then two globals per emitted object (shape, object),
 ; then the fixed runtime singletons. Function externs begin at this id.
@@ -760,6 +760,13 @@ pub let extern-task-cell-release-abs(num-strings: Int) -> Int =
 
 pub let extern-task-count-abs(num-strings: Int) -> Int =
   num-strings + 154
+
+; LIB-03: Char code point conversion.
+pub let extern-char-code-abs(num-strings: Int) -> Int =
+  num-strings + 155
+
+pub let extern-char-from-code-abs(num-strings: Int) -> Int =
+  num-strings + 156
 
 ; Builtin constructor tags — must match runtime/src/variants.c.
 pub let tag-nil = 0

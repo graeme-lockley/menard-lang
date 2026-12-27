@@ -35,6 +35,18 @@ int mn_format_char(int64_t cp, char *buf, size_t n) {
   return snprintf(buf, n, "'\\u{%llX}'", (unsigned long long)cp);
 }
 
+MnWord mn_char_code(MnWord c) {
+  return mn_int_to_word(mn_word_to_int(c));
+}
+
+MnWord mn_char_from_code(MnWord n_tagged) {
+  int64_t n = mn_word_to_int(n_tagged);
+  if (n < 0 || n > 0x10FFFF || (n >= 0xD800 && n <= 0xDFFF)) {
+    return mn_none();
+  }
+  return mn_some(mn_int_to_word(n));
+}
+
 MnWord mn_show_char(MnWord c) {
   char buf[32];
   int len = mn_format_char(mn_word_to_int(c), buf, sizeof(buf));

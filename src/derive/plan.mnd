@@ -374,7 +374,7 @@ let classify-paren-head(head: Ast, args: List Ast, ctors: Map Str CtorMeta) -> M
     | None -> classify-project-call(head, args, ctors)
 
 let classify-named(hn: Str, args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
-  if (is-int-op(hn)) -> Some("Int") | if (is-bool-op(hn)) -> Some("Bool") | if (hn == "str-concat") -> Some("Str") | if (hn == "char->str") -> Some("Str") | if (hn == "if") -> classify-if(args, ctors) | if (hn == "let") -> classify-let(args, ctors) | if (hn == "do") -> classify-do(args, ctors) | if (hn == "tuple") -> classify-tuple(args, ctors) | if (hn == "map-lit") -> classify-map-lit(args, ctors) | classify-ctor-call(hn, args, ctors)
+  if (is-int-op(hn)) -> Some("Int") | if (is-bool-op(hn)) -> Some("Bool") | if (hn == "str-concat") -> Some("Str") | if (hn == "char->str") -> Some("Str") | if (hn == "char-code") -> Some("Int") | if (hn == "char-from-code") -> Some("(Maybe Char)") | if (hn == "if") -> classify-if(args, ctors) | if (hn == "let") -> classify-let(args, ctors) | if (hn == "do") -> classify-do(args, ctors) | if (hn == "tuple") -> classify-tuple(args, ctors) | if (hn == "map-lit") -> classify-map-lit(args, ctors) | classify-ctor-call(hn, args, ctors)
 
 let classify-if(args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
   match (args)
