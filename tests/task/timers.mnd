@@ -1,0 +1,38 @@
+; CONC-16: the scheduler timer table grows past the old fixed 256 slots.
+; More than 256 tasks hold live timers at the same time; all must fire once.
+import std/task as Task
+
+let sleep-and-bump(counter: Ref Int) -> Unit =
+  match (Task.sleep-ms(100))
+    | Ok(_) -> set!(counter, deref(counter) + 1)
+    | Err(_) -> ()
+
+let spawn-n(n: Int, counter: Ref Int, ids: Ref (List Int)) -> Unit =
+  if (n <= 0) -> () |
+  {
+    let t = Task.spawn(fn () = sleep-and-bump(counter))
+    set!(ids, Task.id(t) :: deref(ids))
+    spawn-n(n - 1, counter, ids)
+  }
+
+let join-all(ids: Ref (List Int)) -> Unit =
+  loop ()
+    match (deref(ids))
+      | [] -> ()
+      | n :: rest ->
+        {
+          set!(ids, rest)
+          match (Task.join(Task.Tid(n)))
+            | Ok(_) -> ()
+            | Err(_) -> ()
+          recur()
+        }
+
+let main() -> Int {
+  let counter = ref(0)
+  let ids = ref([])
+  spawn-n(257, counter, ids)
+  join-all(ids)
+  println(deref(counter))
+  0
+}

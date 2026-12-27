@@ -89,8 +89,6 @@ typedef struct MnTimer {
   int alive;
 } MnTimer;
 
-#define MN_TIMER_CAP 256
-
 static MnTask *all_tasks = NULL;
 static MnTask *free_tasks = NULL;
 static int next_id = 1;
@@ -99,8 +97,9 @@ static MnWaitCell *all_cells = NULL;
 static MnWaitCell *free_cells = NULL;
 static int next_cell_id = 1;
 
-static MnTimer timers[MN_TIMER_CAP];
+static MnTimer *timers = NULL;
 static int timer_count = 0;
+static int timer_capacity = 0;
 
 typedef struct MnDictEntry {
   MnWord key;
@@ -663,11 +662,25 @@ MnWord mn_mono_ms(void) {
   return mn_int_to_word(mn_mono_now_ms());
 }
 
-static void timer_arm(MnTask *t, MnWaitCell *c, int64_t deadline) {
-  timer_disarm_task(t);
-  if (timer_count >= MN_TIMER_CAP) {
+static void timer_reserve(void) {
+  if (timer_count < timer_capacity) {
+    return;
+  }
+  int next = timer_capacity == 0 ? 16 : timer_capacity * 2;
+  if (next <= timer_capacity) {
     mn_panic("mn_task: timer table full");
   }
+  MnTimer *grown = (MnTimer *)realloc(timers, (size_t)next * sizeof(MnTimer));
+  if (grown == NULL) {
+    mn_panic("mn_task: timer table full");
+  }
+  timers = grown;
+  timer_capacity = next;
+}
+
+static void timer_arm(MnTask *t, MnWaitCell *c, int64_t deadline) {
+  timer_disarm_task(t);
+  timer_reserve();
   int i = timer_count++;
   timers[i].deadline = deadline;
   timers[i].task = t;

@@ -119,4 +119,17 @@ describe("Build D tasks", () => {
     },
     { timeout: 180_000 },
   );
+
+  test("257 concurrent timers (interpreter + native)", () => {
+    const inter = runInterpreter("tests/task/timers.mnd");
+    expect(inter.stderr).not.toContain("panic");
+    expect(inter.status).toBe(0);
+    expect(inter.stdout).toBe("257\n");
+    if (Bun.which("clang")) {
+      const native = runNative("tests/task/timers.mnd");
+      expect(native.stderr).toBe("");
+      expect(native.status).toBe(0);
+      expect(native.stdout).toBe("257\n");
+    }
+  }, { timeout: 240_000 });
 });
