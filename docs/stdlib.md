@@ -441,7 +441,12 @@ for cryptography**. Each handle carries its own four-limb state in `Ref`
 cells; every draw advances only that handle. Two handles from the same seed
 produce identical draws.
 
-`seed(n)` takes a signed 63-bit seed and sign-extends it to 64 bits.
+`seed(n)` takes a signed 63-bit seed and sign-extends it to 64 bits. Each
+`Random` is a handle over four `Ref` cells; the handle advances on every draw,
+and the state is visible only through that handle (there is no global RNG).
+Because its fields are `Ref`s, `Random` is neither showable nor orderable, so
+tests must not `show` or compare a handle. It makes no OS-entropy calls and is
+**not for cryptography**.
 
 | Function | |
 | --- | --- |
@@ -824,6 +829,39 @@ Used by `./mn test`. A `*.test.mnd` file is a test file, and so is any other `.m
 | `count-lines(lines)` | Pass and fail totals from a test process's stdout. |
 | `summary-text(c, ms)` | The summary sentence. |
 | `summary(c, ms, on)` | Write that sentence. Failures are red and passes green when `on` is true. |
+
+### Generative tests
+
+`std/test` also provides seeded generative tests and deterministic seed helpers.
+A run has a fixed default seed of `0`, passed by the runner as the suite binary's
+`arg(0)`. Each named test gets a derived seed from the run seed and its name, so
+two tests never share hidden RNG state and the same name reproduces the same
+sequence.
+
+```menard
+pub record TestResult {
+  passed: Bool
+  iterations: Int
+  seed: Int
+  failing: Maybe Str
+  message: Str
+}
+```
+
+| Name | |
+| --- | --- |
+| `TestResult(passed, iterations, seed, failing, message)` | Result of a generative run: whether it passed, the iterations attempted, the seed used, the failing value as `Some(show(value))` or `None`, and a human-readable message. |
+| `for-all(seed, iterations, gen, prop)` | Run `prop` over values from `gen` using a fresh `Random.seed(seed)` for `iterations` draws, stopping at the first failure. Returns `TestResult`. Zero iterations passes; negative iterations panics with `"Test.for-all: negative iterations"`. A failure message is `"for-all failed at iteration i/N (seed S): V"`. The value type must be showable because the failure is recorded with `show`. |
+| `default-seed()` | The fixed default run seed, `0`. |
+| `run-seed()` | The runner's seed: `arg(0)` parsed with `Int.from-str`, or `default-seed()` when absent or invalid. |
+| `derive-seed(run, name)` | Pure per-test seed derivation: fold the bytes of `name` with `h = (h * 131 + byte) % 1000000007`, then take the first `Rng.int` draw from `Rng.seed(run + h)`. |
+| `seed(name)` | `derive-seed(run-seed(), name)`: the deterministic seed for a named test. |
+
+The runner currently supplies only the fixed default seed through `arg(0)`;
+selecting a seed from the command line belongs to the later test-runner work
+(TOOL-06). The module imports `std/random` for the pure-Menard PRNG; see the
+[Random section](#random). Generative tests use that PRNG and are **not for
+cryptography**.
 
 ## Sched
 

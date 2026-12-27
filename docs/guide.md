@@ -853,6 +853,37 @@ carries `@test`, and runs them as one process.
 The standard library's own modules are full of these lines. Reading
 [stdlib/list.mnd](../stdlib/list.mnd) is a good way to see the style.
 
+Tests have a deterministic default run seed of `0`, and each named test can
+derive its own seed with `Test.seed(name)`; `Test.derive-seed(run, name)` and
+`Test.run-seed()` expose the same pure derivation. `Test.for-all(seed,
+iterations, gen, prop)` runs a property over generated values, stops at the
+first failure, and returns a `TestResult` whose `passed`, `iterations`, `seed`,
+`failing`, and `message` fields report what happened. A failing message names
+the iteration, the seed, and the failing value (which must be showable).
+
+```menard-fragment
+import std/random as Random
+import std/test
+
+let check = for-all(
+  seed("bounded"),
+  100,
+  fn (rng) = Random.int-between(0, 9, rng),
+  fn (n) = n >= 0 && n <= 9,
+)
+
+let report =
+  if (check.passed) -> "ok" |
+  check.message
+```
+
+Imported as `Test`, the helpers are `Test.seed`, `Test.for-all`, and
+`Test.TestResult`; `import std/random as Random` supplies the `Random` handle
+and its draws. The PRNG is deterministic and explicit-seed only; it is **not
+for cryptography**. The runner currently passes only the fixed default seed, so
+a future command-line seed selector can reuse `Test.run-seed()` without changing
+tests. See [stdlib.md](stdlib.md#random).
+
 ## Evaluating and the REPL
 
 The native `./mn` driver can evaluate one expression in the context of a module
@@ -918,7 +949,6 @@ arithmetic) and pure library operations. Filesystem and IO, process spawning,
 network and TLS, concurrency, FFI/`extern` and system/env/exit primitives are
 outside the evaluator and report `E_REPL_UNSUPPORTED` at the offending form; see
 [errors.md](errors.md) and [tooling.md](tooling.md).
-
 ## `mn`
 
 Build the compiler once from a clean checkout (see the [README](../README.md)

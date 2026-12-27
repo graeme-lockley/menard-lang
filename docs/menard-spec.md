@@ -1468,7 +1468,7 @@ close operations are inert.
 | `std/sys` | `@stable` | environment and process helpers (§2.15 host-seam wrapper) |
 | `std/console` | `@stable` | `tty-color`, `paint` |
 | `std/cli` | `@stable` | flag and positional parsing over an argument list |
-| `std/test` | `@stable` | discovery, pass/fail counts, the summary line |
+| `std/test` | `@stable` | discovery, pass/fail counts, the summary line, `TestResult`, `for-all`, and seed helpers `default-seed`, `run-seed`, `derive-seed`, `seed` |
 | `std/task` | `@experimental` | cooperative `Task`, `Scope`, spawn/join, timers and cancellation |
 | `std/actor` | `@experimental` | bounded `Mailbox`, `Pid`, `Ask`, cast/call and named actors |
 | `std/supervisor` | `@experimental` | OTP-lite child specs, start/stop/restart and restart policy |
@@ -1493,6 +1493,14 @@ In `std/string`, the byte accessors and buffer operations are runtime-backed;
 `chars`, `chars-replacing`, `char-count`, and `from-chars` are pure Menard over
 those primitives, O(n) and tail-recursive, and share the strict decoder/encoder
 policy in §2.3.
+
+`std/random` is pure Menard with no runtime operation, no `extern`, and no
+OS-entropy source. A `Random` handle holds four `Ref` limbs, so it is neither
+showable nor orderable; every draw advances only that handle. SplitMix64 is
+deterministic for an explicit seed and is not for cryptography. `std/test`
+builds seeded generative tests on it: the run seed defaults to `0`, each named
+test derives a seed from the run seed and its name, and `Test.for-all` returns a
+`TestResult` with the first failing value and seed.
 
 The **Runtime ABI** (`mn_*`) and the **Platform API** (`stdlib/`) are different
 contracts. Programs depend on `std/…`. A small runtime does not imply a small
