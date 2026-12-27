@@ -12,12 +12,21 @@ import {
 import { compareValue, equalValue, showValue } from "../../host/src/interp/derive.ts";
 import { diagnose } from "../../host/src/interp/index.ts";
 import { run } from "../../host/src/interp/pipeline.ts";
-import { createLiveHost } from "../../host/src/host/index.ts";
+import { createHost, createLiveHost } from "../../host/src/host/index.ts";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(import.meta.dir, "../..");
 const CANON_NAN = 0x7ff8000000000000n;
+
+function truth(expr: string): void {
+  const r = run(`import std/float as Float\n${expr}`, {
+    path: "float-order.test.mnd",
+    host: createHost(),
+  });
+  expect(r.ok).toBe(true);
+  if (r.ok) expect(r.value).toEqual({ tag: "bool", value: true });
+}
 
 describe("float-order (LANG-03)", () => {
   test("canonicalFloat maps every NaN to the quiet payload", () => {
@@ -92,4 +101,47 @@ describe("float-order (LANG-03)", () => {
     expect(text).toContain("true\n");
     expect(text).toContain("false\n");
   });
+  test("Float.f<, f<=, f>, f>= agree with compare and are total (LIB-01)", () => {
+    const chain = ["-inf", "-2.0", "-0.0", "0.0", "1.0", "inf", "nan"];
+    const checks: string[] = [];
+    for (const a of chain) {
+      for (const b of chain) {
+        checks.push(
+          `((Float.f<(${a}, ${b}) == (compare(${a}, ${b}) < 0)) && (Float.f<=(${a}, ${b}) == (compare(${a}, ${b}) <= 0)) && (Float.f>(${a}, ${b}) == (compare(${a}, ${b}) > 0)) && (Float.f>=(${a}, ${b}) == (compare(${a}, ${b}) >= 0)) && ((compare(${a}, ${b}) < 0) || (compare(${a}, ${b}) == 0) || (compare(${a}, ${b}) > 0)) && (Float.f<(${a}, ${b}) == Float.f>(${b}, ${a})))`,
+        );
+      }
+    }
+    truth(checks.join(" && "));
+  });
+
+  test("Float predicates and min/max constants follow total order (LIB-01)", () => {
+    const checks = [
+      "Float.is-nan(nan)",
+      "Float.is-nan(Float.nan())",
+      "not(Float.is-nan(1.0))",
+      "Float.is-infinite(inf)",
+      "Float.is-infinite(-inf)",
+      "Float.is-infinite(Float.infinity())",
+      "not(Float.is-infinite(1.0))",
+      "Float.is-finite(1.0)",
+      "not(Float.is-finite(nan))",
+      "not(Float.is-finite(inf))",
+      'show(Float.epsilon()) == "2.220446049250313e-16"',
+      'show(Float.min()) == "2.2250738585072014e-308"',
+      'show(Float.max()) == "1.7976931348623157e+308"',
+      "Float.f<(-inf, Float.min())",
+      "Float.f<(Float.min(), 1.0)",
+      "Float.f<(1.0, Float.max())",
+      "Float.f<(Float.max(), inf)",
+      "Float.f<(inf, nan)",
+      "Float.min(4.0, 2.0, 3.0) == 2.0",
+      "Float.max(4.0, 2.0, 3.0) == 4.0",
+      "Float.min(nan, 1.0) == 1.0",
+      "Float.is-nan(Float.max(nan, 1.0))",
+      'Float.to-str(Float.min(-0.0, 0.0)) == "-0.0"',
+      'Float.to-str(Float.max(0.0, -0.0)) == "0.0"',
+    ];
+    truth(checks.join(" && "));
+  });
+
 });

@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { formatFloat } from "../../host/src/interp/float-text.ts";
 import { showValue } from "../../host/src/interp/derive.ts";
+import { run } from "../../host/src/interp/pipeline.ts";
+import { createHost } from "../../host/src/host/index.ts";
 import { read } from "../../host/src/reader/read.ts";
 import { runtimeInclude, runtimeThirdPartyInclude } from "../helpers/runtime-link.ts";
 
@@ -78,6 +80,20 @@ describe("float-text vectors (LANG-02)", () => {
       }
     }
   });
+  test("Float.to-str matches show and from-str round-trips every vector (LIB-01)", () => {
+    const checks = rows.map((row) => {
+      const lit = row.text;
+      const text = JSON.stringify(row.text);
+      return `((Float.to-str(${lit}) == ${text}) && (Float.to-str(Float.from-str(${text}) ?? 123456.0) == ${text}))`;
+    });
+    const r = run(`import std/float as Float\n${checks.join(" && ")}`, {
+      path: "float-text.test.mnd",
+      host: createHost(),
+    });
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value).toEqual({ tag: "bool", value: true });
+  });
+
 });
 
 describe.skipIf(clang === null)("float-text C fixture", () => {

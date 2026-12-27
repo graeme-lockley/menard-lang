@@ -62,7 +62,6 @@ let valid-exponent(s: Str, i: Int) -> Bool {
 }
 
 ; Runtime decimal conversion after from-str has accepted the lexeme.
-; @test parse-decimal("1.5") => 1.5
 runtime parse-decimal(s: Str) -> Float
 
 ; Reject an infinite result from a finite lexeme; underflow stays a signed zero.
@@ -122,8 +121,8 @@ pub let is-finite(f: Float) -> Bool =
   not(is-nan(f) || is-infinite(f))
 
 ; The canonical NaN value.
-; @test is-nan(nan()) => true
-; @test show(nan()) => "nan"
+; @test show(nan) => "nan"
+; @test is-nan(nan) => true
 pub let nan() -> Float =
   nan
 
@@ -240,7 +239,6 @@ pub runtime round(f: Float) -> Float
 pub runtime trunc(f: Float) -> Float
 
 ; Runtime cast after to-int has checked finiteness and the 63-bit range.
-; @test to-int-trunc(2.9) => 2
 runtime to-int-trunc(f: Float) -> Int
 
 ; f truncated toward zero as an Int, or None for nan, either infinity, or
@@ -249,9 +247,9 @@ runtime to-int-trunc(f: Float) -> Int
 ; @test to-int(2.9) => Some(2)
 ; @test to-int(-2.9) => Some(-2)
 ; @test to-int(-0.0) => Some(0)
-; @test to-int(-4611686018427387904.0) => Some(-4611686018427387904)
+; @test show(to-int(-4611686018427387904.0)) => "Some(-4611686018427387904)"
 ; @test to-int(4611686018427387904.0) => None
-; @test to-int(-4611686018427387905.0) => None
+; @test to-int(-4611686018427388928.0) => None
 ; @test to-int(nan) => None
 ; @test to-int(inf) => None
 ; @test to-int(-inf) => None

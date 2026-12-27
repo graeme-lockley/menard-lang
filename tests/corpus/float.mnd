@@ -1,0 +1,63 @@
+; LIB-01 corpus: std/float parsing, canonical text, predicates, constants,
+; total order, min/max, IEEE math, conversions, and List.sort. Printed
+; spellings are deterministic ASCII and must agree across the interpreter and
+; native builds.
+import std/float as Float
+import std/int as Int
+import std/list as List
+
+let main() -> Int {
+  println(show(Float.from-str("1.5")))
+  println(show(Float.from-str("-0.0")))
+  println(show(Float.from-str("nan")))
+  println(show(Float.from-str("inf")))
+  println(show(Float.from-str("-inf")))
+  println(show(Float.from-str("1e-2")))
+  println(show(Float.from-str("bogus")))
+  println(show(Float.from-str("1e999")))
+  println(show(Float.from-str("-1e-999")))
+  println(Float.to-str(-0.0))
+  println(Float.to-str(1.5))
+  println(Float.to-str(f/(1.0, 3.0)))
+  println(Float.is-nan(nan))
+  println(Float.is-infinite(-inf))
+  println(Float.is-finite(1.0))
+  println(Float.is-finite(nan))
+  println(show(Float.nan()))
+  println(show(Float.infinity()))
+  println(show(Float.epsilon()))
+  println(show(Float.min()))
+  println(show(Float.max()))
+  println(Float.f<(-0.0, 0.0))
+  println(Float.f<=(nan, nan))
+  println(Float.f>(nan, inf))
+  println(Float.f>=(2.0, 2.0))
+  println(compare(-inf, -0.0))
+  println(List.sort([nan, 1.0, -inf, -0.0, 0.0, inf, -2.0]))
+  println(Float.min(4.0, 2.0, 3.0))
+  println(Float.max(4.0, 2.0, 3.0))
+  println(Float.min(nan, 1.0))
+  println(show(Float.max(nan, 1.0)))
+  println(show(Float.min(-0.0, 0.0)))
+  println(show(Float.max(0.0, -0.0)))
+  println(show(Float.abs(-0.0)))
+  println(show(Float.abs(-2.5)))
+  println(show(Float.sqrt(-0.0)))
+  println(show(Float.sqrt(-1.0)))
+  println(Float.sqrt(9.0))
+  println(show(Float.floor(-0.0)))
+  println(show(Float.floor(-2.1)))
+  println(show(Float.ceil(-0.0)))
+  println(show(Float.ceil(2.1)))
+  println(Float.round(2.5))
+  println(Float.round(-2.5))
+  println(show(Float.trunc(-0.0)))
+  println(Float.trunc(-2.9))
+  println(show(Float.to-int(2.9)))
+  println(show(Float.to-int(-0.0)))
+  println(show(Float.to-int(nan)))
+  println(show(Float.to-int(4611686018427388000.0)))
+  println(show(Int.to-float(42)))
+  println(show(Int.to-float(9007199254740993)))
+  0
+}
