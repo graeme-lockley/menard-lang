@@ -50,12 +50,16 @@ typedef uint64_t MnWord;
  * object's first word is a pointer to one of these. Static objects are
  * leaves: not marked, not swept, not moved.
  */
+/* Shape descriptors travel in object headers, which the collector's
+ * shape_ok/verifier require to be 8-byte aligned. Four int32 fields are
+ * only 4-byte aligned by default, so force 8-byte alignment. */
 typedef struct MnShape {
-  int32_t tag;      /* constructor tag id */
-  int32_t nbytes;   /* total object size including the header word */
-  int32_t layout;   /* MN_LAYOUT_ORDINARY / CLOSURE / BYTES */
-  int32_t location; /* MN_LOC_HEAP / MN_LOC_STATIC */
+  _Alignas(8) int32_t tag; /* constructor tag id */
+  int32_t nbytes;          /* total object size including the header word */
+  int32_t layout;          /* MN_LAYOUT_ORDINARY / CLOSURE / BYTES */
+  int32_t location;        /* MN_LOC_HEAP / MN_LOC_STATIC */
 } MnShape;
+_Static_assert(_Alignof(MnShape) == 8, "MnShape must be 8-byte aligned");
 
 /* Header-only nullary. The runtime exports one of each builtin that
  * user code can name, so a literal and a runtime return are one word. */
