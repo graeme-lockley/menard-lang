@@ -57,6 +57,10 @@ Public façade: `stdlib/task.mnd` (no `extern`; wraps `std/sched`).
 | `mn_mono_ms` | `Sched.mono-ms` | Monotonic clock (`CLOCK_MONOTONIC`); host virtual clock |
 | `mn_task_notify` | `Sched.notify` | Wake ≤1 waiter; sticky if none |
 | `mn_task_notify_all` | `Sched.notify-all` | Mark cell closed; wake every waiter; late `wait` returns without parking |
+| `mn_task_release` | `Sched.release` | Spend a task handle; terminal tasks retire once active joiners drain |
+| `mn_task_status` | `Sched.status` | Stable status code `0` runnable, `1` running, `2` suspended, `3` done, `4` cancelled; `-1` unknown/retired |
+| `mn_task_cell_release` | `Sched.release-cell` | Release an owned wait cell; late waits on a released cell fail |
+| `mn_task_count` | `Sched.count-*` | Live scheduler counters: `0` records, `1` execution resources, `2` wait cells, `3` active timers |
 | `mn_task_dict_set` | `Sched.dict-set` | Type-erased process dict (Build E registry) |
 | `mn_task_dict_get` | `Sched.dict-get` | → `Maybe a` (honor-system typing) |
 | `mn_task_defer_enter` | `Sched.defer-enter` | Defer scope enter (Build F) |

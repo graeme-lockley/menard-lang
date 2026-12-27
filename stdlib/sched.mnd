@@ -36,6 +36,15 @@ extern mn_task_notify(cell: Int) -> Unit
 ; Close the cell and wake every waiter (Mailbox.close).
 extern mn_task_notify_all(cell: Int) -> Unit
 
+; CONC-15 lifetime seam. IDs are monotonic and never reused.
+extern mn_task_release(id: Int) -> Unit
+
+extern mn_task_status(id: Int) -> Int
+
+extern mn_task_cell_release(cell: Int) -> Unit
+
+extern mn_task_count(kind: Int) -> Int
+
 ; Type-erased process dictionary (Build E registry). Honor-system get typing.
 extern mn_task_dict_set[a](key: Str, value: a) -> Unit
 
@@ -155,6 +164,48 @@ pub let notify(cell: Int) -> Unit =
 ; @test notify-all(wait-new())
 pub let notify-all(cell: Int) -> Unit =
   mn_task_notify_all(cell)
+
+; Spend a task handle. Terminal tasks retire once active joiners drain; a
+; live task is cancelled and orphan-retired on terminal.
+; @test release(spawn(fn () = 0))
+pub let release(id: Int) -> Unit =
+  mn_task_release(id)
+
+; Stable status code: 0 runnable, 1 running, 2 suspended, 3 done, 4 cancelled.
+; @test status(self()) == 1
+pub let status(id: Int) -> Int =
+  mn_task_status(id)
+
+; True for done (3) or cancelled (4); false for live or unknown ids.
+; @test is-terminal(self()) => false
+pub let is-terminal(id: Int) -> Bool =
+  mn_task_status(id) >= 3
+
+; Release an owned wait cell after its last wait/notify operation. Late waits
+; on a released id fail as a bad cell; unreleased sticky cells stay valid.
+; @test release-cell(wait-new())
+pub let release-cell(cell: Int) -> Unit =
+  mn_task_cell_release(cell)
+
+; Live scheduler records (main plus retained tasks); used by lifetime tests.
+; @test count-live-tasks() >= 1
+pub let count-live-tasks() -> Int =
+  mn_task_count(0)
+
+; Live execution resources (fiber/Cont state for non-main tasks).
+; @test count-exec() >= 0
+pub let count-exec() -> Int =
+  mn_task_count(1)
+
+; Live wait cells, including cells pending release until references clear.
+; @test count-cells() >= 1
+pub let count-cells() -> Int =
+  mn_task_count(2)
+
+; Active timer entries.
+; @test count-timers() >= 0
+pub let count-timers() -> Int =
+  mn_task_count(3)
 
 ; Process dictionary set (last write wins). Used by std/actor registry.
 ; @test dict-set("docs-dict", 1)

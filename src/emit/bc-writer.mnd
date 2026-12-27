@@ -634,6 +634,11 @@ let write-extern-decls!(m: BitSink, ma: Int) -> Unit {
   write-extern-decl!(m, func-type-idx-for-arity(1))
   write-extern-decl!(m, func-type-idx-for-arity(1))
   write-extern-decl!(m, func-type-idx-for-arity(1))
+  ; CONC-15: task lifetime seam (abs +151 .. +154)
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
 }
 
 ; mn_char_to_str, mn_sb_clear, mn_apply_3..8, mn_task_*, mn_tcp_*, mn_tls_*
@@ -1011,6 +1016,10 @@ let write-extern-vst-entries!(v: BitSink, num-strings: Int) -> Unit {
   write-record!(v, vst-code-entry, extern-float-ceil-abs(num-strings) :: str-byte-ops("mn_float_ceil"))
   write-record!(v, vst-code-entry, extern-float-round-abs(num-strings) :: str-byte-ops("mn_float_round"))
   write-record!(v, vst-code-entry, extern-float-trunc-abs(num-strings) :: str-byte-ops("mn_float_trunc"))
+  write-record!(v, vst-code-entry, extern-task-release-abs(num-strings) :: str-byte-ops("mn_task_release"))
+  write-record!(v, vst-code-entry, extern-task-status-abs(num-strings) :: str-byte-ops("mn_task_status"))
+  write-record!(v, vst-code-entry, extern-task-cell-release-abs(num-strings) :: str-byte-ops("mn_task_cell_release"))
+  write-record!(v, vst-code-entry, extern-task-count-abs(num-strings) :: str-byte-ops("mn_task_count"))
 }
 
 let lfunc-list-length(fs: List LFunc) -> Int =

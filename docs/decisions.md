@@ -40,7 +40,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
-| concurrency | [2026-10-24 — Build F: defer, net, HTTP, OpenSSL, bounded mailboxes](#d-2026-10-24-build-f) |
+| concurrency | [2026-12-30 — Task and wait-cell lifetimes retire on safe points (CONC-15)](#d-2026-12-30-conc-15) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05) |
 
@@ -98,6 +98,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### concurrency
 
+- [2026-12-30 — Task and wait-cell lifetimes retire on safe points (CONC-15)](#d-2026-12-30-conc-15)
 - [2026-10-31 — Per-Pid pending reply hooks (CONC-05)](#d-2026-10-31-conc-05)
 - [2026-10-30 — HTTP limits, lowercase headers, last-wins (CONC-04)](#d-2026-10-30-conc-04)
 - [2026-10-26 — Deadlines: timer heap, wait-until, virtual clock (CONC-02)](#d-2026-10-26-conc-02)
@@ -260,6 +261,55 @@ round-trip is correctly rounded and needs no ABI change.
   order and that `compare` is the only comparator (no `Float.compare`);
   `docs/stdlib.md`, `docs/guide.md`, and `examples/float-ops.mnd` move with the
   API and are pinned by `tests/unit/repo/float-docs.test.ts`.
+
+---
+
+<a id="d-2026-12-30-conc-15" name="d-2026-12-30-conc-15"></a>
+
+## 2026-12-30 — Task and wait-cell lifetimes retire on safe points (CONC-15)
+
+**Status:** current
+
+### The decision
+
+Completed task records stay joinable until their handle is released or a
+scope prunes them; retiring them removes the record from the scheduler's global
+list and frees fiber/shadow/closure/defers only at a safe point after swap-back
+or terminal unwind. Task and wait-cell ids are monotonic and never reused.
+`join` stays non-consuming and wakes every joiner; active joiners defer
+retirement. Wait cells are freed only once no waiter, timer, I/O registration or
+owning task can still reach them.
+
+### Why
+
+Long-lived servers and actor loops spawn and park repeatedly. Retaining every
+finished task record, fiber stack, shadow stack, closure and ephemeral wait
+cell turns steady-state work into unbounded memory growth, and reusing ids
+would let a stale handle alias a new task.
+
+### Rejected
+
+Reusing task or cell ids is rejected: a stale handle must stay harmless.
+Consuming `join` or freeing a task while another joiner or a waiter still
+references it is rejected: concurrent joiners and timeout paths must observe
+the same result. Reclaiming a fiber stack at completion from a still-running
+task is rejected; release happens only at a scheduler safe point. Automatic
+retirement on completion without release/prune is rejected because repeated
+`join` must remain valid.
+
+### Consequences
+
+- The internal scheduler seam adds `mn_task_release`, `mn_task_status`,
+  `mn_task_cell_release` and `mn_task_count`; the public façade adds
+  `Task.release` and `Task.prune`.
+- `Task.scope` exit releases terminal children; `Http.serve-on` prunes the
+  serve scope each accept-loop iteration.
+- Native fibers, shadow stacks, closures, defers and interpreter task state are
+  reclaimed; wait cells are released by sleep, net/TLS parking, mailbox close,
+  supervisor unwind and explicit `Sched.release-cell`.
+- `docs/design/builds/d-tasks.md` and `docs/runtime-abi.md` carry the ownership
+  and lifetime rules; lifetime tests pin repeated/concurrent joins, stale ids,
+  wait-cell release and steady-state counts.
 
 ---
 

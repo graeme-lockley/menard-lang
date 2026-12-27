@@ -373,6 +373,13 @@ MnWord mn_task_wait_until(MnWord cell_tagged, MnWord deadline_mono);
 MnWord mn_task_sleep_ms(MnWord ms_tagged);     /* → Result Unit Unit (Err = cancelled) */
 MnWord mn_task_notify(MnWord cell_tagged);     /* → Unit; wake ≤1 waiter; sticky */
 MnWord mn_task_notify_all(MnWord cell_tagged); /* → Unit; close cell; wake every waiter */
+/* Lifetime seam (CONC-15): stable status 0=runnable 1=running 2=suspended
+ * 3=done 4=cancelled; count kind 0=records 1=exec resources 2=wait cells
+ * 3=active timers. IDs are monotonic and never reused. */
+MnWord mn_task_release(MnWord id_tagged);       /* → Unit; spend handle / retire */
+MnWord mn_task_status(MnWord id_tagged);        /* → Int; -1 when unknown/retired */
+MnWord mn_task_cell_release(MnWord cell_tagged);/* → Unit; owner release */
+MnWord mn_task_count(MnWord kind_tagged);       /* → Int; scheduler live count */
 /* Type-erased process dictionary (Build E registry); honor-system get typing. */
 MnWord mn_task_dict_set(MnWord key_str, MnWord value); /* → Unit */
 MnWord mn_task_dict_get(MnWord key_str);               /* → Maybe a */

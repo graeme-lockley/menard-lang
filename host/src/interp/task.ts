@@ -24,6 +24,8 @@ export type InterpWaitCell = {
   notified: boolean;
   /** Set by notify_all; wait never parks on a closed cell. */
   closed: boolean;
+  /** Owner has released the cell (CONC-15). */
+  released: boolean;
   waitersHead: InterpTask | null;
   waitersTail: InterpTask | null;
 };
@@ -44,6 +46,10 @@ export type InterpTask = {
   resumeValue: Value | null;
   isMain: boolean;
   cancelRequested: boolean;
+  /** Handle spent; retire when terminal and joiners drain (CONC-15). */
+  released: boolean;
+  /** Execution resources released after terminal unwind. */
+  execReleased: boolean;
   doneCell: InterpWaitCell;
   waitingOn: InterpWaitCell | null;
   waitNext: InterpTask | null;
@@ -110,6 +116,7 @@ function allocCell(): InterpWaitCell {
     id: nextCellId++,
     notified: false,
     closed: false,
+    released: false,
     waitersHead: null,
     waitersTail: null,
   };
@@ -156,6 +163,8 @@ export function taskEnsureMain(): InterpTask {
     resumeValue: null,
     isMain: true,
     cancelRequested: false,
+    released: false,
+    execReleased: true,
     doneCell: allocCell(),
     waitingOn: null,
     waitNext: null,
@@ -524,6 +533,8 @@ export function taskSpawn(thunk: Value): Value {
     resumeValue: null,
     isMain: false,
     cancelRequested: false,
+    released: false,
+    execReleased: false,
     doneCell: allocCell(),
     waitingOn: null,
     waitNext: null,
@@ -808,6 +819,48 @@ export function taskDictGet(key: Value): Value {
   const v = processDict.get(name);
   if (v === undefined) return vVariant("None");
   return vVariant("Some", [v]);
+}
+
+export function taskRelease(id: bigint): Value {
+  taskEnsureMain();
+  const t = find(Number(id));
+  if (t) t.released = true;
+  return vUnit();
+}
+
+export function taskStatus(id: bigint): Value {
+  taskEnsureMain();
+  const t = find(Number(id));
+  if (!t) return vInt(-1n);
+  const code =
+    t.status === "runnable"
+      ? 0n
+      : t.status === "running"
+        ? 1n
+        : t.status === "suspended"
+          ? 2n
+          : t.status === "done"
+            ? 3n
+            : 4n;
+  return vInt(code);
+}
+
+export function taskCellRelease(id: bigint): Value {
+  taskEnsureMain();
+  const c = findCell(Number(id));
+  if (c) c.released = true;
+  return vUnit();
+}
+
+export function taskCount(kind: bigint): Value {
+  taskEnsureMain();
+  if (kind === 0n) return vInt(BigInt(all.length));
+  if (kind === 1n) {
+    return vInt(BigInt(all.filter((t) => !t.isMain && !t.execReleased).length));
+  }
+  if (kind === 2n) return vInt(BigInt(allCells.length));
+  if (kind === 3n) return vInt(BigInt(timers.filter((tm) => tm.alive).length));
+  throw new Error("mn_task_count: bad kind");
 }
 
 /** Test helper: reset module state between tests. */

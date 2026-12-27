@@ -71,6 +71,10 @@ import {
   taskDeferPush,
   taskDeferLeave,
   taskEnsureMain,
+  taskRelease,
+  taskStatus,
+  taskCellRelease,
+  taskCount,
 } from "./task.ts";
 
 export type PanicFrame = { path: string; span: Span };
@@ -336,6 +340,10 @@ const EXTERN_BUILTIN: Record<string, string> = {
   mn_task_sleep_ms: "mn_task_sleep_ms",
   mn_task_notify: "mn_task_notify",
   mn_task_notify_all: "mn_task_notify_all",
+  mn_task_release: "mn_task_release",
+  mn_task_status: "mn_task_status",
+  mn_task_cell_release: "mn_task_cell_release",
+  mn_task_count: "mn_task_count",
   mn_task_dict_set: "mn_task_dict_set",
   mn_task_dict_get: "mn_task_dict_get",
   mn_task_defer_enter: "mn_task_defer_enter",
@@ -1610,6 +1618,7 @@ function installBuiltins(env: Env): void {
     "mn_task_yield", "mn_task_wait_new", "mn_task_wait", "mn_task_wait_until", "mn_task_sleep_ms",
     "mn_task_join_timeout", "mn_mono_ms",
     "mn_task_notify", "mn_task_notify_all",
+    "mn_task_release", "mn_task_status", "mn_task_cell_release", "mn_task_count",
     "mn_task_dict_set", "mn_task_dict_get",
     "mn_task_defer_enter", "mn_task_defer_push", "mn_task_defer_leave",
     "mn_tcp_listen", "mn_tcp_accept", "mn_tcp_accept_timeout", "mn_tcp_connect", "mn_tcp_connect_timeout",
@@ -2071,6 +2080,26 @@ function applyBuiltin(
       const id = args[0]!;
       if (id.tag !== "int") throw new PanicError("mn_task_notify_all: expected Int", span);
       return taskNotifyAll(id.value, host);
+    }
+    case "mn_task_release": {
+      const id = args[0]!;
+      if (id.tag !== "int") throw new PanicError("mn_task_release: expected Int", span);
+      return taskRelease(id.value);
+    }
+    case "mn_task_status": {
+      const id = args[0]!;
+      if (id.tag !== "int") throw new PanicError("mn_task_status: expected Int", span);
+      return taskStatus(id.value);
+    }
+    case "mn_task_cell_release": {
+      const id = args[0]!;
+      if (id.tag !== "int") throw new PanicError("mn_task_cell_release: expected Int", span);
+      return taskCellRelease(id.value);
+    }
+    case "mn_task_count": {
+      const kind = args[0]!;
+      if (kind.tag !== "int") throw new PanicError("mn_task_count: expected Int", span);
+      return taskCount(kind.value);
     }
     case "mn_task_dict_set": {
       if (args.length < 2) throw new PanicError("mn_task_dict_set: arity", span);

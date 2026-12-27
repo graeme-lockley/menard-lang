@@ -37,6 +37,7 @@ typedef struct MnWaitCell {
   int id;
   int notified;
   int closed; /* set by notify_all; wait never parks on a closed cell */
+  int released; /* owner will not use the cell again (CONC-15) */
   struct MnTask *waiters_head;
   struct MnTask *waiters_tail;
   struct MnWaitCell *next;
@@ -59,6 +60,8 @@ typedef struct MnTask {
   int started;
   int is_main;
   int cancel_requested;
+  int released; /* handle spent; retire when terminal and joiners drain */
+  int exec_released; /* fiber/shadow/captures released at safe point */
   MnWaitCell *done_cell;
   MnWaitCell *waiting_on;
   struct MnTask *wait_next; /* next in a wait-cell FIFO */
@@ -1124,6 +1127,71 @@ MnWord mn_task_cancel(MnWord id_tagged) {
     pump();
   }
   return MN_UNIT;
+}
+
+MnWord mn_task_release(MnWord id_tagged) {
+  ensure_main_task();
+  int id = (int)mn_word_to_int(id_tagged);
+  MnTask *t = task_by_id(id);
+  if (t == NULL) {
+    return MN_UNIT;
+  }
+  t->released = 1;
+  return MN_UNIT;
+}
+
+MnWord mn_task_status(MnWord id_tagged) {
+  ensure_main_task();
+  int id = (int)mn_word_to_int(id_tagged);
+  MnTask *t = task_by_id(id);
+  if (t == NULL) {
+    return mn_int_to_word(-1);
+  }
+  return mn_int_to_word((int64_t)t->status);
+}
+
+MnWord mn_task_cell_release(MnWord cell_tagged) {
+  ensure_main_task();
+  int id = (int)mn_word_to_int(cell_tagged);
+  MnWaitCell *c = cell_by_id(id);
+  if (c != NULL) {
+    c->released = 1;
+  }
+  return MN_UNIT;
+}
+
+MnWord mn_task_count(MnWord kind_tagged) {
+  ensure_main_task();
+  int kind = (int)mn_word_to_int(kind_tagged);
+  int64_t n = 0;
+  if (kind == 0) {
+    for (MnTask *t = all_tasks; t != NULL; t = t->all_next) {
+      if (t->id > 0) {
+        n++;
+      }
+    }
+  } else if (kind == 1) {
+    for (MnTask *t = all_tasks; t != NULL; t = t->all_next) {
+      if (!t->is_main && !t->exec_released) {
+        n++;
+      }
+    }
+  } else if (kind == 2) {
+    for (MnWaitCell *c = all_cells; c != NULL; c = c->next) {
+      if (c->id > 0) {
+        n++;
+      }
+    }
+  } else if (kind == 3) {
+    for (int i = 0; i < timer_count; i++) {
+      if (timers[i].alive) {
+        n++;
+      }
+    }
+  } else {
+    mn_panic("mn_task_count: bad kind");
+  }
+  return mn_int_to_word(n);
 }
 
 static int dict_key_eq(MnWord a, MnWord b) {
