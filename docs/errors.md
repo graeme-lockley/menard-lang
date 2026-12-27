@@ -1342,7 +1342,57 @@ The IR lowering pass has no diagnostic codes yet. Failures at this stage are com
 
 ## Runtime
 
-Runtime panics are not `E_*` / `W_*` codes. Under `--json` they are a separate `{ "kind": "panic", … }` object on stderr; see [diagnostics.md](diagnostics.md).
+Runtime panics are not `E_*` / `W_*` codes. Under `--json` they are a separate `{ "kind": "panic", … }` object on stderr; see [diagnostics.md](diagnostics.md). The evaluator used by `mn eval` and `mn repl` reports its own expression failures with the two codes below; those diagnostics keep the source span and the normal `path:line:column` format.
+
+### `E_REPL_UNSUPPORTED`
+
+- **Severity:** error
+- **Meaning:** An expression evaluated by `mn eval` or `mn repl` reached an operation outside the evaluator's supported core-form and pure-stdlib subset: filesystem/IO, process spawn, network/TLS, concurrency, FFI/`extern`, or system/env/exit. The evaluator reports the offending form's span rather than guessing or falling back to the TypeScript interpreter.
+- **Example:** `Io.read-file("notes.txt")` (the call reaches the runtime primitive `mn_read_file`)
+- **Fix:** Use a core form or pure stdlib operation, or run the program with `mn run` or `mn build` where the operation is implemented. In the REPL, avoid unsupported primitives.
+- **Help:** "use a core form or pure stdlib operation; filesystem/IO, process, network/TLS, concurrency, FFI and system/env/exit operations are unsupported in the evaluator"
+- **Spec:** [menard-spec.md §1.3](menard-spec.md#13-non-goals)
+
+```json
+{
+  "code": "E_REPL_UNSUPPORTED",
+  "severity": "error",
+  "message": "unsupported in evaluator: mn_read_file",
+  "help": "use a core form or pure stdlib operation; filesystem/IO, process, network/TLS, concurrency, FFI and system/env/exit operations are unsupported in the evaluator",
+  "path": "a.mnd",
+  "span": {
+    "start": 2,
+    "end": 11,
+    "line": 1,
+    "column": 3
+  }
+}
+```
+
+### `E_REPL_RUNTIME`
+
+- **Severity:** error
+- **Meaning:** An expression passed the compiler front end but failed while the Menard evaluator was running it: a non-exhaustive match, an evaluator arity or pattern-rule violation, a non-showable result, or a misused `recur`/`return`.
+- **Example:** `recur()` evaluated at the top level of a REPL submission
+- **Fix:** Fix the expression so it follows the evaluator's runtime rules; check showable values, match coverage, arity, and `recur` placement inside a `loop`.
+- **Help:** "fix the expression so the evaluator can evaluate it; check showable values, match coverage, arity, and recur placement"
+- **Spec:** [menard-spec.md §1.3](menard-spec.md#13-non-goals)
+
+```json
+{
+  "code": "E_REPL_RUNTIME",
+  "severity": "error",
+  "message": "recur outside loop",
+  "help": "fix the expression so the evaluator can evaluate it; check showable values, match coverage, arity, and recur placement",
+  "path": "a.mnd",
+  "span": {
+    "start": 0,
+    "end": 5,
+    "line": 1,
+    "column": 1
+  }
+}
+```
 
 ## Reserved
 

@@ -853,6 +853,72 @@ carries `@test`, and runs them as one process.
 The standard library's own modules are full of these lines. Reading
 [stdlib/list.mnd](../stdlib/list.mnd) is a good way to see the style.
 
+## Evaluating and the REPL
+
+The native `./mn` driver can evaluate one expression in the context of a module
+and open an interactive prompt over the same Menard evaluator. Both reuse the
+compiler's reader, desugarer, type checker and module loader. The TypeScript
+host CLI does not implement them; `mn inter` remains the reference interpreter
+and test oracle.
+
+`mn eval <file.mnd> <expr>` loads the file and its imports, then evaluates the
+expression as if it appeared at the end of the file. The result is printed with
+`show`. Errors report a source span and exit 1:
+
+```bash
+./mn eval examples/sc.mnd 'add("1,2")'
+./mn eval examples/sc.mnd 'add("1,2)'
+```
+
+`mn repl [<file.mnd>]` opens the prompt at `mn> `. The optional file becomes the
+module context, so its declarations and imports are available immediately:
+
+```bash
+./mn repl examples/sc.mnd
+```
+
+```bash
+mn> add("1,2")
+Ok(3)
+mn> let n = 41
+mn> n + 1
+42
+mn> :type n
+Int
+mn> :history
+1: add("1,2")
+2: let n = 41
+3: n + 1
+mn> :quit
+```
+
+The colon commands are:
+
+| Command | Effect |
+| --- | --- |
+| `:type <expr>` | Infer or print the compiler type of an expression |
+| `:load <file>` | Replace the current context with a loaded module; a failed load keeps the old context |
+| `:history` | Print recorded inputs oldest first, numbered from 1 |
+| `:help` | Print the colon commands and the unsupported diagnostic name |
+| `:quit` | Exit with status 0 |
+
+Declarations (`let`, `fn`, `defn`, `defrec`, variants and aliases) extend the
+context without printing a value. An expression prints its `show` value. Syntax
+errors and failed evaluations print a `<repl>:line:column` diagnostic and keep
+the prompt open; an unclosed delimiter or string continues on a `... ` prompt,
+and errors keep their spans. Only accepted non-command inputs are recorded.
+History is stored at `$MENARD_HISTORY` when set, otherwise
+`$XDG_STATE_HOME/menard/repl-history`, otherwise
+`$HOME/.menard/repl-history`; when no path is available it stays in memory, and
+a write failure prints one warning without stopping the session.
+
+The evaluator covers the core forms (`let`, `fn`, calls, records and variants,
+`match`, `if`/`cond`, `loop`/`recur`, `defer`, `Ref`, strings, maps, lists and
+arithmetic) and pure library operations. Filesystem and IO, process spawning,
+network and TLS, concurrency, FFI/`extern` and system/env/exit primitives are
+outside the evaluator and report `E_REPL_UNSUPPORTED` at the offending form; see
+[errors.md](errors.md) and [tooling.md](tooling.md).
+
 ## `mn`
 
 Build the compiler once from a clean checkout (see the [README](../README.md)

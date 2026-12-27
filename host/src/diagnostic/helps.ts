@@ -52,6 +52,8 @@ export const CATALOGUE_HELPS: Record<string, string> = {
   E_EXTERN_SEAM: "move the extern into a seam or /ffi/ module",
   E_RUNTIME_MODULE: "move the runtime form into an allowed stdlib module",
   E_TEST: "fix the failing assertion",
+  E_REPL_UNSUPPORTED: "use a core form or pure stdlib operation; filesystem/IO, process, network/TLS, concurrency, FFI and system/env/exit operations are unsupported in the evaluator",
+  E_REPL_RUNTIME: "fix the expression so the evaluator can evaluate it; check showable values, match coverage, arity, and recur placement",
 };
 
 /** Variant helps documented under one code; also grepped by the sync test. */

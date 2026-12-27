@@ -30,7 +30,7 @@ The full string calculator, with custom separators and a `Result` of every negat
 - **Types.** `Int`, `Float`, `Bool`, `Char`, `Str`, records, and variants. Type parameters are written at the definition (`map[a, b]`) and filled in at the use. No inference, no macros.
 - **Modules.** One file is one module. `import std/list as List` qualifies the exports. `pub` publishes a name; everything else is private.
 - **The library.** Lists, maps, strings, characters, maybe, and result, in [docs/stdlib.md](docs/stdlib.md). Files, processes, and the console sit beside them.
-- **`mn`.** `mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module. `mn fmt` formats source; `mn fmt --check` fails CI on drift. `mn --version` and `mn --print-toolchain` report the compiler and the cc/runtime/Bun/LLVM/OpenSSL it will use.
+- **`mn`.** `mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module. `mn eval <file.mnd> <expr>` evaluates one expression in a module context, and `mn repl [<file.mnd>]` opens the Menard-native REPL with `:type`, `:help`, `:load`, `:history`, `:quit` and persistent history; both are documented in the [guide](docs/guide.md#evaluating-and-the-repl) and [tooling docs](docs/tooling.md#mn-eval-and-mn-repl). `mn fmt` formats source; `mn fmt --check` fails CI on drift. `mn --version` and `mn --print-toolchain` report the compiler and the cc/runtime/Bun/LLVM/OpenSSL it will use.
 
 The guide is [docs/guide.md](docs/guide.md). The syntax reference is [docs/syntax.md](docs/syntax.md). Formatting is [docs/formatting.md](docs/formatting.md). Tooling is [docs/tooling.md](docs/tooling.md). Error codes are [docs/errors.md](docs/errors.md). The rules are [docs/menard-spec.md](docs/menard-spec.md).
 
@@ -78,6 +78,8 @@ stdlib and tests. `std/net`, `std/http` and `std/rest` are native-only; under
 ./mn test --show-output
 ./mn inter examples/sc.mnd               # reference interpreter
 ./mn inter examples/sc.mnd --show-result
+./mn eval examples/sc.mnd 'add("1,2")'   # evaluate one expression in the module context
+./mn repl examples/sc.mnd                # Menard-native REPL; :help lists commands
 ./mn fmt examples/sc.mnd                 # rewrite in canonical style
 ./mn fmt --check examples/sc.mnd         # exit 1 with a diff if dirty
 ./mn --version                           # Menard semver, git sha, build date, bun/clang/openssl/llvm, target

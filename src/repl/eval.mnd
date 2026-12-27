@@ -78,14 +78,21 @@ let paren-elems(a: Ast) -> Maybe (List Ast) =
     | ParenNode(xs, _) -> Some(xs)
     | _ -> None
 
+let runtime-help = "fix the expression so the evaluator can evaluate it; check showable values, match coverage, arity, and recur placement"
+
+let unsupported-help = "use a core form or pure stdlib operation; filesystem/IO, process, network/TLS, concurrency, FFI and system/env/exit operations are unsupported in the evaluator"
+
 let mk-err(sp: Span, code: Str, msg: Str) -> ReplError =
   ReplError(sp, code, msg, None, "")
 
+let mk-err-help(sp: Span, code: Str, msg: Str, help: Str) -> ReplError =
+  ReplError(sp, code, msg, Some(help), "")
+
 let fail-runtime(sp: Span, msg: Str) -> Step =
-  EvFail(mk-err(sp, "E_REPL_RUNTIME", msg))
+  EvFail(mk-err-help(sp, "E_REPL_RUNTIME", msg, runtime-help))
 
 let fail-unsupported(sp: Span, what: Str) -> Step =
-  EvFail(mk-err(sp, "E_REPL_UNSUPPORTED", String.concat("unsupported in evaluator: ", what)))
+  EvFail(mk-err-help(sp, "E_REPL_UNSUPPORTED", String.concat("unsupported in evaluator: ", what), unsupported-help))
 
 let span-of(a: Ast) -> Span =
   ast-span(a)

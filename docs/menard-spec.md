@@ -67,7 +67,9 @@ is a non-goal:
 - **`defer`** — block-scoped LIFO cleanup on structured exits (LANG-15).
 - **Local explicit-parameter functions** — `let f[a](x: a) -> a = x` generalizes;
   ordinary local `let`s remain monomorphic (LANG-11).
-- **Evaluation** — `mn eval` is a Menard-driven evaluation mode.
+- **Evaluation** — `mn eval` evaluates one expression in a module context and
+  `mn repl` is a Menard-driven interactive mode over the same evaluator; both
+  reuse the compiler front end and need no TypeScript interpreter.
 - **Foreign FFI at a named boundary** — non-`mn_*` `extern` declarations live
   only in modules under `/ffi/` (for example OpenSSL wrappers and the SQLite
   proving ground), and ambient `mn_*` calls live only in the seam modules

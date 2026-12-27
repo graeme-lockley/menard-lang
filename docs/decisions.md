@@ -39,7 +39,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
-| tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
+| tooling | [2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)](#d-2026-12-27-tool-13) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02) |
@@ -97,6 +97,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### tooling
 
+- [2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)](#d-2026-12-27-tool-13)
 - [2026-12-27 — Stable merge sort for `List` and the static pool (LIB-04)](#d-2026-12-27-lib-04)
 - [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode)
 - [2026-09-25 — v0.5.5: `exec` is admitted, in argv form](#d-2026-09-25-v0-5-5)
@@ -830,6 +831,72 @@ TOOL-12's scope.
   and the repository-wide grep.
 
 ---
+
+<a id="d-2026-12-27-tool-13" name="d-2026-12-27-tool-13"></a>
+
+## 2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)
+
+**Status:** current
+
+### The decision
+
+`./mn` gains `mn eval <file.mnd> '<expr>'` and `mn repl [<file.mnd>]`. The
+evaluator lives in Menard under `src/repl/` and reuses `src/reader`,
+`src/desugar`, `src/type` and `src/modules`; there is no third parser or type
+checker. The TypeScript host CLI does not gain `eval` or `repl`: `mn inter`
+remains the reference interpreter and test oracle.
+
+The evaluator covers the core forms (`let`, `fn`, calls, records/variants,
+`match`, `if`/`cond`, `loop`/`recur`, `defer`, `Ref`, strings, maps, lists and
+arithmetic) and pure stdlib operations. OS/IO/process/network/concurrency/FFI
+operations are rejected explicitly at the offending span with
+`E_REPL_UNSUPPORTED`, not guessed and never delegated to the host. `ReplError`
+carries a span and optional help; load/parse/type errors keep their original
+file spans, and a failed REPL submission rolls back both the typing and runtime
+sessions.
+
+### The no-REPL non-goal is reversed
+
+An earlier Build F review treated an interactive REPL as a non-goal and named
+only `mn eval` as the admitted evaluation mode. That stance is reversed:
+`docs/menard-spec.md` §1.3 admits both `mn eval` and the Menard-driven
+interactive `mn repl`. The language still refuses a TypeScript REPL or a
+second evaluator; the native `./mn` commands are the only eval/REPL surface,
+and the host interpreter stays an oracle.
+
+`mn repl` adds `:type` (through the compiler's incremental typing session),
+`:help`, `:load` (transactional context replacement), `:history` and `:quit`.
+It stores accepted inputs at `$MENARD_HISTORY`, `$XDG_STATE_HOME/menard/repl-history`
+or `$HOME/.menard/repl-history`, and keeps them in memory when no path exists.
+The runtime seam is `mn_read_line`/`Io.read-line`, which also gives the REPL a
+portable line-input primitive.
+
+### Rejected
+
+- A REPL or evaluator written in TypeScript, or shelling out to
+  `host/src/cli/menard.ts` — rejected: the review requires the evaluator to live
+  in Menard under `src/repl/` and reuse the compiler front end.
+- A separate mini-parser/evaluator for the REPL — rejected: it would diverge
+  from the compiler's reader, desugarer and typer and lose source spans.
+- Evaluating every stdlib/runtime operation — rejected for this slice; the
+  supported core forms and pure stdlib stay, and the rest report
+  `E_REPL_UNSUPPORTED` explicitly.
+- A raw-terminal line editor or completion framework — out of scope; plain
+  line input with persistent history meets the startup and scope requirements.
+
+### Consequences
+
+- `src/repl/` owns the evaluator, loader and command loop; `src/mn.mnd` adds
+  `eval` and `repl` alongside the existing modes. The host CLI's command surface
+  is unchanged and `mn inter` remains the oracle.
+- `docs/guide.md`, `docs/tooling.md`, `README.md`, `docs/menard-spec.md` §1.3,
+  `docs/errors.md` (`E_REPL_UNSUPPORTED`, `E_REPL_RUNTIME`) and `docs/stdlib.md`
+  (`Io.read-line`) document the commands, supported/unsupported subset, history
+  path and diagnostic catalogue.
+- Proof lives in `tests/repl/` (eval, repl, parity, no-host-dep, perf),
+  `src/repl/eval.test.mnd`, `src/type/repl-session.test.mnd`, the catalogue
+  sync test and `tests/unit/repo/tool13-docs.test.ts`; `make repl-test` runs
+  the REPL suite in CI.
 
 <a id="d-2026-12-27-doc-02" name="d-2026-12-27-doc-02"></a>
 

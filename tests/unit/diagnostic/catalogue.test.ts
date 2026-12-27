@@ -291,6 +291,8 @@ describe("error-code catalogue (DOC-05)", () => {
       E_IMPORT_VERSION: "two versions of",
       E_PUB_PRIVATE_TYPE: "pub signature mentions private type",
       E_TEST: "assertion failed:",
+      E_REPL_UNSUPPORTED: "unsupported in evaluator: ",
+      E_REPL_RUNTIME: "recur outside loop",
     };
     for (const code of catalogue.codes) {
       const sample = sampleJson(catalogue.sections.get(code)!);
