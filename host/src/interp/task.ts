@@ -1024,9 +1024,15 @@ export function taskJoin(id: bigint, host: Host): Value {
     maybeRetireTask(target);
     return out;
   }
-  /* Fiber join: FIFO registration; completion broadcast sets resumeValue. */
+  /* Fiber join: FIFO registration; completion broadcast sets resumeValue.
+   * Only auto-resume synthetic parks, never a task parked in Task.join. */
   joinEnter(target, self);
-  if (target.status === "suspended" && target.waitingOn === null) {
+  if (
+    target.status === "suspended" &&
+    target.waitingOn === null &&
+    target.joiningTarget === null &&
+    runnable.length === 0
+  ) {
     enqueue(target);
   } else if (target.status === "runnable") {
     enqueue(target);

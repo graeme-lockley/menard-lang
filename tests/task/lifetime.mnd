@@ -274,6 +274,38 @@ let case6() -> Unit {
   println(String.concat("case6:", String.from-int(same-tasks), ":", String.from-int(same-exec), ":", String.from-int(same-cells), ":", String.from-int(same-timers)))
 }
 
+let chain-result(gate: Int) -> Int {
+  match (Sched.wait(gate))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  7
+}
+
+let case7() -> Unit {
+  let gate = Sched.wait-new()
+  let started = ref(0)
+  let target =
+    Task.spawn(
+      fn () {
+        set!(started, 1)
+        chain-result(gate)
+      }
+    )
+  wait-ref(started, 1)
+  let inner = Task.spawn(fn () = joiner-report(target))
+  let outer = Task.spawn(fn () = joiner-report(inner))
+  yield-n(6)
+  Sched.notify(gate)
+  let first = unwrap(Task.join(inner))
+  let second = unwrap(Task.join(outer))
+  let direct = unwrap(Task.join(target))
+  Sched.release-cell(gate)
+  Task.release(target)
+  Task.release(inner)
+  Task.release(outer)
+  println(String.concat("case7:", String.from-int(first), ":", String.from-int(second), ":", String.from-int(direct)))
+}
+
 let main() -> Int {
   case1()
   case2()
@@ -281,5 +313,6 @@ let main() -> Int {
   case4()
   case5()
   case6()
+  case7()
   0
 }
