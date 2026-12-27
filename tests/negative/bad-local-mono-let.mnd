@@ -1,0 +1,10 @@
+; LANG-11: an ordinary local let is monomorphic; using it at Str and Int is a
+; type error.
+let main() -> Unit {
+  let f = fn (x) = x
+  let s = f("s")
+  let n = f(1)
+  ()
+}
+
+main()

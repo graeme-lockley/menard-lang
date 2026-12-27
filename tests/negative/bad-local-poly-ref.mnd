@@ -1,0 +1,9 @@
+; LANG-11: `let r = ref([])` is never generalized; using the same ref at two
+; element types is an error.
+let main() -> Unit {
+  let r = ref([])
+  set!(r, [1])
+  set!(r, ["s"])
+}
+
+main()

@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { diagnose, run } from "../../host/src/interp/index.ts";
 
 const root = join(import.meta.dir, "..", "..");
 const spec = readFileSync(join(root, "docs/menard-spec.md"), "utf8");
@@ -84,4 +87,60 @@ describe("LANG-11 docs", () => {
     expect(typer).toContain("value restriction");
     expect(typer).not.toContain("**no value\n  restriction problem**");
   });
+
+  test("doc example matches live checker", () => {
+    expect(flat(guide)).toContain(
+      "A local function written `let id[a](x: a) -> a = x` instantiates afresh at each use",
+    );
+    const poly = section(guide, "### Polymorphism");
+    const fragment = [...poly.matchAll(/^```([^\n`]*)\n([\s\S]*?)^```$/gm)]
+      .map((m) => ({ lang: m[1]!.trim(), body: m[2]! }))
+      .find((f) => f.lang === "menard-fragment");
+    expect(fragment).toBeDefined();
+    expect(diagnose(fragment!.body)).toEqual([]);
+    expect(checkJson(fragment!.body).diagnostics).toEqual([]);
+
+    const src = `let main() -> Int {
+  let id[a](x: a) -> a = x
+  let n = id(1)
+  let s = id("s")
+  if (n == 1 && s == "s") -> 0 | 1
+}
+main()`;
+    expect(diagnose(src)).toEqual([]);
+    expect(checkJson(src).diagnostics).toEqual([]);
+    const r = run(src);
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(0n);
+
+    const refSrc = `let main() -> Unit {
+  let r = ref([])
+  set!(r, [1])
+  set!(r, ["s"])
+}
+main()`;
+    const refDiags = diagnose(refSrc);
+    expect(refDiags.length).toBeGreaterThan(0);
+    expect(refDiags[0]!.code).toBe("E_TYPE_MISMATCH");
+    expect(checkJson(refSrc).diagnostics[0]!.code).toBe("E_TYPE_MISMATCH");
+  });
 });
+
+function checkJson(source: string): { diagnostics: { code: string; message: string }[] } {
+  const root = join(import.meta.dir, "..", "..");
+  const dir = mkdtempSync(join(tmpdir(), "menard-local-poly-"));
+  const file = join(dir, "snippet.mnd");
+  try {
+    writeFileSync(file, source);
+    const r = spawnSync(
+      process.execPath,
+      ["run", "host/src/cli/menard.ts", "check", "--json", file],
+      { cwd: root, encoding: "utf8", timeout: 30_000 },
+    );
+    expect(r.stderr ?? "").toBe("");
+    expect(r.stdout ?? "").not.toBe("");
+    return JSON.parse(r.stdout!) as { diagnostics: { code: string; message: string }[] };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}

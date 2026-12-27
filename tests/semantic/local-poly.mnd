@@ -1,0 +1,47 @@
+; LANG-11: explicit-parameter local functions generalize on every use, while
+; ordinary local lets stay monomorphic. Covers same-body use, a nested local
+; polymorphic function, one passed to List.map, and one returned.
+import std/list as List
+
+let same-body() -> Int {
+  let id[a](x: a) -> a =
+    x
+  let n = id(1)
+  let s = id("s")
+  if (n + 1 == 2 && s == "s") -> 0 | 1
+}
+
+let nested-local() -> Int {
+  let outer[a](x: a) -> a {
+    let inner[b](y: b) -> b =
+      y
+    inner(x)
+  }
+  if (outer(1) == 1 && outer("s") == "s") -> 0 | 1
+}
+
+let map-local-id() -> Int {
+  let id[a](x: a) -> a =
+    x
+  let xs = List.map(id, [1, 2, 3])
+  if (xs == [1, 2, 3]) -> 0 | 1
+}
+
+let make-id() -> (Int) -> Int {
+  let id[a](x: a) -> a =
+    x
+  id
+}
+
+let returned-local-id() -> Int {
+  let f = make-id()
+  if (f(41) == 41) -> 0 | 1
+}
+
+let main() -> Int {
+  if (same-body() == 0 && nested-local() == 0 && map-local-id() == 0 && returned-local-id() == 0) ->
+    {
+      println("ok")
+      0
+    } | panic("local-poly failed")
+}

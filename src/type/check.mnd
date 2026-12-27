@@ -1054,13 +1054,13 @@ let collect-defn-scheme(env: TypeEnv, ast: Ast) -> Unit =
 
 ; ---------------------------------------------------------------------------
 ; Pass 2, body checking: `infer` and all its special forms.
-let build-param-local(names: List Str, types: List Type) -> Map Str Type =
+let build-param-local(names: List Str, types: List Type) -> Map Str Scheme =
   match (names)
     | [] -> Map.empty()
     | n :: nrest ->
       match (types)
         | [] -> Map.empty()
-        | t :: trest -> Map.set(n, t, build-param-local(nrest, trest))
+        | t :: trest -> Map.set(n, Scheme([], t), build-param-local(nrest, trest))
 
 let last-of(xs: List Ast) -> Maybe Ast =
   match (xs)
@@ -1073,7 +1073,7 @@ let defn-body-span(body: List Ast, fallback: Span) -> Span =
     | Some(a) -> ast-span(a)
     | None -> fallback
 
-let typecheck-defn-body-type(env: TypeEnv, body: List Ast, local: Map Str Type) -> Type =
+let typecheck-defn-body-type(env: TypeEnv, body: List Ast, local: Map Str Scheme) -> Type =
   match (body)
     | [] -> t-unit()
     | _ -> infer-sequence(env, body, local)
@@ -1097,7 +1097,7 @@ let typecheck-defn(env: TypeEnv, elems: List Ast, sp: Span) -> Unit =
     | Some(p) -> typecheck-defn-body(env, p, sp)
 
 ; -- expressions --
-let infer-tail(env: TypeEnv, ast: Ast, local: Map Str Type, tail: Bool) -> Type {
+let infer-tail(env: TypeEnv, ast: Ast, local: Map Str Scheme, tail: Bool) -> Type {
   let prev = deref(env.recur-tail)
   set!(env.recur-tail, tail)
   let t = infer-at(env, ast, local)
@@ -1105,10 +1105,10 @@ let infer-tail(env: TypeEnv, ast: Ast, local: Map Str Type, tail: Bool) -> Type 
   t
 }
 
-let infer(env: TypeEnv, ast: Ast, local: Map Str Type) -> Type =
+let infer(env: TypeEnv, ast: Ast, local: Map Str Scheme) -> Type =
   infer-tail(env, ast, local, false)
 
-let infer-at(env: TypeEnv, ast: Ast, local: Map Str Type) -> Type =
+let infer-at(env: TypeEnv, ast: Ast, local: Map Str Scheme) -> Type =
   match (ast)
     | IntNode(_, _) -> t-int()
     | FloatNode(_, _) -> t-float()
@@ -1127,15 +1127,15 @@ let infer-sym-global(env: TypeEnv, name: Str, sp: Span) -> Type =
         fresh-var-anon(env)
       }
 
-let infer-sym(env: TypeEnv, name: Str, sp: Span, local: Map Str Type) -> Type =
+let infer-sym(env: TypeEnv, name: Str, sp: Span, local: Map Str Scheme) -> Type =
   if (name == "_") -> fresh-var-anon(env) | infer-sym-lookup(env, name, sp, local)
 
-let infer-sym-lookup(env: TypeEnv, name: Str, sp: Span, local: Map Str Type) -> Type =
+let infer-sym-lookup(env: TypeEnv, name: Str, sp: Span, local: Map Str Scheme) -> Type =
   match (Map.lookup(name, local))
-    | Some(t) -> apply-subst(env, t)
+    | Some(scheme) -> apply-subst(env, instantiate(env, scheme))
     | None -> infer-sym-global(env, name, sp)
 
-let check-bracket-rest(env: TypeEnv, rest: List Ast, et: Type, local: Map Str Type) -> Unit =
+let check-bracket-rest(env: TypeEnv, rest: List Ast, et: Type, local: Map Str Scheme) -> Unit =
   match (rest)
     | [] -> ()
     | e :: more ->
@@ -1144,19 +1144,19 @@ let check-bracket-rest(env: TypeEnv, rest: List Ast, et: Type, local: Map Str Ty
         check-bracket-rest(env, more, et, local)
       }
 
-let infer-bracket-nonempty(env: TypeEnv, first: Ast, rest: List Ast, local: Map Str Type) -> Type {
+let infer-bracket-nonempty(env: TypeEnv, first: Ast, rest: List Ast, local: Map Str Scheme) -> Type {
   let et = infer(env, first, local)
   check-bracket-rest(env, rest, et, local)
   t-list(apply-subst(env, et))
 }
 
-let infer-bracket(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-bracket(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [] -> t-list(fresh-var-anon(env))
     | first :: rest -> infer-bracket-nonempty(env, first, rest, local)
 
 ; -- if --
-let infer-if(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-if(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [_, test, then, els] -> infer-if-checked(env, test, then, els, local)
     | _ ->
@@ -1165,7 +1165,7 @@ let infer-if(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Ty
         fresh-var-anon(env)
       }
 
-let infer-if-checked(env: TypeEnv, test: Ast, then: Ast, els: Ast, local: Map Str Type) -> Type {
+let infer-if-checked(env: TypeEnv, test: Ast, then: Ast, els: Ast, local: Map Str Scheme) -> Type {
   let tail = deref(env.recur-tail)
   expect-type(env, infer(env, test, local), t-bool(), ast-span(test))
   let th = infer-tail(env, then, local, tail)
@@ -1176,30 +1176,166 @@ let infer-if-checked(env: TypeEnv, test: Ast, then: Ast, els: Ast, local: Map St
   apply-subst(env, th)
 }
 
+; -- explicit-parameter local functions --
+; A local `let` binder may carry declared type parameters:
+; `(let (id [a]) (fn (x: a) -> a body))`. The bracket is metadata on the
+; binder, never a list literal; uses instantiate the resulting scheme.
+record ExplicitBinder {
+  name: Str
+  type-params: List Str
+}
+
+record FnForm {
+  head: Ast
+  params: List Ast
+  rest: List Ast
+  span: Span
+}
+
+record ExplicitLocal {
+  name: Str
+  scheme: Scheme
+  value-type: Type
+}
+
+let explicit-local-binder-elems(elems: List Ast) -> Maybe ExplicitBinder =
+  match (elems)
+    | [SymNode(name, _), bracket] -> explicit-local-binder-bracket(name, bracket)
+    | _ -> None
+
+let explicit-local-binder-bracket(name: Str, bracket: Ast) -> Maybe ExplicitBinder =
+  match (bracket)
+    | BracketNode(ps, _) -> Some(ExplicitBinder(name, syms-of(ps)))
+    | _ -> None
+
+let explicit-local-binder(binder: Ast) -> Maybe ExplicitBinder =
+  match (binder)
+    | ParenNode(elems, _) -> explicit-local-binder-elems(elems)
+    | _ -> None
+
+let explicit-fn-form(expr: Ast) -> Maybe FnForm =
+  match (expr)
+    | ParenNode(head :: params-ast :: rest, sp) -> explicit-fn-form-parts(head, params-ast, rest, sp)
+    | _ -> None
+
+let explicit-fn-form-parts(head: Ast, params-ast: Ast, rest: List Ast, sp: Span) -> Maybe FnForm =
+  match (params-ast)
+    | ParenNode(params, _) ->
+      if ((is-sym(head, "fn") || is-sym(head, "lambda")) && length(rest) > 0) -> Some(FnForm(head, params, rest, sp)) | None
+    | _ -> None
+
+let arrow-suffix(xs: List Ast) -> Maybe (List Ast) =
+  match (xs)
+    | [] -> None
+    | h :: t ->
+      if (is-sym(h, "->")) -> Some(xs) | arrow-suffix(t)
+
+let explicit-append-asts(xs: List Ast, ys: List Ast) -> List Ast =
+  match (xs)
+    | [] -> ys
+    | h :: t -> h :: explicit-append-asts(t, ys)
+
+let bind-param-schemes(loc: Ref (Map Str Scheme), names: List Str, types: List Type) -> Unit =
+  match (names)
+    | [] -> ()
+    | n :: nrest ->
+      match (types)
+        | [] -> ()
+        | t :: trest ->
+          {
+            set!(loc, Map.set(n, Scheme([], t), deref(loc)))
+            bind-param-schemes(loc, nrest, trest)
+          }
+
+let typecheck-explicit-body(env: TypeEnv, body: List Ast, local: Map Str Scheme) -> Type =
+  match (body)
+    | [] -> t-unit()
+    | _ -> infer-sequence(env, body, local)
+
+let infer-explicit-local-fn-binder(env: TypeEnv, eb: ExplicitBinder, binder: Ast, expr: Ast, local: Map Str Scheme) -> Maybe ExplicitLocal =
+  match (explicit-fn-form(expr))
+    | None ->
+      {
+        err!(env, "E_TYPE_FN", "explicit local function requires an fn header", ast-span(expr))
+        None
+      }
+    | Some(form) ->
+      match (form)
+        | FnForm(head, params, rest, sp) ->
+          match (arrow-suffix(rest))
+            | None ->
+              {
+                err!(env, "E_TYPE_FN", "explicit local function requires a return type", ast-span(expr))
+                None
+              }
+            | Some(suffix) ->
+              match (suffix)
+                | _ :: _ :: _ :: _ -> infer-explicit-local-fn-parse(env, eb, binder, head, params, suffix, sp, local)
+                | _ ->
+                  {
+                    err!(env, "E_TYPE_FN", "explicit local function requires a return type", ast-span(expr))
+                    None
+                  }
+
+let infer-explicit-local-fn-parse(env: TypeEnv, eb: ExplicitBinder, binder: Ast, head: Ast, params: List Ast, suffix: List Ast, sp: Span, local: Map Str Scheme) -> Maybe ExplicitLocal =
+  match (eb)
+    | ExplicitBinder(declared-name, _) ->
+      {
+        let synthetic = explicit-append-asts([head, binder], explicit-append-asts(params, suffix))
+        match (parse-defn(env, synthetic, sp, true))
+          | None -> None
+          | Some(parsed) -> finish-explicit-local-fn(env, declared-name, parsed, sp, local)
+      }
+
+let finish-explicit-local-fn(env: TypeEnv, declared-name: Str, parsed: ParsedDefn, sp: Span, local: Map Str Scheme) -> Maybe ExplicitLocal =
+  match (parsed)
+    | ParsedDefn(_, tparams, pnames, ptypes, ret, body) ->
+      {
+        let scheme = Scheme(tparams, t-fn(ptypes, ret))
+        let loc = ref(Map.set(declared-name, scheme, local))
+        bind-param-schemes(loc, pnames, ptypes)
+        let prev-ret = deref(env.ret-type)
+        set!(env.ret-type, Some(ret))
+        let bt = typecheck-explicit-body(env, body, deref(loc))
+        set!(env.ret-type, prev-ret)
+        expect-type(env, bt, ret, defn-body-span(body, sp))
+        Some(ExplicitLocal(declared-name, scheme, apply-subst(env, instantiate(env, scheme))))
+      }
+
+let infer-explicit-local-fn(env: TypeEnv, binder: Ast, expr: Ast, local: Map Str Scheme) -> Maybe ExplicitLocal =
+  match (explicit-local-binder(binder))
+    | None -> None
+    | Some(eb) -> infer-explicit-local-fn-binder(env, eb, binder, expr, local)
+
 ; -- let / do / sequences --
-let infer-let-body(env: TypeEnv, body: List Ast, bound-type: Type, next: Map Str Type) -> Type =
+let infer-let-body(env: TypeEnv, body: List Ast, bound-type: Type, next: Map Str Scheme) -> Type =
   match (body)
     | [] -> bound-type
     | _ -> infer-sequence(env, body, next)
 
-let infer-let-named(env: TypeEnv, name-ast: Ast, expr-ast: Ast, body: List Ast, local: Map Str Type) -> Type =
-  match (sym-str(name-ast))
-    | None -> infer-let-pattern(env, name-ast, expr-ast, body, local)
-    | Some(name) ->
-      {
-        let t = infer-named-expr(env, name, expr-ast, local)
-        infer-let-body(env, body, t, Map.set(name, t, local))
-      }
+let infer-let-named(env: TypeEnv, name-ast: Ast, expr-ast: Ast, body: List Ast, local: Map Str Scheme) -> Type =
+  match (infer-explicit-local-fn(env, name-ast, expr-ast, local))
+    | Some(el) ->
+      match (el)
+        | ExplicitLocal(name, scheme, value-type) -> infer-let-body(env, body, value-type, Map.set(name, scheme, local))
+    | None ->
+      match (sym-str(name-ast))
+        | None -> infer-let-pattern(env, name-ast, expr-ast, body, local)
+        | Some(name) ->
+          {
+            let t = infer-named-expr(env, name, expr-ast, local)
+            infer-let-body(env, body, t, Map.set(name, Scheme([], t), local))
+          }
 
 ; `let (p1, p2) = e` — the binder is a destructuring pattern, not a name.
-let infer-let-pattern(env: TypeEnv, pat: Ast, expr-ast: Ast, body: List Ast, local: Map Str Type) -> Type {
+let infer-let-pattern(env: TypeEnv, pat: Ast, expr-ast: Ast, body: List Ast, local: Map Str Scheme) -> Type {
   let t = infer(env, expr-ast, local)
   let loc = ref(local)
   bind-pattern(env, pat, t, loc, ref([]))
   infer-let-body(env, body, t, deref(loc))
 }
 
-let infer-let(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-let(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | _ :: name-ast :: expr-ast :: body -> infer-let-named(env, name-ast, expr-ast, body, local)
     | _ ->
@@ -1223,7 +1359,7 @@ let as-simple-let(f: Ast) -> Maybe SimpleLet =
     | ParenNode([head, name-ast, expr-ast], _) -> as-simple-let-named(head, name-ast, expr-ast)
     | _ -> None
 
-let infer-named-expr(env: TypeEnv, name: Str, expr: Ast, local: Map Str Type) -> Type =
+let infer-named-expr(env: TypeEnv, name: Str, expr: Ast, local: Map Str Scheme) -> Type =
   if (is-fn-expr(expr)) -> infer-recursive-fn(env, name, expr, local) | infer(env, expr, local)
 
 let is-fn-expr(ast: Ast) -> Bool =
@@ -1231,41 +1367,46 @@ let is-fn-expr(ast: Ast) -> Bool =
     | ParenNode(h :: _, _) -> is-sym(h, "fn") || is-sym(h, "lambda")
     | _ -> false
 
-let infer-recursive-fn(env: TypeEnv, name: Str, expr: Ast, local: Map Str Type) -> Type {
+let infer-recursive-fn(env: TypeEnv, name: Str, expr: Ast, local: Map Str Scheme) -> Type {
   let tv = fresh-var(env, name)
-  let t = infer(env, expr, Map.set(name, tv, local))
+  let t = infer(env, expr, Map.set(name, Scheme([], tv), local))
   unify(env, tv, t, ast-span(expr))
   apply-subst(env, t)
 }
 
-let infer-sequence-rest(env: TypeEnv, rest: List Ast, local: Map Str Type, fallback: Type) -> Type =
+let infer-sequence-rest(env: TypeEnv, rest: List Ast, local: Map Str Scheme, fallback: Type) -> Type =
   match (rest)
     | [] -> fallback
     | _ -> infer-sequence(env, rest, local)
 
-let infer-sequence-let(env: TypeEnv, sl: SimpleLet, rest: List Ast, local: Map Str Type) -> Type =
+let infer-sequence-let(env: TypeEnv, sl: SimpleLet, rest: List Ast, local: Map Str Scheme) -> Type =
   match (sl)
     | SimpleLet(pat, expr-ast) -> infer-sequence-let-pat(env, pat, expr-ast, rest, local)
 
-let infer-sequence-let-pat(env: TypeEnv, pat: Ast, expr-ast: Ast, rest: List Ast, local: Map Str Type) -> Type =
-  match (sym-str(pat))
-    | Some(name) ->
-      {
-        let t = infer-named-expr(env, name, expr-ast, local)
-        infer-sequence-rest(env, rest, Map.set(name, t, local), t)
-      }
-    | None -> infer-sequence-let-destructure(env, pat, expr-ast, rest, local)
+let infer-sequence-let-pat(env: TypeEnv, pat: Ast, expr-ast: Ast, rest: List Ast, local: Map Str Scheme) -> Type =
+  match (infer-explicit-local-fn(env, pat, expr-ast, local))
+    | Some(el) ->
+      match (el)
+        | ExplicitLocal(name, scheme, value-type) -> infer-sequence-rest(env, rest, Map.set(name, scheme, local), value-type)
+    | None ->
+      match (sym-str(pat))
+        | Some(name) ->
+          {
+            let t = infer-named-expr(env, name, expr-ast, local)
+            infer-sequence-rest(env, rest, Map.set(name, Scheme([], t), local), t)
+          }
+        | None -> infer-sequence-let-destructure(env, pat, expr-ast, rest, local)
 
 ; `let (p1, p2) = e` mid-sequence: the destructured names must stay
 ; visible to the forms after it, same as a plain `let name = e`.
-let infer-sequence-let-destructure(env: TypeEnv, pat: Ast, expr-ast: Ast, rest: List Ast, local: Map Str Type) -> Type {
+let infer-sequence-let-destructure(env: TypeEnv, pat: Ast, expr-ast: Ast, rest: List Ast, local: Map Str Scheme) -> Type {
   let t = infer(env, expr-ast, local)
   let loc = ref(local)
   bind-pattern(env, pat, t, loc, ref([]))
   infer-sequence-rest(env, rest, deref(loc), t)
 }
 
-let infer-sequence-plain(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Type) -> Type =
+let infer-sequence-plain(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Scheme) -> Type =
   match (rest)
     | [] -> infer-tail(env, f, local, deref(env.recur-tail))
     | _ ->
@@ -1274,36 +1415,36 @@ let infer-sequence-plain(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Ty
         infer-sequence-rest(env, rest, local, t)
       }
 
-let infer-sequence-step(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Type) -> Type =
+let infer-sequence-step(env: TypeEnv, f: Ast, rest: List Ast, local: Map Str Scheme) -> Type =
   match (as-simple-let(f))
     | Some(sl) -> infer-sequence-let(env, sl, rest, local)
     | None -> infer-sequence-plain(env, f, rest, local)
 
-let infer-sequence(env: TypeEnv, forms: List Ast, local: Map Str Type) -> Type =
+let infer-sequence(env: TypeEnv, forms: List Ast, local: Map Str Scheme) -> Type =
   match (forms)
     | [] -> t-unit()
     | f :: rest -> infer-sequence-step(env, f, rest, local)
 
-let infer-do(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Type =
+let infer-do(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Type =
   infer-sequence(env, rest, local)
 
 ; -- loop / recur --
 record LoopAcc {
-  local: Map Str Type
+  local: Map Str Scheme
   types: List Type
 }
 
-let loop-acc-extend(m: Map Str Type, name-ast: Ast, t: Type) -> Map Str Type =
+let loop-acc-extend(m: Map Str Scheme, name-ast: Ast, t: Type) -> Map Str Scheme =
   match (sym-str(name-ast))
-    | Some(n) -> Map.set(n, t, m)
+    | Some(n) -> Map.set(n, Scheme([], t), m)
     | None -> m
 
-let loop-binding-pairs(env: TypeEnv, belems: List Ast, outer: Map Str Type) -> LoopAcc =
+let loop-binding-pairs(env: TypeEnv, belems: List Ast, outer: Map Str Scheme) -> LoopAcc =
   match (belems)
     | [] -> LoopAcc(outer, [])
     | b :: rest -> loop-binding-pairs-cons(env, b, rest, outer)
 
-let loop-binding-one(env: TypeEnv, name-ast: Ast, init-ast: Ast, rest: List Ast, outer: Map Str Type) -> LoopAcc {
+let loop-binding-one(env: TypeEnv, name-ast: Ast, init-ast: Ast, rest: List Ast, outer: Map Str Scheme) -> LoopAcc {
   let t = infer(env, init-ast, outer)
   loop-binding-combine(env, name-ast, t, loop-binding-pairs(env, rest, outer))
 }
@@ -1312,7 +1453,7 @@ let loop-binding-combine(env: TypeEnv, name-ast: Ast, t: Type, tail: LoopAcc) ->
   match (tail)
     | LoopAcc(tl, tt) -> LoopAcc(loop-acc-extend(tl, name-ast, t), t :: tt)
 
-let loop-binding-pairs-cons(env: TypeEnv, b: Ast, rest: List Ast, outer: Map Str Type) -> LoopAcc =
+let loop-binding-pairs-cons(env: TypeEnv, b: Ast, rest: List Ast, outer: Map Str Scheme) -> LoopAcc =
   match (b)
     | ParenNode(name-ast :: init-ast :: _, _) -> loop-binding-one(env, name-ast, init-ast, rest, outer)
     | _ -> loop-binding-pairs(env, rest, outer)
@@ -1321,7 +1462,7 @@ let infer-loop-run(env: TypeEnv, acc: LoopAcc, body-ast: Ast) -> Type =
   match (acc)
     | LoopAcc(loc-map, binding-types) -> infer-loop-run-with(env, loc-map, binding-types, body-ast)
 
-let infer-loop-run-with(env: TypeEnv, loc-map: Map Str Type, binding-types: List Type, body-ast: Ast) -> Type {
+let infer-loop-run-with(env: TypeEnv, loc-map: Map Str Scheme, binding-types: List Type, body-ast: Ast) -> Type {
   let prev = deref(env.loop-bindings)
   set!(env.loop-bindings, Some(binding-types))
   let body-type = infer-tail(env, body-ast, loc-map, true)
@@ -1329,12 +1470,12 @@ let infer-loop-run-with(env: TypeEnv, loc-map: Map Str Type, binding-types: List
   body-type
 }
 
-let infer-loop-bindings-of(env: TypeEnv, bindings-ast: Ast, body-ast: Ast, local: Map Str Type) -> Type =
+let infer-loop-bindings-of(env: TypeEnv, bindings-ast: Ast, body-ast: Ast, local: Map Str Scheme) -> Type =
   match (bindings-ast)
     | ParenNode(belems, _) -> infer-loop-run(env, loop-binding-pairs(env, belems, local), body-ast)
     | _ -> infer-loop-run(env, LoopAcc(local, []), body-ast)
 
-let infer-loop(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-loop(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | _ :: bindings-ast :: body-ast :: _ -> infer-loop-bindings-of(env, bindings-ast, body-ast, local)
     | _ ->
@@ -1343,7 +1484,7 @@ let infer-loop(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> 
         fresh-var-anon(env)
       }
 
-let check-recur-args(env: TypeEnv, args: List Ast, expected: List Type, local: Map Str Type) -> Unit =
+let check-recur-args(env: TypeEnv, args: List Ast, expected: List Type, local: Map Str Scheme) -> Unit =
   match (args)
     | [] -> ()
     | a :: arest ->
@@ -1358,13 +1499,13 @@ let check-recur-args(env: TypeEnv, args: List Ast, expected: List Type, local: M
 let check-recur-arity(env: TypeEnv, args: List Ast, expected: List Type, sp: Span) -> Unit =
   if (length(args) == length(expected)) -> () | err!(env, "E_TYPE_ARITY", String.concat("recur expects ", show(length(expected)), " argument(s), got ", show(length(args))), sp)
 
-let infer-recur-with(env: TypeEnv, args: List Ast, expected: List Type, sp: Span, local: Map Str Type) -> Type {
+let infer-recur-with(env: TypeEnv, args: List Ast, expected: List Type, sp: Span, local: Map Str Scheme) -> Type {
   check-recur-arity(env, args, expected, sp)
   check-recur-args(env, args, expected, local)
   fresh-var-anon(env)
 }
 
-let infer-recur-args(env: TypeEnv, args: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-recur-args(env: TypeEnv, args: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (deref(env.loop-bindings))
     | None ->
       {
@@ -1378,7 +1519,7 @@ let infer-recur-args(env: TypeEnv, args: List Ast, sp: Span, local: Map Str Type
           fresh-var-anon(env)
         } | infer-recur-with(env, args, expected, sp, local)
 
-let infer-recur(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-recur(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | _ :: args -> infer-recur-args(env, args, sp, local)
     | [] ->
@@ -1388,7 +1529,7 @@ let infer-recur(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) ->
       }
 
 ; -- panic / return --
-let infer-panic-arg(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Unit =
+let infer-panic-arg(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Unit =
   match (rest)
     | [] -> ()
     | a :: _ ->
@@ -1397,17 +1538,17 @@ let infer-panic-arg(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Unit =
         ()
       }
 
-let infer-panic(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Type {
+let infer-panic(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Type {
   infer-panic-arg(env, rest, local)
   fresh-var-anon(env)
 }
 
-let infer-return(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Type =
+let infer-return(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Type =
   match (rest)
     | [] -> t-unit()
     | a :: _ -> infer(env, a, local)
 
-let infer-defer(env: TypeEnv, rest: List Ast, local: Map Str Type) -> Type {
+let infer-defer(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Type {
   match (rest)
     | a :: _ ->
       {
@@ -1434,7 +1575,7 @@ let infer-quote-form(rest: List Ast) -> Type =
     | [] -> t-unit()
 
 ; -- set! --
-let infer-set-bang-checked(env: TypeEnv, r-ast: Ast, v-ast: Ast, local: Map Str Type) -> Type {
+let infer-set-bang-checked(env: TypeEnv, r-ast: Ast, v-ast: Ast, local: Map Str Scheme) -> Type {
   let rt = infer(env, r-ast, local)
   let vt = infer(env, v-ast, local)
   let elem = fresh-var-anon(env)
@@ -1443,7 +1584,7 @@ let infer-set-bang-checked(env: TypeEnv, r-ast: Ast, v-ast: Ast, local: Map Str 
   t-unit()
 }
 
-let infer-set-bang(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-set-bang(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [_, r-ast, v-ast] -> infer-set-bang-checked(env, r-ast, v-ast, local)
     | _ ->
@@ -1472,7 +1613,7 @@ let lambda-param-elems(params: Ast) -> List Ast =
     | _ -> []
 
 ; Bind one fn param against an optional expected type; return the param type.
-let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Type), expected: Maybe Type) -> Type =
+let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Scheme), expected: Maybe Type) -> Type =
   match (p)
     | SymNode(n, _) ->
       {
@@ -1480,7 +1621,7 @@ let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Type), expected: M
           match (expected)
             | Some(e) -> e
             | None -> fresh-var(env, n)
-        set!(loc, Map.set(n, apply-subst(env, v), deref(loc)))
+        set!(loc, Map.set(n, Scheme([], apply-subst(env, v)), deref(loc)))
         apply-subst(env, v)
       }
     | ParenNode(SymNode("param", _) :: pat :: ty-ast :: _, _) ->
@@ -1502,7 +1643,7 @@ let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Type), expected: M
             match (expected)
               | Some(e) -> expect-type(env, ty, e, ast-span(p))
               | None -> ty
-          set!(loc, Map.set(bare, apply-subst(env, ty), deref(loc)))
+          set!(loc, Map.set(bare, Scheme([], apply-subst(env, ty)), deref(loc)))
           apply-subst(env, ty)
         } |
       if (raw == "tuple") ->
@@ -1528,7 +1669,7 @@ let bind-lambda-param-bad(env: TypeEnv, p: Ast) -> Type {
   fresh-var-anon(env)
 }
 
-let bind-lambda-params(env: TypeEnv, pelems: List Ast, expected: List Type, loc: Ref (Map Str Type), acc: List Type) -> List Type =
+let bind-lambda-params(env: TypeEnv, pelems: List Ast, expected: List Type, loc: Ref (Map Str Scheme), acc: List Type) -> List Type =
   match (pelems)
     | [] -> rev-types(acc, [])
     | p :: rest ->
@@ -1541,7 +1682,7 @@ let rev-types(xs: List Type, acc: List Type) -> List Type =
     | [] -> acc
     | h :: t -> rev-types(t, h :: acc)
 
-let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Type, expected-params: List Type, expected-ret: Maybe Type) -> Type {
+let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, expected-params: List Type, expected-ret: Maybe Type) -> Type {
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
@@ -1583,7 +1724,7 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Type, exp
   result
 }
 
-let infer-lambda(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-lambda(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (lambda-parts(elems))
     | Some(parts) -> infer-lambda-with(env, parts, local, [], None)
     | None ->
@@ -1592,7 +1733,7 @@ let infer-lambda(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -
         fresh-var-anon(env)
       }
 
-let check-lambda-against(env: TypeEnv, elems: List Ast, sp: Span, expected: Type, local: Map Str Type) -> Type =
+let check-lambda-against(env: TypeEnv, elems: List Ast, sp: Span, expected: Type, local: Map Str Scheme) -> Type =
   match (apply-subst(env, expected))
     | TFn(ps, ret) ->
       match (lambda-parts(elems))
@@ -1655,7 +1796,7 @@ let fresh-vars-for(params: List Str, env: TypeEnv) -> List Type =
 
 ; Forward declaration: `bind-pattern` and `bind-pattern-args` recurse into
 ; each other (a ctor pattern's own arguments are themselves patterns).
-let bind-pattern(env: TypeEnv, pat: Ast, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern(env: TypeEnv, pat: Ast, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (pat)
     | SymNode(name, sp) -> bind-pattern-sym(env, name, sp, scrut, loc, covered)
     | IntNode(_, sp) ->
@@ -1696,20 +1837,20 @@ let is-product-type(t: Type) -> Bool =
 let mark-product-covered(env: TypeEnv, scrut: Type, covered: Ref (List Str)) -> Unit =
   if (is-product-type(apply-subst(env, scrut))) -> set!(covered, "__product__" :: deref(covered))
 
-let bind-pattern-sym(env: TypeEnv, name: Str, sp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-sym(env: TypeEnv, name: Str, sp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   if (name == "_") -> mark-product-covered(env, scrut, covered) | bind-pattern-sym-lookup(env, name, sp, scrut, loc, covered)
 
-let bind-pattern-sym-lookup(env: TypeEnv, name: Str, sp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-sym-lookup(env: TypeEnv, name: Str, sp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (ctor-get(env, name))
     | Some(ctor) -> bind-nullary-ctor(env, name, ctor, scrut, covered, sp)
     | None -> bind-pattern-sym-var(env, name, scrut, loc, covered)
 
-let bind-pattern-sym-var(env: TypeEnv, name: Str, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit {
+let bind-pattern-sym-var(env: TypeEnv, name: Str, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit {
   mark-product-covered(env, scrut, covered)
-  set!(loc, Map.set(name, apply-subst(env, scrut), deref(loc)))
+  set!(loc, Map.set(name, Scheme([], apply-subst(env, scrut)), deref(loc)))
 }
 
-let bind-pattern-args(env: TypeEnv, arg-pats: List Ast, payloads: List Type, loc: Ref (Map Str Type)) -> Unit =
+let bind-pattern-args(env: TypeEnv, arg-pats: List Ast, payloads: List Type, loc: Ref (Map Str Scheme)) -> Unit =
   match (payloads)
     | [] -> ()
     | pt :: prest ->
@@ -1721,7 +1862,7 @@ let bind-pattern-args(env: TypeEnv, arg-pats: List Ast, payloads: List Type, loc
             bind-pattern-args(env, parest, prest, loc)
           }
 
-let bind-pattern-ctor-info(env: TypeEnv, cname: Str, ctor: CtorInfo, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-ctor-info(env: TypeEnv, cname: Str, ctor: CtorInfo, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (ctor)
     | CtorInfo(type-name, payload-schema, params) ->
       {
@@ -1732,13 +1873,13 @@ let bind-pattern-ctor-info(env: TypeEnv, cname: Str, ctor: CtorInfo, arg-pats: L
         bind-pattern-args(env, arg-pats, replace-params-list(payload-schema, pmap), loc)
       }
 
-let bind-pattern-ctor-named(env: TypeEnv, cname-ast: Ast, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-ctor-named(env: TypeEnv, cname-ast: Ast, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (sym-str(cname-ast))
     | None -> err-help!(env, "E_TYPE_UNBOUND", "unknown constructor", psp, Some("check the spelling, or qualify the constructor with its import alias"))
     ; Unresolved `Alias.Ctor` project head (before rewrite) or other non-sym.
     | Some(cname) -> bind-pattern-ctor-kind(env, cname, arg-pats, psp, scrut, loc, covered)
 
-let bind-pattern-ctor-kind(env: TypeEnv, cname: Str, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-ctor-kind(env: TypeEnv, cname: Str, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   if (cname == "recpat") -> bind-record-pat(env, arg-pats, psp, scrut, loc, covered) |
   if (cname == "guard") -> bind-guard-pat(env, arg-pats, scrut, loc) |
   if (cname == "char") ->
@@ -1760,17 +1901,17 @@ let fresh-vars-for-asts(xs: List Ast, env: TypeEnv) -> List Type =
 ; no declared ctor to look up), then bind each sub-pattern against its
 ; own slot with a fresh `covered` set, as `bind-pattern-args` already
 ; does for a user ctor's payloads.
-let bind-tuple-pat(env: TypeEnv, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit {
+let bind-tuple-pat(env: TypeEnv, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit {
   let vars = fresh-vars-for-asts(arg-pats, env)
   unify(env, scrut, t-product(vars), psp)
   set!(covered, "__product__" :: deref(covered))
   bind-tuple-pat-arity(env, arg-pats, apply-subst-list(env, vars), psp, loc)
 }
 
-let bind-tuple-pat-arity(env: TypeEnv, arg-pats: List Ast, elem-types: List Type, psp: Span, loc: Ref (Map Str Type)) -> Unit =
+let bind-tuple-pat-arity(env: TypeEnv, arg-pats: List Ast, elem-types: List Type, psp: Span, loc: Ref (Map Str Scheme)) -> Unit =
   if (length(arg-pats) == length(elem-types)) -> bind-pattern-args(env, arg-pats, elem-types, loc) | err!(env, "E_TYPE_ARITY", String.concat("tuple pattern arity mismatch: expected ", show(length(elem-types)), ", found ", show(length(arg-pats))), psp)
 
-let bind-guard-pat(env: TypeEnv, arg-pats: List Ast, scrut: Type, loc: Ref (Map Str Type)) -> Unit =
+let bind-guard-pat(env: TypeEnv, arg-pats: List Ast, scrut: Type, loc: Ref (Map Str Scheme)) -> Unit =
   match (arg-pats)
     | inner :: test :: _ ->
       {
@@ -1781,12 +1922,12 @@ let bind-guard-pat(env: TypeEnv, arg-pats: List Ast, scrut: Type, loc: Ref (Map 
       }
     | _ -> ()
 
-let bind-record-pat(env: TypeEnv, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-record-pat(env: TypeEnv, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (arg-pats)
     | name-ast :: fields -> bind-record-named(env, name-ast, fields, psp, scrut, loc, covered)
     | [] -> err!(env, "E_TYPE_MISMATCH", "expected a record", psp)
 
-let bind-record-named(env: TypeEnv, name-ast: Ast, fields: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-record-named(env: TypeEnv, name-ast: Ast, fields: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (sym-str(name-ast))
     | None -> err!(env, "E_TYPE_MISMATCH", "expected a record", psp)
     | Some(name) ->
@@ -1794,7 +1935,7 @@ let bind-record-named(env: TypeEnv, name-ast: Ast, fields: List Ast, psp: Span, 
         | Some(RecordDef(_, _, rfields)) -> bind-record-fields(env, name-ast, fields, rfields, psp, scrut, loc, covered)
         | _ -> err!(env, "E_TYPE_MISMATCH", String.concat("expected a record, found ", name), psp)
 
-let bind-record-fields(env: TypeEnv, name-ast: Ast, fields: List Ast, rfields: List RecordField, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-record-fields(env: TypeEnv, name-ast: Ast, fields: List Ast, rfields: List RecordField, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (wanted-fields(env, fields, rfields, []))
     | None -> ()
     | Some(wanted) -> bind-pattern(env, ParenNode(name-ast :: positional-fields(rfields, wanted, psp), psp), scrut, loc, covered)
@@ -1835,7 +1976,7 @@ let positional-fields(fields: List RecordField, wanted: List Str, sp: Span) -> L
         SymNode(text, sp) :: positional-fields(rest, wanted, sp)
       }
 
-let bind-pattern-ctor(env: TypeEnv, pelems: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Type), covered: Ref (List Str)) -> Unit =
+let bind-pattern-ctor(env: TypeEnv, pelems: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
   match (pelems)
     | cname-ast :: arg-pats -> bind-pattern-ctor-named(env, cname-ast, arg-pats, psp, scrut, loc, covered)
     | [] -> ()
@@ -1893,12 +2034,12 @@ let combine-match-result(env: TypeEnv, bt: Type, result: Maybe Type, sp: Span) -
         Some(r)
       }
 
-let run-match-clauses(env: TypeEnv, clauses: List Ast, scrut: Type, local: Map Str Type, covered: Ref (List Str), has-wild: Ref Bool, result: Maybe Type) -> Maybe Type =
+let run-match-clauses(env: TypeEnv, clauses: List Ast, scrut: Type, local: Map Str Scheme, covered: Ref (List Str), has-wild: Ref Bool, result: Maybe Type) -> Maybe Type =
   match (clauses)
     | pat :: body :: more -> run-match-clause(env, pat, body, more, scrut, local, covered, has-wild, result)
     | _ -> result
 
-let run-match-clause(env: TypeEnv, pat: Ast, body: Ast, more: List Ast, scrut: Type, local: Map Str Type, covered: Ref (List Str), has-wild: Ref Bool, result: Maybe Type) -> Maybe Type {
+let run-match-clause(env: TypeEnv, pat: Ast, body: Ast, more: List Ast, scrut: Type, local: Map Str Scheme, covered: Ref (List Str), has-wild: Ref Bool, result: Maybe Type) -> Maybe Type {
   let loc = ref(local)
   let tail = deref(env.recur-tail)
   bind-pattern(env, pat, scrut, loc, covered)
@@ -1913,7 +2054,7 @@ let list-odd-length(xs: List Ast) -> Bool =
     | [_] -> true
     | _ :: _ :: rest -> list-odd-length(rest)
 
-let infer-match-scrut(env: TypeEnv, scrut-ast: Ast, clauses: List Ast, sp: Span, local: Map Str Type) -> Type {
+let infer-match-scrut(env: TypeEnv, scrut-ast: Ast, clauses: List Ast, sp: Span, local: Map Str Scheme) -> Type {
   let scrut = infer(env, scrut-ast, local)
   if (list-odd-length(clauses)) -> err!(env, "E_TYPE_MATCH", "match clauses must be pattern/body pairs", sp)
   let covered = ref([])
@@ -1926,7 +2067,7 @@ let infer-match-scrut(env: TypeEnv, scrut-ast: Ast, clauses: List Ast, sp: Span,
     | None -> fresh-var-anon(env)
 }
 
-let infer-match(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-match(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | _ :: scrut-ast :: clauses -> infer-match-scrut(env, scrut-ast, clauses, sp, local)
     | _ ->
@@ -1941,24 +2082,24 @@ let type-is-str(t: Type) -> Bool =
     | TStr -> true
     | _ -> false
 
-let check-print-arg(env: TypeEnv, a: Ast, local: Map Str Type) -> Type {
+let check-print-arg(env: TypeEnv, a: Ast, local: Map Str Scheme) -> Type {
   let t = apply-subst(env, infer(env, a, local))
   if (type-is-str(t) || is-showable(t)) -> () | err!(env, "E_TYPE_SHOWABLE", String.concat("type ", type-show(t), " is not showable"), ast-span(a))
   t
 }
 
-let check-print-args(env: TypeEnv, args: List Ast, local: Map Str Type) -> List Type =
+let check-print-args(env: TypeEnv, args: List Ast, local: Map Str Scheme) -> List Type =
   match (args)
     | [] -> []
     | a :: rest -> check-print-arg(env, a, local) :: check-print-args(env, rest, local)
 
-let infer-print-args(env: TypeEnv, args: List Ast, local: Map Str Type, sp: Span) -> Type {
+let infer-print-args(env: TypeEnv, args: List Ast, local: Map Str Scheme, sp: Span) -> Type {
   let types = check-print-args(env, args, local)
   set!(print-notes, PrintNote(sp, types) :: deref(print-notes))
   t-unit()
 }
 
-let infer-args(env: TypeEnv, args: List Ast, local: Map Str Type) -> List Type =
+let infer-args(env: TypeEnv, args: List Ast, local: Map Str Scheme) -> List Type =
   match (args)
     | [] -> []
     | a :: rest -> infer(env, a, local) :: infer-args(env, rest, local)
@@ -2042,7 +2183,7 @@ let is-lambda-ast(a: Ast) -> Bool =
     | ParenNode(h :: _, _) -> is-sym(h, "fn") || is-sym(h, "lambda")
     | _ -> false
 
-let infer-app-arg(env: TypeEnv, a: Ast, expected: Maybe Type, local: Map Str Type) -> Type =
+let infer-app-arg(env: TypeEnv, a: Ast, expected: Maybe Type, local: Map Str Scheme) -> Type =
   match (expected)
     | Some(e) ->
       if (is-lambda-ast(a)) ->
@@ -2051,7 +2192,7 @@ let infer-app-arg(env: TypeEnv, a: Ast, expected: Maybe Type, local: Map Str Typ
           | _ -> infer(env, a, local) | expect-type(env, infer(env, a, local), e, ast-span(a))
     | None -> infer(env, a, local)
 
-let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, local: Map Str Type, acc: List Type) -> List Type =
+let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, local: Map Str Scheme, acc: List Type) -> List Type =
   match (args)
     | [] -> rev-types(acc, [])
     | a :: rest ->
@@ -2059,7 +2200,7 @@ let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, loca
         | p :: prest -> infer-app-args-against(env, rest, prest, local, infer-app-arg(env, a, Some(p), local) :: acc)
         | [] -> infer-app-args-against(env, rest, [], local, infer-app-arg(env, a, None, local) :: acc)
 
-let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Type) -> Type {
+let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type {
   let callee = apply-subst(env, infer(env, head, local))
   match (callee)
     | TFn(ps, ret) ->
@@ -2087,7 +2228,7 @@ let ctor-is-nullary(info: CtorInfo) -> Bool =
         | [] -> true
         | _ -> false
 
-let nullary-ctor-name(env: TypeEnv, head: Ast, local: Map Str Type) -> Maybe Str =
+let nullary-ctor-name(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Maybe Str =
   match (sym-str(head))
     | Some(n) ->
       match (Map.lookup(n, local))
@@ -2116,7 +2257,7 @@ let infer-nullary-call(env: TypeEnv, name: Str, sp: Span) -> Type {
   instantiate-nullary-or-fresh(env, name)
 }
 
-let infer-app-dispatch(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-app-dispatch(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   if (is-sym(head, "print") || is-sym(head, "println")) -> infer-print-args(env, args, local, sp) |
   match (args)
     | [] ->
@@ -2125,7 +2266,7 @@ let infer-app-dispatch(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local:
         | None -> infer-app-core(env, head, args, sp, local)
     | _ -> infer-app-core(env, head, args, sp, local)
 
-let infer-app(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-app(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [] -> t-unit()
     | head :: args -> infer-app-dispatch(env, head, args, sp, local)
@@ -2210,14 +2351,14 @@ let infer-project-typed(env: TypeEnv, obj-ty: Type, field: Str, field-ast: Ast, 
       }
 
 ; Infer the receiver, then its field.
-let infer-project-named(env: TypeEnv, obj: Ast, field: Str, field-ast: Ast, sp: Span, local: Map Str Type) -> Type {
+let infer-project-named(env: TypeEnv, obj: Ast, field: Str, field-ast: Ast, sp: Span, local: Map Str Scheme) -> Type {
   let obj-ty = apply-subst(env, infer(env, obj, local))
   infer-project-typed(env, obj-ty, field, field-ast, sp)
 }
 
 ; `pair.fst` is a field of the record, chosen by declaration order;
 ; `pair.1`…`pair.N` (1-based) is a tuple projection.
-let infer-project(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-project(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | _ :: obj :: field-ast :: _ -> infer-project-field-ast(env, obj, field-ast, sp, local)
     | _ ->
@@ -2226,12 +2367,12 @@ let infer-project(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) 
         fresh-var-anon(env)
       }
 
-let infer-project-field-ast(env: TypeEnv, obj: Ast, field-ast: Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-project-field-ast(env: TypeEnv, obj: Ast, field-ast: Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (field-ast)
     | IntNode(n, fsp) -> infer-project-index(env, obj, n, fsp, local)
     | _ -> infer-project-field-sym(env, obj, field-ast, sp, local)
 
-let infer-project-field-sym(env: TypeEnv, obj: Ast, field-ast: Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-project-field-sym(env: TypeEnv, obj: Ast, field-ast: Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (sym-str(field-ast))
     | None ->
       {
@@ -2244,7 +2385,7 @@ let infer-project-field-sym(env: TypeEnv, obj: Ast, field-ast: Ast, sp: Span, lo
 ; `IntNode`; the `n < 1` branch below is defensive (mirrors host), since
 ; `read.mnd`'s `parse-project-index` already rejects `n <= 0` at parse
 ; time.
-let infer-project-index(env: TypeEnv, obj: Ast, n: Int, fsp: Span, local: Map Str Type) -> Type =
+let infer-project-index(env: TypeEnv, obj: Ast, n: Int, fsp: Span, local: Map Str Scheme) -> Type =
   if (n < 1) -> infer-project-index-bad(env, fsp) | infer-project-index-ok(env, obj, n, fsp, local)
 
 let infer-project-index-bad(env: TypeEnv, fsp: Span) -> Type {
@@ -2252,7 +2393,7 @@ let infer-project-index-bad(env: TypeEnv, fsp: Span) -> Type {
   fresh-var-anon(env)
 }
 
-let infer-project-index-ok(env: TypeEnv, obj: Ast, n: Int, fsp: Span, local: Map Str Type) -> Type {
+let infer-project-index-ok(env: TypeEnv, obj: Ast, n: Int, fsp: Span, local: Map Str Scheme) -> Type {
   let obj-ty = apply-subst(env, infer(env, obj, local))
   infer-project-index-typed(env, obj, obj-ty, n, fsp)
 }
@@ -2277,7 +2418,7 @@ let infer-project-index-oor(env: TypeEnv, elems: List Type, n: Int, fsp: Span) -
 ; `(e1, e2, …)` (≥2 elems, enforced by the reader already, but checked
 ; again here to mirror host).
 ; `(?? lhs default)` — unwrap Maybe/Result; `default` runs only on None/Err.
-let infer-coalesce(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-coalesce(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [_, lhs, rhs] -> infer-coalesce-ok(env, lhs, rhs, sp, local)
     | _ ->
@@ -2286,7 +2427,7 @@ let infer-coalesce(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type)
         fresh-var-anon(env)
       }
 
-let infer-coalesce-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str Type) -> Type {
+let infer-coalesce-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str Scheme) -> Type {
   let left = apply-subst(env, infer(env, lhs, local))
   match (left)
     | TMaybe(elem) ->
@@ -2316,7 +2457,7 @@ let infer-coalesce-ok(env: TypeEnv, lhs: Ast, rhs: Ast, sp: Span, local: Map Str
       }
 }
 
-let infer-tuple(env: TypeEnv, rest: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-tuple(env: TypeEnv, rest: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   if (length(rest) < 2) ->
     {
       err!(env, "E_TYPE_ARITY", "tuple requires at least two elements", sp)
@@ -2449,7 +2590,7 @@ let infer-ques-tvar(env: TypeEnv, left: Type, rt: Maybe Type, sp: Span) -> Type 
             fresh-var-anon(env)
           }
 
-let infer-ques(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-ques(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [_, operand] -> infer-ques-ok(env, operand, sp, local)
     | _ ->
@@ -2458,7 +2599,7 @@ let infer-ques(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> 
         fresh-var-anon(env)
       }
 
-let infer-ques-ok(env: TypeEnv, operand: Ast, sp: Span, local: Map Str Type) -> Type {
+let infer-ques-ok(env: TypeEnv, operand: Ast, sp: Span, local: Map Str Scheme) -> Type {
   let left = apply-subst(env, infer(env, operand, local))
   let rt =
     match (deref(env.ret-type))
@@ -2475,7 +2616,7 @@ let infer-ques-ok(env: TypeEnv, operand: Ast, sp: Span, local: Map Str Type) -> 
       }
 }
 
-let infer-paren-named(env: TypeEnv, hn: Str, elems: List Ast, rest: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-paren-named(env: TypeEnv, hn: Str, elems: List Ast, rest: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (hn)
     | "project" -> infer-project(env, elems, sp, local)
     | "tuple" -> infer-tuple(env, rest, sp, local)
@@ -2497,12 +2638,12 @@ let infer-paren-named(env: TypeEnv, hn: Str, elems: List Ast, rest: List Ast, sp
     | "set!" -> infer-set-bang(env, elems, sp, local)
     | _ -> infer-app(env, elems, sp, local)
 
-let infer-paren-head(env: TypeEnv, head: Ast, rest: List Ast, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-paren-head(env: TypeEnv, head: Ast, rest: List Ast, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (sym-str(head))
     | None -> infer-app(env, elems, sp, local)
     | Some(hn) -> infer-paren-named(env, hn, elems, rest, sp, local)
 
-let infer-paren(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) -> Type =
+let infer-paren(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
     | [] -> t-unit()
     | head :: rest -> infer-paren-head(env, head, rest, elems, sp, local)
@@ -2512,12 +2653,12 @@ let infer-paren(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Type) ->
 ; done in pass 1) or to body checking, threading a mutable `top-local` for
 ; sequential top-level `let` (spec §2.4's `let*`-like sequencing, at the
 ; top level exactly as within a `defn` body).
-let bind-top-let(env: TypeEnv, n: Str, t: Type, top-local: Ref (Map Str Type)) -> Unit {
-  set!(top-local, Map.set(n, t, deref(top-local)))
+let bind-top-let(env: TypeEnv, n: Str, t: Type, top-local: Ref (Map Str Scheme)) -> Unit {
+  set!(top-local, Map.set(n, Scheme([], t), deref(top-local)))
   value-set(env, n, Scheme([], t))
 }
 
-let typecheck-top-let-named(env: TypeEnv, name-ast: Ast, expr-ast: Ast, top-local: Ref (Map Str Type)) -> Unit {
+let typecheck-top-let-named(env: TypeEnv, name-ast: Ast, expr-ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit {
   let t = infer(env, expr-ast, deref(top-local))
   match (sym-str(name-ast))
     | Some(n) -> bind-top-let(env, n, t, top-local)
@@ -2527,13 +2668,13 @@ let typecheck-top-let-named(env: TypeEnv, name-ast: Ast, expr-ast: Ast, top-loca
 ; Top-level `let (p1, p2) = e` — bind into `top-local` only (not
 ; `env.values`), matching host: a destructured top-level binding is
 ; visible to later top-level forms in this file but is not exported.
-let bind-top-let-pattern(env: TypeEnv, pat: Ast, t: Type, top-local: Ref (Map Str Type)) -> Unit {
+let bind-top-let-pattern(env: TypeEnv, pat: Ast, t: Type, top-local: Ref (Map Str Scheme)) -> Unit {
   let loc = ref(deref(top-local))
   bind-pattern(env, pat, t, loc, ref([]))
   set!(top-local, deref(loc))
 }
 
-let typecheck-top-let(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Type)) -> Unit =
+let typecheck-top-let(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (elems)
     | [_, name-ast, expr-ast] -> typecheck-top-let-named(env, name-ast, expr-ast, top-local)
     | _ ->
@@ -2542,7 +2683,7 @@ let typecheck-top-let(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-loc
         ()
       }
 
-let typecheck-top-named(env: TypeEnv, hn: Str, rest: List Ast, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Type)) -> Unit =
+let typecheck-top-named(env: TypeEnv, hn: Str, rest: List Ast, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (hn)
     | "pub" -> typecheck-top(env, ParenNode(rest, sp), top-local)
     | "alias" -> ()
@@ -2559,7 +2700,7 @@ let typecheck-top-named(env: TypeEnv, hn: Str, rest: List Ast, elems: List Ast, 
         ()
       }
 
-let typecheck-top-dispatch(env: TypeEnv, head: Ast, rest: List Ast, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Type)) -> Unit =
+let typecheck-top-dispatch(env: TypeEnv, head: Ast, rest: List Ast, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (sym-str(head))
     | None ->
       {
@@ -2568,7 +2709,7 @@ let typecheck-top-dispatch(env: TypeEnv, head: Ast, rest: List Ast, elems: List 
       }
     | Some(hn) -> typecheck-top-named(env, hn, rest, elems, sp, ast, top-local)
 
-let typecheck-top-paren(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Type)) -> Unit =
+let typecheck-top-paren(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (elems)
     | head :: rest -> typecheck-top-dispatch(env, head, rest, elems, sp, ast, top-local)
     | [] ->
@@ -2577,7 +2718,7 @@ let typecheck-top-paren(env: TypeEnv, elems: List Ast, sp: Span, ast: Ast, top-l
         ()
       }
 
-let typecheck-top(env: TypeEnv, ast: Ast, top-local: Ref (Map Str Type)) -> Unit =
+let typecheck-top(env: TypeEnv, ast: Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (ast)
     | ParenNode(elems, sp) -> typecheck-top-paren(env, elems, sp, ast, top-local)
     | _ ->
@@ -2675,7 +2816,7 @@ let collect-defn-schemes(env: TypeEnv, forms: List Ast) -> Unit =
         collect-defn-schemes(env, rest)
       }
 
-let run-typecheck-top(env: TypeEnv, forms: List Ast, top-local: Ref (Map Str Type)) -> Unit =
+let run-typecheck-top(env: TypeEnv, forms: List Ast, top-local: Ref (Map Str Scheme)) -> Unit =
   match (forms)
     | [] -> ()
     | f :: rest ->

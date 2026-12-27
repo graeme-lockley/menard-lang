@@ -264,6 +264,24 @@ let add(a: Int, b: Int) -> Int = a + b
     if (!again.ok) return;
     expect(again.text).toBe(r.text);
   });
+
+  test("local explicit-parameter function keeps its canonical header", () => {
+    const src = `let main() -> Int {
+  let id[a](x: a) -> a = x
+  id(1)
+}
+`;
+    const r = fmt(src);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    expect(r.text).toBe(
+      "let main() -> Int {\n  let id[a](x: a) -> a =\n    x\n  id(1)\n}\n",
+    );
+    const again = fmt(r.text);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(again.text).toBe(r.text);
+  });
 });
 
 describe("idempotence (AC3)", () => {
