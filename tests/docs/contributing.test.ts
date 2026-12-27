@@ -307,5 +307,17 @@ describe("CONTRIBUTING", () => {
     expect(
       docsTests.some((name) => name === "contributing.test.ts"),
     ).toBe(true);
+    for (const name of [
+      "spec-nongoals.test.ts",
+      "spec-text-order.test.ts",
+      "spec-language.test.ts",
+      "spec-seams.test.ts",
+      "spec-hazards.test.ts",
+      "spec-conformance.test.ts",
+      "spec-sizing.test.ts",
+    ]) {
+      expect(docsTests).toContain(name);
+    }
+    expect(ci).toContain("make docs-check");
   });
 });

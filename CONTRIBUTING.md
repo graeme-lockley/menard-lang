@@ -47,7 +47,7 @@ commands not run in CI are read-only checks verified against the live
 | `make fmt-check` | Canonical formatting over `src/`, `stdlib/`, `examples/`, `tests/` | CI `host` job, Format check step |
 | `make decisions-nav-check` | `docs/decisions.md` navigation agrees with its entries | CI `host` job, Decisions journal navigation step |
 | `make memory-checks` | Collector bound and `StringBuffer` reclaim | CI `host` job, Memory checks step |
-| `make docs-check` | Docs links, sync, and snippets through the host CLI, with no `./mn` | Local read-only check, not a CI step |
+| `make docs-check` | Docs links, sync, and snippets through the host CLI, with no `./mn` | CI `host` job, Docs checks step |
 | `make bootstrap` | Interpreter, stage0, stage1, stage2, and the fixed point | CI `bootstrap` job, Bootstrap fixed point step |
 | `make check-fixed-point` | Fixed-point gate including `bc0 == bc1` and `stage1 == stage2` | CI `bootstrap` job runs it through `make bootstrap`; useful locally |
 | `make native-test` | `./mn test` over the colocated `*.test.mnd` suite | CI `bootstrap` job, Native Menard tests step |

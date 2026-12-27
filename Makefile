@@ -108,7 +108,7 @@ fmt-check:
 	if [ -z "$$files" ]; then echo "fmt-check: no .mnd files found"; exit 1; fi; \
 	bun run host/src/cli/menard.ts fmt --check $$files
 
-ci: typecheck test decisions-nav-check fmt-check
+ci: typecheck test decisions-nav-check fmt-check docs-check
 
 # Non-functional collector checks: StringBuffer reclaim, and a bounded
 # live set on the stress program. Separate from `test` on purpose.
