@@ -40,7 +40,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
-| concurrency | [2026-12-30 — Task and wait-cell lifetimes retire on safe points (CONC-15)](#d-2026-12-30-conc-15) |
+| concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05) |
 
@@ -99,6 +99,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 ### concurrency
 
 - [2026-12-30 — Task and wait-cell lifetimes retire on safe points (CONC-15)](#d-2026-12-30-conc-15)
+- [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16)
 - [2026-10-31 — Per-Pid pending reply hooks (CONC-05)](#d-2026-10-31-conc-05)
 - [2026-10-30 — HTTP limits, lowercase headers, last-wins (CONC-04)](#d-2026-10-30-conc-04)
 - [2026-10-26 — Deadlines: timer heap, wait-until, virtual clock (CONC-02)](#d-2026-10-26-conc-02)
@@ -564,6 +565,93 @@ List surface.
   thresholds; `tests/corpus/sort.mnd`, `tests/phase2/sort.test.ts`,
   `stdlib/list.test.mnd`, and `tests/unit/repo/lib04-docs.test.ts` lock the
   edge cases, stability, exact Float order, and docs sync.
+
+---
+
+<a id="d-2026-12-27-conc-16" name="d-2026-12-27-conc-16"></a>
+
+## 2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)
+
+**Status:** current
+
+### The decision
+
+Two operational limits that could turn a stalled peer into process failure move
+together. First, the native scheduler's deadline table is no longer a fixed
+256-entry `MnTimer` array: `runtime/src/task.c` keeps a heap-allocated array
+whose `timer_reserve` doubles capacity through `realloc` before `timer_arm`
+inserts, reusing the existing heap remove/fire/delay operations. Normal capacity
+growth never panics; a failed `realloc` remains a hard OOM
+`mn_panic("mn_task: timer table full")` because there is no recovery path
+without a timer slot. The host interpreter already grows its timer list
+dynamically, so both hosts agree past 256 concurrent timers.
+
+Second, `std/http` bounds active connections with
+`ServerConfig(conn-ms, limits, max-connections)`, `default-max-connections()`
+returning **128**, and `default-server-config()` pairing that cap with the 30s
+deadline and default `Limits`. `serve-config(port, config, handler)` and
+`serve-on-config(listener, config, handler)` expose the configurable loop;
+existing `serve` / `serve-timeout` / `serve-timeout-limits` / `serve-on`
+delegate with the default config so positional `Limits` constructors and all
+call sites stay unchanged. A nonpositive `max-connections` clamps to one. At
+capacity the accept loop parks on a scheduler wait-cell gate instead of
+accepting or answering 503, so backpressure reaches the kernel listen backlog
+(128 requested by `Net.listen`). Each admitted connection runs under a wrapper
+whose `defer` decrements the active count and notifies the accept loop on every
+exit: normal completion, malformed request, read/write timeout, or task
+cancellation. The default 128 sits below the runtime's
+`MAX_NET_WAITERS 256`; exhausting that separate net waiter table returns typed
+`IoError.Other(ENOMEM)` (HTTP `NetErr(Other(ENOMEM))`), not a panic.
+
+### Why
+
+A burst of stalled or slow HTTP clients previously spawned one task per queued
+connection with no active bound, and enough concurrent deadlines could hit the
+fixed timer table and panic the whole process. Both failures were operational,
+not type or API errors: a bounded server should stall its accept loop under
+backpressure and release slots on every exit path, while the scheduler's
+process-wide timer table should grow with the workload. Reusing the existing
+wait-cell gate and `defer` closes the admission release paths without adding a
+runtime API, a new diagnostic, or an `extern` declaration.
+
+### Rejected
+
+- **Raising the fixed timer cap.** A larger constant still panics at the next
+  workload size and leaves the interpreter and native runtime with different
+  capacity rules; doubling the heap is the same shape as the interpreter's
+  list and costs nothing until needed.
+- **A typed timer resource error.** There is no public timer-allocation result
+  or recovery path in the scheduler wait surface; changing every sleep/deadline
+  signature would leak an allocation detail for a case that should grow.
+  Failed `realloc` stays a hard OOM panic.
+- **HTTP-only 503 rejection at the limit.** Writing a synthetic response spawns
+  work to reject work and changes client-visible protocol behaviour; parking
+  the accept loop lets the kernel backlog apply honest backpressure.
+- **Adding a field to `Limits`.** `Limits` is built positionally in
+  `tests/http/hygiene.mnd` and examples; a separate `ServerConfig` preserves
+  source compatibility while keeping connection policy distinct from wire
+  parsing caps.
+- **Growing the 256-slot net waiter table or removing the default gap.** The
+  waiter table is a separate runtime concern; the 128 default is deliberately
+  below it, and further socket waiters still fail with typed `ENOMEM`.
+
+### Consequences
+
+- `runtime/src/task.c` owns a dynamic timer heap; `tests/task/timers.mnd` and
+  the native/interpreter test in `tests/task/task.test.ts` cover 257
+  concurrent timers, and `docs/runtime-abi.md` records the growth rule and the
+  unchanged 256-slot net waiter limit.
+- `stdlib/http.mnd` exports `ServerConfig`, `default-max-connections`,
+  `default-server-config`, `serve-config`, and `serve-on-config`; existing
+  serve entry points delegate with the default admission bound.
+- `tests/http/admission.mnd` and `tests/http/http.test.ts` cover backpressure,
+  clamping, release on success/malformed/timeout/cancellation, bounded
+  concurrency, and a stalled burst without panic.
+- `docs/security.md` (HTTP DoS model) and `docs/stdlib.md` (Http) document the
+  admission model, listen backlog, net waiter ceiling, and timer growth;
+  `tests/unit/repo/conc16-docs.test.ts` pins the docs to the source.
+- No compiler front-end, diagnostic, or runtime ABI symbol changes; existing
+  `Limits` call sites are untouched.
 
 ---
 
