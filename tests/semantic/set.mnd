@@ -38,7 +38,7 @@ let check-cases[a](cases: List (List a), failures: Ref Int) -> Unit =
       {
         let expected = unique-sorted(List.sort(xs))
         let got = to-list(from-list(xs))
-        if (not(got == expected)) -> set!(failures, deref(failures) + 1) | ()
+        if (got != expected) -> set!(failures, deref(failures) + 1)
         check-cases(rest, failures)
       }
 
@@ -50,75 +50,57 @@ let main() -> Int {
   expect-true(is-empty(empty-set), "empty is-empty")
   expect-true(size(empty-set) == 0, "empty size")
   println("empty: ", to-list(empty-set))
-
   let one = singleton(1)
   expect-true(size(one) == 1 && member(1, one), "one")
   println("one: ", to-list(one))
-
   let dup = insert(2, insert(2, insert(1, empty())))
   expect-true(size(dup) == 2, "duplicate insert")
   println("duplicate insert: ", to-list(dup))
-
   let missing = remove(9, one)
   expect-true(member(1, missing) && size(missing) == 1, "remove missing")
   println("remove missing: ", to-list(missing))
-
   let present = remove(1, one)
   expect-true(not(member(1, present)) && size(present) == 0, "remove present")
   println("remove present: ", to-list(present))
-
   let a = from-list([1, 2, 3])
   let b = from-list([3, 4])
   let disjoint = from-list([5, 6])
-
   let u-overlap = union(b, a)
   expect-true(to-list(u-overlap) == [1, 2, 3, 4], "union overlap")
   println("union overlap: ", to-list(u-overlap))
-
   let u-disjoint = a |> union(disjoint)
   expect-true(to-list(u-disjoint) == [1, 2, 3, 5, 6], "union disjoint")
   println("union disjoint: ", to-list(u-disjoint))
-
   let u-empty = a |> union(empty-set)
   expect-true(to-list(u-empty) == [1, 2, 3], "union empty")
   println("union empty: ", to-list(u-empty))
-
   let i-overlap = a |> intersection(b)
   expect-true(to-list(i-overlap) == [3], "intersection overlap")
   println("intersection overlap: ", to-list(i-overlap))
-
   let i-disjoint = a |> intersection(disjoint)
   expect-true(is-empty(i-disjoint), "intersection disjoint")
   println("intersection disjoint: ", to-list(i-disjoint))
-
   let i-empty = a |> intersection(empty-set)
   expect-true(is-empty(i-empty), "intersection empty")
   println("intersection empty: ", to-list(i-empty))
-
   let d-overlap = a |> difference(b)
   expect-true(to-list(d-overlap) == [1, 2], "difference overlap")
   println("difference overlap: ", to-list(d-overlap))
-
   let d-disjoint = a |> difference(disjoint)
   expect-true(to-list(d-disjoint) == [1, 2, 3], "difference disjoint")
   println("difference disjoint: ", to-list(d-disjoint))
-
   let d-empty = a |> difference(empty-set)
   expect-true(to-list(d-empty) == [1, 2, 3], "difference empty")
   println("difference empty: ", to-list(d-empty))
-
   let subset-true = is-subset(from-list([1, 2, 3]), from-list([1, 2]))
   expect-true(subset-true, "subset true")
   println("subset true: ", subset-true)
-
   let subset-false = is-subset(from-list([1, 2]), from-list([1, 4]))
   expect-true(not(subset-false), "subset false")
   println("subset false: ", subset-false)
-
   let subset-empty = is-subset(a, empty-set)
   expect-true(subset-empty, "subset empty")
   println("subset empty: ", subset-empty)
-
   println("int order: ", to-list(from-list([3, 1, 2, 1])))
   println("str order: ", to-list(from-list(["c", "a", "b", "a"])))
   println("show int: ", show(from-list([2, 1])))
@@ -126,7 +108,6 @@ let main() -> Int {
   println("filter: ", to-list(a |> filter(fn (n) = n > 1)))
   println("fold: ", fold(fn (acc, n) = acc * 10 + n, 0, a))
   println("map: ", to-list(map(fn (n) = n / 2, a)))
-
   let int-cases = lists-up-to(5, [0, 1, 2], [])
   let str-cases = lists-up-to(4, ["a", "b"], [])
   let failures = ref(0)
