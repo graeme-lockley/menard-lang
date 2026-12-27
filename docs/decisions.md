@@ -85,6 +85,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
 - [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
 - [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
+- [2026-12-27 — Time calendar helpers, closed parse errors and the ISO subset (LIB-11)](#d-2026-12-27-lib-11)
 - [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text)
 - [2026-10-31 — Map keys use `compare`; AVL not HAMT (LIB-06)](#d-2026-10-31-lib-06)
 - [2026-10-26 — Canonical Float text: Ryu in C, mirrored in the host (LANG-02)](#d-2026-10-26-lang-02)
@@ -764,6 +765,87 @@ runtime API, a new diagnostic, or an `extern` declaration.
   `tests/unit/repo/conc16-docs.test.ts` pins the docs to the source.
 - No compiler front-end, diagnostic, or runtime ABI symbol changes; existing
   `Limits` call sites are untouched.
+
+---
+
+<a id="d-2026-12-27-lib-11" name="d-2026-12-27-lib-11"></a>
+
+## 2026-12-27 — Time calendar helpers, closed parse errors and the ISO subset (LIB-11)
+
+**Status:** current
+
+### The decision
+
+`std/time` gains pure-Menard calendar helpers on `DateTime`: `add-days`,
+`add-hours`, `add-months`, `day-of-week`, and `start-of-day`. `add-months` does
+calendar month arithmetic and clamps the day to the target month's length
+(leap-aware, negative months included), so 2024-01-31 + 1 month is 2024-02-29
+and 2021-01-31 + 1 month is 2021-02-28; `day-of-week` is ISO-8601 (1 = Monday
+… 7 = Sunday, 1970-01-01 = 4); `start-of-day` zeroes the time fields and keeps
+the date and fixed offset.
+
+`Time.parse` returns `Result Instant TimeError` with the closed
+`TimeError = InvalidFormat | InvalidDate | InvalidTime | InvalidOffset`.
+Syntax, separator, digit and trailing-junk failures are `InvalidFormat`;
+impossible calendar dates (`2021-02-29`, month 13, day 32) are `InvalidDate`;
+out-of-range hour, minute or second are `InvalidTime`; offset hours outside
+0…23 or minutes outside 0…59 are `InvalidOffset`. The accepted grammar is
+exactly `YYYY-MM-DDTHH:MM:SS.mmm` followed by `Z` or `±HH:MM`, with proleptic
+Gregorian years 0000–9999 and millisecond precision; no other variants.
+`format` emits that grammar and writes `+00:00` as `Z`. Offsets are fixed:
+there is no IANA zone database, no DST handling, and no time-zone conversion;
+this limitation is stated in the module doc, `docs/stdlib.md` §Time and the
+guide.
+
+### Why
+
+`std/time` already had civil conversion, durations, fixed offsets and
+ISO-8601, but no calendar arithmetic, weekday or start-of-day helper, and
+`parse` checked only shape: `parse("2021-02-30T00:00:00.000Z")`, month 13, hour
+25 and offset `+99:99` all returned `Some` because `Maybe Instant` could carry
+no diagnostic. The documented grammar lived only in comments. Calendar
+arithmetic and parsing stay in `stdlib/time.mnd` so both the interpreter and
+the native build execute the same Menard source; the clock seam
+(`Host.nowMs()`) is unchanged and `createHost` gains only a test-only optional
+`nowMs` injection.
+
+The compiler's emitted bitcode changes because `stdlib/time.mnd` is imported
+by `src/mn.mnd`. The fixed point still holds: stage0 and stage1 compile the
+same source (`bc0 == bc1`, `stage1 == stage2`). There is no front-end,
+diagnostic, runtime ABI or `extern` change.
+
+### Rejected
+
+- Put the helpers on `Instant` + `Offset`: existing `add`/`sub` with
+  `of-days`/`of-hours` covers timeline arithmetic; month clamping and weekday
+  are civil `DateTime` operations.
+- Keep `parse -> Maybe Instant`: `None` cannot satisfy the closed-error
+  requirement or distinguish format, date, time and offset failures.
+- Validate ranges in the host or native runtime: duplicates logic across hosts
+  and breaks the pure-Menard agreement seam.
+- Add IANA time zones or DST rules: explicitly out of scope and would add a
+  zone database dependency.
+- Add a new `parse-strict` name and keep the shape-only parser: leaves the
+  ambiguous parser in the public surface and contradicts the review's
+  format/parse request.
+
+### Consequences
+
+- Breaking: `Time.parse` changes from `Maybe Instant` to
+  `Result Instant TimeError`; only doctests called it in-tree.
+- `stdlib/time.mnd` exports `add-days`, `add-hours`, `add-months`,
+  `day-of-week`, `start-of-day` and `TimeError`; `@test` doctests,
+  `tests/corpus/time.mnd` (interpreter/stage0 agreement through
+  `tests/corpus/oracle.test.ts`), and `tests/unit/repo/time-docs.test.ts`
+  cover clamping, leap days, rejections, round-trips, documentation sync and
+  the guide calendar example.
+- `host/src/host/host.ts` `createHost` accepts an optional `nowMs` clock for
+  tests; `tests/unit/host/time.test.ts` pins `now-ms`/`now` with a fixed
+  clock. Every other time test uses literal instants.
+- `docs/stdlib.md` §Time, the `stdlib/time.mnd` module doc and
+  `docs/guide.md` "Paths, JSON, and time" document the grammar, error variants
+  and fixed-offset limitation; `tests/docs/guide.test.ts` compiles and checks
+  the calendar example.
 
 ---
 
