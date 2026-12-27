@@ -1,0 +1,33 @@
+; LIB-04: List.sort / List.sort-by edge cases, stability, and LANG-03 Float order.
+import std/list as List
+
+let sort-ints(xs: List Int) -> List Int = List.sort(xs)
+
+let sort-desc(xs: List Int) -> List Int =
+  List.sort-by(fn (n: Int) -> Int = 0 - n, xs)
+
+let sort-same(xs: List Int) -> List Int =
+  List.sort-by(fn (n: Int) -> Int = 0, xs)
+
+let sort-indices(xs: List (Int * Int)) -> List (Int * Int) =
+  List.sort-by(fn (p: Int * Int) -> Int = p.1, xs)
+
+let main() -> Int {
+  println(sort-ints([]))
+  println(sort-ints([7]))
+  println(sort-ints([2, 1]))
+  println(sort-ints([1, 2, 3]))
+  println(sort-ints([3, 2, 1]))
+  println(sort-ints([4, 4, 4]))
+  println(sort-ints([3, 1, 2]))
+  println(sort-desc([]))
+  println(sort-desc([7]))
+  println(sort-desc([1, 2]))
+  println(sort-desc([3, 2, 1]))
+  println(sort-desc([1, 2, 3]))
+  println(sort-same([1, 2, 3]))
+  println(sort-indices([(1, 0), (1, 1), (1, 2)]))
+  println(sort-indices([(2, 0), (1, 1), (2, 2), (1, 3), (2, 4), (1, 5)]))
+  println(List.sort([nan, inf, 1.0, 0.0, -0.0, -1.0, -inf]))
+  0
+}
