@@ -268,6 +268,22 @@ pub let encode(v: Json) -> Result Str JsonError {
     | Ok(_) -> Ok(Buf.take-str!(sb))
 }
 
+; Encode v as deterministic pretty JSON text: two spaces per depth level, empty
+; arrays/objects stay [] and {}, and object keys are emitted sorted.
+; @test encode-pretty(JsonNull) => Ok("null")
+; @test encode-pretty(JsonArray([])) => Ok("[]")
+; @test encode-pretty(JsonObject(Map.empty())) => Ok("{}")
+; @test encode-pretty(JsonArray([JsonInt(1), JsonInt(2)])) => Ok("[\n  1,\n  2\n]")
+; @test encode-pretty(JsonObject(Map.singleton("a", JsonInt(1)))) => Ok("{\n  \"a\": 1\n}")
+; @test encode-pretty(JsonObject(Map.singleton("a", JsonArray([JsonInt(1), JsonInt(2)])))) => Ok("{\n  \"a\": [\n    1,\n    2\n  ]\n}")
+; @test encode-pretty(JsonFloat(inf)) => Err(UnsupportedFloat)
+pub let encode-pretty(v: Json) -> Result Str JsonError {
+  let sb = Buf.new()
+  match (encode-value(sb, v, true, 0))
+    | Err(e) -> Err(e)
+    | Ok(_) -> Ok(Buf.take-str!(sb))
+}
+
 ; ---------------------------------------------------------------------------
 ; Decode
 
