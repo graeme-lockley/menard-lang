@@ -22,6 +22,7 @@ Short programs. Each one that defines `main` prints a result and exits 0. Run on
 | `match-capture.mnd` | A nested function capturing `match` binders |
 | `closure-result-bind.mnd` | `Result` with an inline continuation |
 | `map-env.mnd` | A persistent `Map` |
+| `set.mnd` | Unique words with `std/set`: `Set.from-list` / `Set.to-list` |
 | `str-order.mnd` | `=` and `compare` on `Str` |
 | `float-ops.mnd` | `std/float`: canonical text, strict parse, total order and IEEE math |
 | `derive-show.mnd` | Derived `show` for a record and a variant |

@@ -1,0 +1,11 @@
+; LIB-02 — unique words via std/set.
+; Run with: `./mn run examples/set.mnd`
+import std/set as Set
+import std/string as String
+
+let main() -> Int {
+  let words = String.words("pear apple pear fig apple")
+  let unique = words |> Set.from-list() |> Set.to-list()
+  println(unique)
+  0
+}
