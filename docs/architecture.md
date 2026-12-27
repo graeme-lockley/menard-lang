@@ -96,6 +96,7 @@ marked omitted are included in this map because the README table is shorter.
 | `src/emit/bitcode.mnd` | `emit` entry: pool, then lower | yes |
 | `src/emit/llvm-ir.mnd` | Shared instruction set for lowerer and writer | yes |
 | `src/emit/lower.mnd` | Menard to instruction set, including shadow-stack rooting | yes |
+| `src/emit/lower.test.mnd` | Colocated lowerer backstop tests | no — omitted from the Modules table |
 | `src/fmt/attach.mnd` | Formatting comment/trivia attachment | no — omitted from the Modules table |
 | `src/fmt/diff.mnd` | Formatter diff output | no — omitted from the Modules table |
 | `src/fmt/emit.mnd` | Formatter emission | no — omitted from the Modules table |
