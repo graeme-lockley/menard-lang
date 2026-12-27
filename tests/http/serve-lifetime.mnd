@@ -115,5 +115,8 @@ let main() -> Int {
     if (Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells && Sched.count-timers() == base-timers) -> 1 | 0
   println(String.concat("phases:", String.from-int(phases-ok)))
   println(String.concat("final:", String.from-int(final-ok)))
+  match (Task.sleep-ms(50))
+    | Ok(_) -> ()
+    | Err(_) -> ()
   0
 }
