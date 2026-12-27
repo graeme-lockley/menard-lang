@@ -265,10 +265,14 @@ it may declare type parameters. Calls of it are direct. It lowers to today's
 `defn`.
 
 A function value is an expression. It is a closure, including when it
-captures nothing. Calls of it are indirect. A parameter's type and the
-return type may be omitted, and are then inferred locally. They are present
-or absent together: either both are written, or neither is. Parameters may
-use the same binders as `let` / `match` (names, `_`, and tuple patterns).
+captures nothing. Calls of it are indirect. A `fn` takes at most eight
+parameters and a call through a closure value takes at most eight arguments;
+more is `E_TYPE_CLOSURE_ARITY`. A named top-level `defn` called directly is
+exempt and may take and receive more than eight arguments; constructor
+applications are exempt too. A parameter's type and the return type may be
+omitted, and are then inferred locally. They are present or absent together:
+either both are written, or neither is. Parameters may use the same binders
+as `let` / `match` (names, `_`, and tuple patterns).
 
 ```
 let adder(n: Int) -> (Int) -> Int =
@@ -290,10 +294,12 @@ A parameter-list `let` is the same declaration at any indent. Below column 0
 it lowers to a `let` of a `fn`; it may declare type parameters in brackets, as
 in `let id[a](x: a) -> a = x`. In Menard, top-level and explicit-parameter local functions generalize; ordinary local lets do not. A local function written `let name = fn …`
 stays a lambda, including when the parameter types are inferred. A named
-local function that captures nothing is lifted to a direct call. A function
-that captures a name stays a heap closure (at most eight arguments on the
-heap-closure apply path). A recursive local name resolves to that lifted
-function inside its own body.
+local function that captures nothing is lifted to a direct call, but it is
+still a closure for the eight-parameter and eight-argument limits (more is
+`E_TYPE_CLOSURE_ARITY`). A function that captures a name stays a heap
+closure (at most eight parameters and eight arguments on the heap-closure
+apply path). A recursive local name resolves to that lifted function inside
+its own body.
 
 ---
 
@@ -734,10 +740,14 @@ word has changed.
 | `...` on a last parameter or an argument | the existing rest and spread sugar |
 
 A known top-level function is never lowered to `fn`. A nested parameter-list
-`let` is a `fn` binding. Closure conversion lifts a named function whose
-capture set is empty to a direct call. An anonymous `fn`, and any function
-that captures a name, stays a heap closure and an indirect call via
-`mn_apply_0`…`mn_apply_8` (more than eight arguments is a compile error).
+`let` is a `fn` binding; it is a closure for the arity limits even when
+closure conversion lifts it to a direct call because its capture set is
+empty. An anonymous `fn`, and any function that captures a name, stays a
+heap closure and an indirect call via `mn_apply_0`…`mn_apply_8`. A `fn`
+takes at most eight parameters and a closure application takes at most eight
+arguments; more is `E_TYPE_CLOSURE_ARITY`. A direct call to a named
+top-level `defn` is exempt and may take and receive more than eight
+arguments. Constructor applications are exempt as well.
 
 `String.concat(a, b, c)` left-folds once the callee is `std/string`'s `concat`.
 One argument is that argument. A bare `concat` from `std/list` is not folded.

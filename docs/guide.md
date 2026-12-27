@@ -136,9 +136,12 @@ tuple patterns.
 let add-pair = fn ((x, y)) = x + y
 ```
 
-A heap closure (an anonymous `fn`, or any function that captures a name)
-takes at most eight arguments. More than that is a compile error. Named
-top-level functions have no such limit on the direct-call path.
+A `fn` takes at most eight parameters. A call through a closure value — an
+anonymous `fn`, a named local function, a local alias, or a record field —
+takes at most eight arguments. More than eight parameters or arguments is
+`E_TYPE_CLOSURE_ARITY`. A named top-level `defn` called directly is exempt:
+it may take and receive more than eight arguments. Constructor applications
+are exempt too.
 
 Values are immutable. Updating a list or a map gives you a new one. The two
 exceptions are a `Ref` cell and a `StringBuffer`; those are shared, and

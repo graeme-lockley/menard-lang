@@ -972,6 +972,21 @@ self-reference.
 
 No currying. Functions take a flat argument list.
 
+**Eight-argument limit.** A `fn` takes at most eight parameters; a parameter
+list with more is `E_TYPE_CLOSURE_ARITY`, reported at the ninth parameter. A
+call through a closure value — an anonymous `fn`, a named local function, a
+local alias, a closure stored in a record and applied through a projection,
+or a function value imported through a module alias or re-export — takes at
+most eight arguments; a call with more is `E_TYPE_CLOSURE_ARITY` at the ninth
+argument instead of `E_TYPE_ARITY`, while its arguments are still inferred.
+Named local functions are checked before closure conversion, so empty-capture
+lifting does not bypass the limit. A named top-level `defn` is not a closure:
+a direct call to it is exempt and may take and receive more than eight
+arguments. Constructor applications (variant payload fields) are exempt even
+with more than eight payload arguments, and `print`/`println` variadics keep
+their existing handling. Exactly eight parameters and exactly eight arguments
+remain valid.
+
 **A polymorphic function is compiled once.** Because every value is one word
 (§2.2) and the collector does not consult static per-type metadata (§4.3), a
 `let length[a](…)` has **one** compiled body, shared by every
