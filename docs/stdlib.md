@@ -255,6 +255,13 @@ and does not normalise.
 | `join(sep, parts)` | `parts` joined by `sep`. |
 | `lines(s)` | The lines. A trailing newline does not add an empty last line. |
 | `words(s)` | The pieces separated by ASCII whitespace. |
+| `reverse(s)` | Reverse the UTF-8 scalar sequence (code-point-based, not bytes). Invalid UTF-8 maximal subparts become U+FFFD via `chars-replacing`. |
+| `pad-left(n, fill, s)` | Pad on the left with the character `fill` until `n` scalars. Already-longer strings are unchanged. |
+| `pad-right(n, fill, s)` | Pad on the right with `fill` until `n` scalars. Already-longer strings are unchanged. |
+| `pad(n, fill, s)` | Pad both sides to `n` scalars: floor half on the left and the odd extra on the right, matching Elm. Already-longer strings are unchanged. |
+| `indexes(needle, s)` | Every byte offset where `needle` occurs, including overlapping matches. An empty needle has no occurrences. |
+| `to-upper(s)` | ASCII-only uppercase (`a`–`z`); every other byte, including non-ASCII UTF-8 bytes, is unchanged. |
+| `to-lower(s)` | ASCII-only lowercase (`A`–`Z`); every other byte, including non-ASCII UTF-8 bytes, is unchanged. |
 
 Whitespace for `trim` and `words` is space, tab, newline, and carriage return.
 
