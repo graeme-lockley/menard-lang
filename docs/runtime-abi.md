@@ -104,6 +104,27 @@ formatter.
 | `mn_float_round` | `round` | Half away from zero |
 | `mn_float_trunc` | `trunc` | Preserves `-0.0` |
 
+### Unicode and Char runtime (LIB-03 — internal, not Platform API)
+
+`stdlib/char.mnd` is runtime-bearing but not a seam module: it declares no
+`extern` and never calls `mn_*` directly. `Char.to-code` and `Char.from-code`
+are compiler-known runtime operations mapped to these two C symbols in
+`runtime/src/char_text.c` (mirrored by host builtins in
+`host/src/interp/eval.ts`). They are emitted as extern slots 155 and 156 after
+the static strings (`extern-char-code-abs = num-strings + 155`,
+`extern-char-from-code-abs = num-strings + 156`).
+
+| Symbol | Runtime operation | Notes |
+|---|---|---|
+| `mn_char_code` | `to-code` | Returns the Unicode scalar value `0`–`0x10FFFF` as a tagged `Int` |
+| `mn_char_from_code` | `from-code` | Returns `Some(Char)` for a valid scalar, or `None` for negative, surrogate (`0xD800`–`0xDFFF`), or above `U+10FFFF` |
+
+The Unicode text codecs in `stdlib/string.mnd` (`chars`, `chars-replacing`,
+`char-count`, `from-chars`) are pure Menard over `String.byte`,
+`StringBuffer`, and `Char.to-code`/`Char.from-code`; they add no `mn_*`
+symbols. `Utf8Error`, strict offsets, and WHATWG maximal-subpart replacement
+are specified in `docs/menard-spec.md` §2.3.
+
 #### Task and wait-cell lifetime (CONC-15)
 
 A terminal task record remains joinable until its handle is spent

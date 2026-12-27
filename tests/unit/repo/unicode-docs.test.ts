@@ -8,6 +8,9 @@ const stringSource = read("stdlib/string.mnd");
 const charSource = read("stdlib/char.mnd");
 const stdlib = read("docs/stdlib.md");
 const guide = read("docs/guide.md");
+const spec = read("docs/menard-spec.md");
+const runtimeAbi = read("docs/runtime-abi.md");
+const conformance = read("docs/spec-conformance.md");
 
 function section(md: string, heading: string): string {
   const start = md.indexOf(heading);
@@ -91,6 +94,60 @@ describe("LIB-03 Unicode documentation sync", () => {
     for (const declaration of ["pub runtime to-code(", "pub runtime from-code("]) {
       expect(docCommentBefore(charSource, declaration)).toContain("@test");
     }
+  });
+
+  test("spec, runtime ABI, and conformance map specify the Unicode APIs and Char runtime", () => {
+    expect(spec).not.toContain("str-chars");
+    expect(spec).not.toContain("String.from-char` is.");
+    for (const phrase of [
+      "String.chars",
+      "String.chars-replacing",
+      "String.char-count",
+      "String.from-chars",
+      "Utf8Error",
+      "InvalidByte",
+      "Truncated",
+      "maximal subpart",
+      "WHATWG",
+      "U+FFFD",
+      "Char.to-code",
+      "Char.from-code",
+      "ASCII-only",
+      "O(n)",
+      "tail-recursive",
+      "BOM",
+      "normalis",
+    ]) {
+      expect(spec).toContain(phrase);
+    }
+    expect(spec).toContain("`std/string` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`");
+    expect(spec).toContain("`std/char` | `to-code`, `from-code`, `is-digit`");
+
+    for (const phrase of [
+      "Unicode and Char runtime (LIB-03",
+      "mn_char_code",
+      "mn_char_from_code",
+      "runtime/src/char_text.c",
+      "slots 155 and 156",
+      "external",
+    ]) {
+      expect(runtimeAbi).toContain(phrase === "external" ? "extern" : phrase);
+    }
+    expect(runtimeAbi).toContain("extern slots 155 and 156");
+
+    expect(conformance).toContain(
+      "tests/semantic/unicode.test.ts::covers UTF-8 decode, replacement, scalar count, encoding, and Char code points",
+    );
+    expect(conformance).toContain(
+      "tests/unit/repo/char-api.test.ts::predicates, ASCII case mapping, and scalar code-point conversion",
+    );
+    expect(conformance).toContain(
+      "tests/unit/repo/unicode-docs.test.ts::docs/stdlib.md String section lists every live export and the UTF-8 policy",
+    );
+    expect(conformance).toContain(
+      "tests/phase2/doctest.test.ts::reports against the original file and skips a rebuild",
+    );
+    expect(conformance).not.toContain("Unimplemented Arr, str-chars");
   });
 
   test("docs/guide.md Strings and characters explains bytes vs scalars and shows a chars loop", () => {

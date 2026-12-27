@@ -111,7 +111,6 @@ covered by the conformance map ([spec-conformance.md](spec-conformance.md)).
 **Specified, not implemented.** None of these is required to compile the compiler or to write the programs in `examples/`:
 
 - `Arr`, and `arr-new` / `arr-length` / `arr-nth` (§2.8.2)
-- `str-chars` (§2.8.2)
 - `map-entries` (§2.8.2). `Map.keys` returns that same order, and `Map.to-list` returns the entries as pairs
 - the library function `find-on-path` (§2.8.3)
 
@@ -584,12 +583,38 @@ These rules make byte-level I/O well defined:
   newline, a NUL, or invalid UTF-8. `$` is a byte. There is no interpolation.
   `show` (§2.13) still escapes only `\` and `"`.
 - **`Char` is a Unicode *scalar value*** — a code point excluding the surrogate
-  range `U+D800–U+DFFF`. This makes `String.from-char` **total** and never failing,
-  while `str-chars` (decode) is the **fallible** direction. A character literal
-  is one scalar between `'` quotes (`'A'`, `'😀'`, or one escape `\n` `\r` `\t`
-  `\'` `\\` `\u{` hex `}`); the spelling is in [syntax.md](syntax.md) §1.4.
-  An unclosed `'name` is still a symbol. **Not implemented (§1.4):**
-  `str-chars` is not built. `String.from-char` is.
+  range `U+D800–U+DFFF`. A character literal is one scalar between `'` quotes
+  (`'A'`, `'😀'`, or one escape `\n` `\r` `\t` `\'` `\\` `\u{` hex `}`); the
+  spelling is in [syntax.md](syntax.md) §1.4. An unclosed `'name` is still a
+  symbol. `Char.to-code(c) -> Int` returns its scalar value and
+  `Char.from-code(n) -> Maybe Char` returns `Some` only for a valid scalar
+  (`0`–`0x10FFFF`, excluding `0xD800`–`0xDFFF`). The `Char` predicates and case
+  mappings in `std/char` are ASCII-only; `Char.to-upper('\u{E9}')` is
+  `'\u{E9}'`, and no Unicode case table or normalisation is consulted.
+- **UTF-8 text decoding and encoding are explicit, total-or-fallible, and
+  scalar-based.** `String.from-char` and `String.from-chars` are **total**
+  encoders; `String.chars(s) -> Result (List Char) Utf8Error` and
+  `String.char-count(s) -> Result Int Utf8Error` are the **fallible** decoders.
+  `Utf8Error` is the closed variant `InvalidByte(Int) | Truncated(Int)`:
+  `InvalidByte(offset)` names the byte index of the first byte of the first
+  ill-formed sequence (lone continuation `0x80`–`0xBF`, invalid lead `0xC0` /
+  `0xC1` / `0xF5`–`0xFF`, missing or bad continuation, overlong encoding,
+  surrogate, or value above `U+10FFFF`); `Truncated(offset)` names the lead-byte
+  index when the input ends before the sequence is complete. A present invalid
+  byte wins over truncation: `E0 80` is `InvalidByte(0)`, while `E0` and
+  `E2 82` are `Truncated(0)`. `chars` and `char-count` share one strict
+  validator and report the same error and byte offset; `char-count` scans
+  without allocating a list, and `length` stays the byte length.
+  `String.chars-replacing(s) -> List Char` is the total O(n) decoder: each
+  ill-formed maximal subpart becomes one `U+FFFD` (WHATWG policy), and a failing
+  continuation byte is re-examined as the start of the next sequence — `C2 41`
+  is `[U+FFFD, 'A']`, `E2 82 41` is `[U+FFFD, 'A']`, `E0 80 80` and
+  `ED A0 80` are three `U+FFFD` each, and truncated `E2 82` is one `U+FFFD`.
+  `String.from-chars(cs)` encodes each scalar in order and matches
+  `String.from-char` on every singleton. All four operations are O(n) and
+  tail-recursive so large inputs do not grow the stack. None adds or strips a
+  BOM (a BOM is an ordinary scalar), none normalises, combining marks are
+  separate scalars, and no grapheme cluster segmentation exists.
 - **There is no `Byte` type.** Bytes are `Int`s in a documented `0..255` range,
   reached through `String.byte`. The compiler's byte-critical paths — reader,
   hashing, I/O — are exactly the paths where a range assertion is a test. If
@@ -1256,23 +1281,36 @@ nothing.
 
 These need either in-place mutation or an opaque representation, so they cannot
 be written in Menard at acceptable cost. `std/string` and `std/string-buffer`
-publish them as direct runtime calls. `std/map` publishes `empty`, `size`, and
-`keys` that way. `set`, `lookup`, and `has` are Menard wrappers. The
-nominal types are built in; the operations are not ambient names, except
-the four intrinsics a map literal lowers to (`map-new`, `map-set`,
+publish their byte and buffer operations as direct runtime calls, and
+`std/char` publishes `to-code` and `from-code` that way. `std/map` publishes
+`empty`, `size`, and `keys` that way. `set`, `lookup`, and `has` are Menard
+wrappers. The nominal types are built in; the operations are not ambient names,
+except the four intrinsics a map literal lowers to (`map-new`, `map-set`,
 `map-get`, `map-keys`). Those schemes exist so a literal needs no import.
 `map-set(map, key, value)`, `map-get(map, key)`, and `map-has(map, key)`
 take the map first. The published functions in `std/map` are ordinary
 Menard wrappers, and the map is their last parameter, so a pipe can fill it.
+The Unicode codecs (`chars`, `chars-replacing`, `char-count`, `from-chars`) are
+pure Menard in `std/string`, built over `String.byte`, `StringBuffer`, and
+`Char.to-code`/`Char.from-code`; they add no runtime operations of their own.
 
 ```
-; std/string — byte-level and scalar-level access (§2.3)
-length(s: Str) -> Int
+; std/string — byte-level access and Unicode codecs (§2.3)
+length(s: Str) -> Int                           ; bytes
 byte(i: Int, s: Str) -> Int                     ; 0..255
 slice(start: Int, len: Int, s: Str) -> Str      ; bounds outside s are clamped
 concat(a: Str, b: Str) -> Str                   ; further arguments nest to the left
 from-char(c: Char) -> Str                       ; total
-str-chars(s: Str) -> Result (List Char) Int     ; not implemented (§1.4)
+chars(s: Str) -> Result (List Char) Utf8Error   ; strict O(n) decode
+chars-replacing(s: Str) -> List Char            ; total, U+FFFD per maximal subpart
+char-count(s: Str) -> Result Int Utf8Error      ; strict O(n), no list allocation
+from-chars(cs: List Char) -> Str                ; total O(n) UTF-8 encoding
+
+; std/char — scalar conversion and ASCII-only predicates/case (§2.3)
+to-code(c: Char) -> Int                         ; runtime-backed
+from-code(n: Int) -> Maybe Char                 ; runtime-backed, None outside scalar range
+is-digit / is-upper / is-lower / is-alpha / is-whitespace
+to-upper(c: Char) -> Char / to-lower(c: Char) -> Char
 
 ; Arr — specified, not implemented (§1.4)
 arr-new[a](n: Int, v: a) -> Arr a n
@@ -1412,8 +1450,8 @@ close operations are inert.
 | `std/list` | `@stable` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop` |
 | `std/map` | `@stable` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
 | `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` |
-| `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
-| `std/char` | `@stable` | `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
+| `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
+| `std/char` | `@stable` | `to-code`, `from-code`, `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
 | `std/int` | `@stable` | `from-str`, `to-float` |
 | `std/float` | `@stable` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
 | `std/string-buffer` | `@stable` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
@@ -1437,13 +1475,22 @@ close operations are inert.
 | `std/rest` | `@experimental` | **native-only** REST helpers layered on `std/http` (§2.15) |
 | `std/sched` | `@internal` | internal cooperative scheduler seam; no promise and not for user code |
 
-`std/float` is runtime-bearing alongside `std/string`, `std/map`, and
-`std/string-buffer`, but it is not a seam module: it declares no `extern` and
-never calls `mn_*` directly. Its nine runtime operations (`parse-decimal`,
+`std/float` is runtime-bearing alongside `std/string`, `std/char`, `std/map`,
+and `std/string-buffer`, but it is not a seam module: it declares no `extern`
+and never calls `mn_*` directly. Its nine runtime operations (`parse-decimal`,
 `is-nan`, `is-infinite`, `to-int-trunc`, `sqrt`, `floor`, `ceil`, `round`,
 `trunc`) are internal compiler-known wrappers with C and host counterparts.
 `to-str` is `show` (no second formatter); `std/int` imports `std/float` for
 `Int.to-float`, never the reverse.
+
+`std/char` likewise declares no `extern`; its two runtime operations
+`to-code` and `from-code` are internal compiler-known wrappers (extern slots
+155 and 156, `mn_char_code` and `mn_char_from_code`) with C and host
+counterparts. Its predicates and case mappings are pure Menard and ASCII-only.
+In `std/string`, the byte accessors and buffer operations are runtime-backed;
+`chars`, `chars-replacing`, `char-count`, and `from-chars` are pure Menard over
+those primitives, O(n) and tail-recursive, and share the strict decoder/encoder
+policy in §2.3.
 
 The **Runtime ABI** (`mn_*`) and the **Platform API** (`stdlib/`) are different
 contracts. Programs depend on `std/…`. A small runtime does not imply a small

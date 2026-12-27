@@ -322,7 +322,6 @@ test("spec §1.4 specified-not-implemented names stay absent from stdlib", () =>
     "arr-new",
     "arr-length",
     "arr-nth",
-    "str-chars",
     "map-entries",
     "find-on-path",
   ]) {
