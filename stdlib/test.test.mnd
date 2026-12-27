@@ -6,35 +6,23 @@ import std/test
 
 test "for-all passes when the property holds" = {
   let result = for-all(7, 5, fn (r) = Random.int-between(0, 9, r), fn (n) = n >= 0 && n <= 9)
-  result.passed &&
-    result.iterations == 5 &&
-    result.seed == 7 &&
-    result.failing == None &&
-    result.message == "for-all passed 5 iterations (seed 7)"
+  result.passed && result.iterations == 5 && result.seed == 7 && result.failing == None && result.message == "for-all passed 5 iterations (seed 7)"
 }
 
 test "for-all zero iterations passes" = {
   let result = for-all(11, 0, fn (_) = 1, fn (_) = false)
-  result.passed &&
-    result.iterations == 0 &&
-    result.seed == 11 &&
-    result.failing == None &&
-    result.message == "for-all passed 0 iterations (seed 11)"
+  result.passed && result.iterations == 0 && result.seed == 11 && result.failing == None && result.message == "for-all passed 0 iterations (seed 11)"
 }
 
 test "for-all stops at the first failure and reports its value" = {
   let calls = ref(0)
-  let gen = fn (_) {
-    set!(calls, deref(calls) + 1)
-    deref(calls)
-  }
+  let gen =
+    fn (_) {
+      set!(calls, deref(calls) + 1)
+      deref(calls)
+    }
   let result = for-all(9, 10, gen, fn (v) = v < 3)
-  not(result.passed) &&
-    result.iterations == 3 &&
-    result.seed == 9 &&
-    result.failing == Some("3") &&
-    result.message == "for-all failed at iteration 3/10 (seed 9): 3" &&
-    deref(calls) == 3
+  not(result.passed) && result.iterations == 3 && result.seed == 9 && result.failing == Some("3") && result.message == "for-all failed at iteration 3/10 (seed 9): 3" && deref(calls) == 3
 }
 
 test "for-all is deterministic for the same seed and generator" = {
@@ -43,23 +31,13 @@ test "for-all is deterministic for the same seed and generator" = {
   a == b && a.seed == 13 && a.iterations >= 1
 }
 
-test "default-seed is the fixed zero" =
-  default-seed() == 0
+test "default-seed is the fixed zero" = default-seed() == 0
 
-test "run-seed reads the runner's default seed argument" =
-  Sys.arg-count() > 0 &&
-    Int.from-str(Sys.arg(0)) == Some(default-seed()) &&
-    run-seed() == default-seed()
+test "run-seed reads the runner's default seed argument" = Sys.arg-count() > 0 && Int.from-str(Sys.arg(0)) == Some(default-seed()) && run-seed() == default-seed()
 
 test "seed derives deterministically from the run seed and name" = {
   let run = run-seed()
-  seed("alpha") == derive-seed(run, "alpha") &&
-    seed("alpha") == seed("alpha") &&
-    seed("alpha") != seed("beta")
+  seed("alpha") == derive-seed(run, "alpha") && seed("alpha") == seed("alpha") && seed("alpha") != seed("beta")
 }
 
-test "derive-seed is repeatable and separates names" =
-  derive-seed(0, "alpha") == derive-seed(0, "alpha") &&
-    derive-seed(0, "alpha") != derive-seed(0, "beta") &&
-    derive-seed(123, "x") == derive-seed(123, "x") &&
-    derive-seed(0, "alpha") != derive-seed(1, "alpha")
+test "derive-seed is repeatable and separates names" = derive-seed(0, "alpha") == derive-seed(0, "alpha") && derive-seed(0, "alpha") != derive-seed(0, "beta") && derive-seed(123, "x") == derive-seed(123, "x") && derive-seed(0, "alpha") != derive-seed(1, "alpha")

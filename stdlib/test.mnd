@@ -4,14 +4,16 @@
 ; @stable
 import std/console
 import std/fs
-import std/int as Int
+import std/int
 import std/io
 import std/list
 import std/path as Path
 import std/random as Rng
+
 pub import std/random (Random)
+
 import std/string as String
-import std/sys as Sys
+import std/sys
 
 ; How many pass and fail lines a test process printed.
 pub record Counts {
@@ -35,17 +37,16 @@ pub let default-seed() -> Int =
 
 ; The run seed: arg(0) parsed as an integer when present and valid, else
 ; default-seed. A future --seed flag supplies arg(0) through this slot.
-; @test if (Sys.arg-count() == 0) -> run-seed() == default-seed() | Int.from-str(Sys.arg(0)) == Some(run-seed())
+; @test if (arg-count() == 0) -> run-seed() == default-seed() | from-str(arg(0)) == Some(run-seed())
 pub let run-seed() -> Int =
-  if (Sys.arg-count() == 0) -> default-seed() |
-  match (Int.from-str(Sys.arg(0)))
+  if (arg-count() == 0) -> default-seed() |
+  match (from-str(arg(0)))
     | Some(n) -> n
     | None -> default-seed()
 
 ; Fold name bytes into a nonnegative hash.
 let fold-name(name: Str, i: Int, h: Int) -> Int =
-  if (i >= String.length(name)) -> h |
-  fold-name(name, i + 1, (h * 131 + String.byte(i, name)) % 1000000007)
+  if (i >= String.length(name)) -> h | fold-name(name, i + 1, (h * 131 + String.byte(i, name)) % 1000000007)
 
 ; Derive a per-test seed from the run seed and name: fold the name bytes,
 ; then take the first Rng.int draw from a fresh Rng.seed(run + hash).
@@ -164,25 +165,12 @@ pub let for-all[a](base: Int, iterations: Int, gen: (Random) -> a, prop: (a) -> 
 
 ; The loop for for-all: i runs from 1 to total inclusive.
 let for-all-loop[a](i: Int, total: Int, base: Int, rng: Random, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
-  if (i > total) ->
-    TestResult(
-      true,
-      total,
-      base,
-      None,
-      String.concat("for-all passed ", show(total), " iterations (seed ", show(base), ")")
-    ) |
+  if (i > total) -> TestResult(true, total, base, None, String.concat("for-all passed ", show(total), " iterations (seed ", show(base), ")")) |
   {
     let value = gen(rng)
     if (prop(value)) -> for-all-loop(i + 1, total, base, rng, gen, prop) |
     {
       let shown = show(value)
-      TestResult(
-        false,
-        i,
-        base,
-        Some(shown),
-        String.concat("for-all failed at iteration ", show(i), "/", show(total), " (seed ", show(base), "): ", shown)
-      )
+      TestResult(false, i, base, Some(shown), String.concat("for-all failed at iteration ", show(i), "/", show(total), " (seed ", show(base), "): ", shown))
     }
   }

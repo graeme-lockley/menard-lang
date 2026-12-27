@@ -718,6 +718,70 @@ let register-reexport-ctors!(exports: Ref (Map Str Str), path: Str, names: List 
     | [] -> Ok(())
     | n :: rest -> Result.and-then(fn (_) = register-reexport-ctors!(exports, path, rest), register-one-export!(exports, path, n, "alias"))
 
+; Qualified modules mangle their own exports, so they do not join the global
+; duplicate-export map. Record their source names for `pub import` checks.
+let note-qualified-name!(path: Str, name: Str) -> Unit =
+  note-module-export!(path, name)
+
+let note-qualified-names!(path: Str, names: List Str) -> Unit =
+  match (names)
+    | [] -> ()
+    | n :: rest ->
+      {
+        if (n == "main") -> () | note-qualified-name!(path, n)
+        note-qualified-names!(path, rest)
+      }
+
+let note-qualified-own!(path: Str, inner: Ast) -> Unit {
+  let kind = form-decl-kind(inner)
+  let names = gather-form-names(inner, [])
+  if (kind == "variant") -> remember-variant!(names)
+  note-qualified-names!(path, names)
+}
+
+let note-qualified-reexport!(path: Str, dep: Str, names: List Str) -> Unit =
+  match (names)
+    | [] -> ()
+    | n :: rest ->
+      {
+        if (name-exported-by(n, dep)) ->
+          {
+            note-qualified-name!(path, n)
+            note-qualified-names!(path, variant-ctors-of(n))
+          }
+        note-qualified-reexport!(path, dep, rest)
+      }
+
+let note-qualified-pub!(path: Str, inner: Ast) -> Unit =
+  if (is-import-form(inner)) ->
+    match (inner)
+      | ParenNode(_ :: spec :: rest, sp) ->
+        match (spec-text(spec))
+          | None -> ()
+          | Some(text) ->
+            {
+              let dep = resolve-import-path(path, text)
+              match (reexport-requested(rest, dep))
+                | None -> ()
+                | Some(names) -> note-qualified-reexport!(path, dep, names)
+            }
+      | _ -> () | note-qualified-own!(path, inner)
+
+let note-qualified-form!(path: Str, form: Ast) -> Unit =
+  match (form)
+    | ParenNode(head :: rest, sp) ->
+      if (is-sym(head, "pub")) -> note-qualified-pub!(path, ParenNode(rest, sp))
+    | _ -> ()
+
+let note-qualified-forms!(path: Str, forms: List Ast) -> Result Unit Str =
+  match (forms)
+    | [] -> Ok(())
+    | f :: rest ->
+      {
+        note-qualified-form!(path, f)
+        note-qualified-forms!(path, rest)
+      }
+
 ; ---------------------------------------------------------------------------
 ; Per-module init and the program bootstrap
 let sym-node(n: Str) -> Ast =
@@ -871,7 +935,7 @@ let uniquify-module-body(path: Str, entry-path: Str, mid: Int, forms: List Ast, 
           note-entry!(path, entry-path, body, entry)
           Ok(body)
         },
-        if (Map.has(path, deref(qualified-imports))) -> Ok(()) | Result.and-then(fn (_) = register-forms-exports!(exports, path, forms), pub-private-ok(forms))
+        if (Map.has(path, deref(qualified-imports))) -> note-qualified-forms!(path, forms) | Result.and-then(fn (_) = register-forms-exports!(exports, path, forms), pub-private-ok(forms))
       )
 
 ; ---------------------------------------------------------------------------
@@ -1013,8 +1077,63 @@ pub let import-alias-prefix(name: Str) -> Str =
 pub let module-import-alias(form: Ast) -> Maybe Str =
   import-alias-of(form)
 
-let rewrite-flat-import-aliases(from: Str, forms: List Ast) -> List Ast =
-  rewrite-qual-forms(forms, qualified-import-paths(from, forms, Map.empty()), true)
+; Record a requested pub-import name and its constructors under the qualified
+; module's prefix, so bare references to a re-exported type keep one identity.
+let add-qualified-pub-name!(path: Str, name: Str, acc: Map Str Str) -> Map Str Str {
+  let prefixed = String.concat(qualified-prefix(path), name)
+  let with-name = Map.set(name, prefixed, acc)
+  add-qualified-pub-ctors!(path, variant-ctors-of(name), with-name)
+}
+
+let add-qualified-pub-ctors!(path: Str, names: List Str, acc: Map Str Str) -> Map Str Str =
+  match (names)
+    | [] -> acc
+    | n :: rest -> add-qualified-pub-ctors!(path, rest, Map.set(n, String.concat(qualified-prefix(path), n), acc))
+
+let qualified-pub-names!(path: Str, names: List Str, acc: Map Str Str) -> Map Str Str =
+  match (names)
+    | [] -> acc
+    | n :: rest -> qualified-pub-names!(path, rest, add-qualified-pub-name!(path, n, acc))
+
+let qualified-pub-form-renames(from: Str, form: Ast, acc: Map Str Str) -> Map Str Str =
+  match (form)
+    | ParenNode(head :: _, _) ->
+      if (is-sym(head, "pub")) ->
+        match (parse-import-spec(form))
+          | None -> acc
+          | Some(spec) ->
+            {
+              let dep = resolve-import-path(from, spec)
+              if (Map.has(dep, deref(qualified-imports))) ->
+                match (unwrap-pub-form(form))
+                  | ParenNode(_ :: _ :: rest, _) ->
+                    match (reexport-requested(rest, dep))
+                      | None -> acc
+                      | Some(names) -> qualified-pub-names!(dep, names, acc)
+                  | _ -> acc | acc
+            } | acc
+    | _ -> acc
+
+let qualified-pub-renames(from: Str, forms: List Ast, acc: Map Str Str) -> Map Str Str =
+  match (forms)
+    | [] -> acc
+    | f :: rest -> qualified-pub-renames(from, rest, qualified-pub-form-renames(from, f, acc))
+
+; Rename bare references but leave import forms untouched for re-export checks.
+let rename-bare-forms(forms: List Ast, renames: Map Str Str) -> List Ast =
+  match (forms)
+    | [] -> []
+    | f :: rest ->
+      match (parse-import-spec(f))
+        | Some(_) -> f :: rename-bare-forms(rest, renames)
+        | None -> rename-ast(f, renames) :: rename-bare-forms(rest, renames)
+
+let rewrite-flat-import-aliases(from: Str, forms: List Ast) -> List Ast {
+  let aliases = qualified-import-paths(from, forms, Map.empty())
+  let rewritten = rewrite-qual-forms(forms, aliases, true)
+  let bare = qualified-pub-renames(from, forms, Map.empty())
+  rename-bare-forms(rewritten, bare)
+}
 
 let load-module-deps(path: Str, entry-path: Str, forms: List Ast, visited: Ref (Map Str Bool), acc: Ref (List Ast), mid: Ref Int, exports: Ref (Map Str Str), paths: Ref (List Str), sources: Ref (Map Str Str), inits: Ref (List Str), entry: Ref EntryMain, versions: Ref (Map Str Str)) -> Result Unit Str {
   mark-qualified-imports!(path, forms)
