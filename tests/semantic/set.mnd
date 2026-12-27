@@ -43,7 +43,7 @@ let check-cases[a](cases: List (List a), failures: Ref Int) -> Unit =
       }
 
 let expect-true(ok: Bool, message: Str) -> Unit =
-  if (ok) -> () | panic(message)
+  if (ok) -> () | panic("set semantic assertion failed")
 
 let main() -> Int {
   let empty = Set.empty()
