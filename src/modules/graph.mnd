@@ -987,6 +987,12 @@ let rewrite-qual-forms(forms: List Ast, aliases: Map Str Str, qualify: Bool) -> 
 pub let rewrite-import-aliases(from: Str, forms: List Ast) -> List Ast =
   rewrite-qual-forms(forms, qualified-import-paths(from, forms, Map.empty()), false)
 
+pub let import-alias-paths(from: Str, forms: List Ast) -> Map Str Str =
+  qualified-import-paths(from, forms, Map.empty())
+
+pub let rewrite-import-qualified(forms: List Ast, aliases: Map Str Str) -> List Ast =
+  rewrite-qual-forms(forms, aliases, true)
+
 ; Separate compilation binds qualified exports under module-local names.
 pub let import-alias-prefix(name: Str) -> Str =
   String.concat("__import_", name, "_")

@@ -1,0 +1,209 @@
+; Loader for `mn eval` and `mn repl` (TOOL-13).
+; Reuses the compiler front end: reader, casing, desugar, module graph,
+; incremental typing session and runtime lowering.
+import std/map as Map
+import std/string as String
+import std/io
+import "../reader/ast.mnd"
+import "../reader/read.mnd"
+import "../reader/casing.mnd"
+import "../desugar/desugar.mnd"
+import "../desugar/rest.mnd"
+import "../type/check.mnd"
+import "../modules/graph.mnd"
+import "../diag/helps.mnd"
+import "./eval.mnd"
+
+pub record Loaded {
+  session: Session
+  paths: List Str
+  srcs: Map Str Str
+}
+
+record FormSet {
+  forms: List Ast
+  paths: List Str
+}
+
+let zero-span() -> Span =
+  Span(0, 0, 0, 1)
+
+let list-length[a](xs: List a) -> Int =
+  match (xs)
+    | [] -> 0
+    | _ :: rest -> 1 + list-length(rest)
+
+let drop-list[a](xs: List a, n: Int) -> List a =
+  if (n <= 0) -> xs |
+  match (xs)
+    | [] -> []
+    | _ :: rest -> drop-list(rest, n - 1)
+
+let path-at(xs: List Str, i: Int, fallback: Str) -> Str =
+  match (xs)
+    | [] -> fallback
+    | p :: rest ->
+      if (i <= 0) -> p | path-at(rest, i - 1, fallback)
+
+let parse-code(msg: Str) -> Str =
+  if (String.contains("unclosed", msg)) -> "E_PARSE_UNCLOSED" | if (String.contains("'!'", msg)) -> "E_PARSE_BANG" | if (String.contains("unterminated", msg)) -> "E_PARSE_STRING" | "E_PARSE"
+
+let resolve-help(code: Str, help: Maybe Str) -> Maybe Str =
+  match (help)
+    | Some(h) -> Some(h)
+    | None -> catalogue-help(code)
+
+let parse-error(path: Str, e: ParseError) -> ReplError =
+  match (e)
+    | ParseError(sp, msg, help) ->
+      {
+        let code = parse-code(msg)
+        ReplError(sp, code, msg, resolve-help(code, help), path)
+      }
+
+let load-read(path: Str, src: Str) -> Result (List Ast) ReplError =
+  match (read-all(src))
+    | Err(e) -> Err(parse-error(path, e))
+    | Ok(forms) -> Ok(forms)
+
+let load-casing(path: Str, forms: List Ast) -> Result (List Ast) ReplError =
+  match (check-casing-all(forms))
+    | Err(CasingError(sp, msg)) -> Err(ReplError(sp, "E_CASING", msg, catalogue-help("E_CASING"), path))
+    | Ok(_) -> Ok(forms)
+
+let first-desugar-error(path: Str, es: List DesugarError) -> ReplError =
+  match (es)
+    | [] -> ReplError(zero-span(), "E_DESUGAR_MATCH", "desugar failed", catalogue-help("E_DESUGAR_MATCH"), path)
+    | DesugarError(sp, code, msg) :: _ -> ReplError(sp, code, msg, catalogue-help(code), path)
+
+let load-desugar(path: Str, forms: List Ast) -> Result (List Ast) ReplError =
+  match (desugar-all(forms))
+    | Err(es) -> Err(first-desugar-error(path, es))
+    | Ok(out) -> Ok(out)
+
+let load-read-casing-desugar(path: Str, src: Str) -> Result (List Ast) ReplError =
+  match (load-read(path, src))
+    | Err(e) -> Err(e)
+    | Ok(forms) ->
+      match (load-casing(path, forms))
+        | Err(e) -> Err(e)
+        | Ok(cased) -> load-desugar(path, cased)
+
+let form-is-import(form: Ast) -> Bool =
+  match (form)
+    | ParenNode(SymNode(n, _) :: _, _) -> n == "import"
+    | _ -> false
+
+let has-import(forms: List Ast) -> Bool =
+  match (forms)
+    | [] -> false
+    | f :: rest -> form-is-import(f) || has-import(rest)
+
+let first-type-error(paths: List Str, fallback: Str, es: List TypeError) -> ReplError =
+  match (es)
+    | [] -> ReplError(zero-span(), "E_TYPE_MISMATCH", "typecheck failed", None, fallback)
+    | TypeError(sp, code, msg, help) :: _ -> ReplError(sp, code, msg, help, path-at(paths, sp.origin, fallback))
+
+let first-rest-error(paths: List Str, fallback: Str, es: List RestError) -> ReplError =
+  match (es)
+    | [] -> ReplError(zero-span(), "E_TYPE_REST", "rest parameters failed", catalogue-help("E_TYPE_REST"), fallback)
+    | RestError(sp, code, msg) :: _ -> ReplError(sp, code, msg, catalogue-help(code), path-at(paths, sp.origin, fallback))
+
+let flat-error-code(msg: Str) -> Str =
+  if (String.starts-with("module not found", msg)) -> "E_IMPORT_MISSING" | if (String.contains("parse error in", msg)) -> "E_PARSE" | if (String.contains("casing error in", msg)) -> "E_CASING" | if (String.contains("desugar error in", msg)) -> "E_PARSE" | if (String.starts-with("E_IMPORT", msg)) -> "E_IMPORT" | "E_IMPORT"
+
+let load-imported-forms(path: Str, src: Str) -> Result FormSet ReplError =
+  match (flatten-module-graph(path, src))
+    | Err(msg) -> Err(ReplError(zero-span(), flat-error-code(msg), msg, catalogue-help(flat-error-code(msg)), path))
+    | Ok(Flat(flat, paths)) -> Ok(FormSet(flat, paths))
+
+let load-single-forms(path: Str, src: Str, desugared: List Ast) -> Result FormSet ReplError {
+  let stamped = stamp-spans(desugared, src, 0)
+  match (runtime-misplaced(path, stamped))
+    | Some(msg) -> Err(ReplError(zero-span(), "E_RUNTIME_MODULE", msg, catalogue-help("E_RUNTIME_MODULE"), path))
+    | None -> Ok(FormSet(prepare-runtime-forms(path, stamped), [path]))
+}
+
+let load-forms(path: Str, src: Str, desugared: List Ast) -> Result FormSet ReplError =
+  if (has-import(desugared)) -> load-imported-forms(path, src) | load-single-forms(path, src, desugared)
+
+let read-source-file(path: Str) -> Str =
+  match (read-file(path))
+    | Ok(src) -> src
+    | Err(_) -> ""
+
+let source-of(path: Str, entry-path: Str, entry-src: Str) -> Str =
+  if (path == entry-path) -> entry-src | read-source-file(path)
+
+let read-sources(paths: List Str, entry-path: Str, entry-src: Str, acc: Map Str Str) -> Map Str Str =
+  match (paths)
+    | [] -> acc
+    | p :: rest -> read-sources(rest, entry-path, entry-src, Map.set(p, source-of(p, entry-path, entry-src), acc))
+
+let with-error-path(error: ReplError, path: Str) -> ReplError =
+  match (error)
+    | ReplError(sp, code, msg, help, epath) ->
+      if (String.length(epath) > 0) -> error | ReplError(sp, code, msg, help, path)
+
+pub let load-module(path: Str, src: Str) -> Result Loaded ReplError =
+  match (load-read-casing-desugar(path, src))
+    | Err(e) -> Err(e)
+    | Ok(desugared) ->
+      match (load-forms(path, src, desugared))
+        | Err(e) -> Err(e)
+        | Ok(fs) ->
+          match (fs)
+            | FormSet(forms, paths) ->
+              {
+                let aliases =
+                  if (has-import(desugared)) -> import-alias-paths(path, desugared) | Map.empty()
+                match (pack-rest(forms))
+                  | RestPack(packed, errs) ->
+                    match (errs)
+                      | [] ->
+                        {
+                          let session = session-new(type-session-new())
+                          let ts = session-type-session(session)
+                          match (type-session-append(ts, packed))
+                            | Err(es) -> Err(first-type-error(paths, path, es))
+                            | Ok(_) ->
+                              {
+                                let checked = lower-runtime-forms(type-session-forms(ts))
+                                session-set-module-aliases!(session, aliases)
+                                match (eval-program(session, checked))
+                                  | Err(e) -> Err(with-error-path(e, path))
+                                  | Ok(_) -> Ok(Loaded(session, paths, read-sources(paths, path, src, Map.empty())))
+                              }
+                        }
+                      | _ -> Err(first-rest-error(paths, path, errs))
+              }
+
+pub let load-expr-forms(session: Session, src: Str, path: Str) -> Result (List Ast) ReplError =
+  match (load-read-casing-desugar(path, src))
+    | Err(e) -> Err(e)
+    | Ok(desugared) ->
+      {
+        let rewritten = rewrite-import-qualified(desugared, session-module-aliases(session))
+        let rooted = stamp-spans(rewritten, src, 1000000)
+        match (pack-rest(rooted))
+          | RestPack(packed, errs) ->
+            match (errs)
+              | [] ->
+                {
+                  let ts = session-type-session(session)
+                  let before = list-length(type-session-forms(ts))
+                  match (type-session-append(ts, packed))
+                    | Err(es) -> Err(first-type-error([path], path, es))
+                    | Ok(_) ->
+                      {
+                        let all = type-session-forms(ts)
+                        Ok(lower-runtime-forms(drop-list(all, before)))
+                      }
+                }
+              | _ -> Err(first-rest-error([path], path, errs))
+      }
+
+pub let load-file(_session: Session, path: Str) -> Result Loaded ReplError =
+  match (read-file(path))
+    | Ok(src) -> load-module(path, src)
+    | Err(_) -> Err(ReplError(zero-span(), "E_IMPORT_MISSING", String.concat("cannot read ", path), catalogue-help("E_IMPORT_MISSING"), path))

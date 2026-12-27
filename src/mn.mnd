@@ -44,6 +44,7 @@ import "./cache/sep.mnd"
 import "./test/run.mnd"
 import "./fmt/format.mnd"
 import "./fmt/diff.mnd"
+import "./repl/commands.mnd"
 import std/cli
 import std/fs
 import std/io
@@ -65,7 +66,7 @@ let argv() -> List Str =
   argv-onto(0, arg-count(), [])
 
 let known-mode(s: Str) -> Bool =
-  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt"
+  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt" || s == "eval"
 
 let starts-with-dash(s: Str) -> Bool =
   String.length(s) > 0 && String.byte(0, s) == 45
@@ -230,7 +231,7 @@ let fail-cannot-read(path: Str) -> Unit {
 }
 
 let usage() -> Unit {
-  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
+  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt|eval> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
   write-line(2, "       mn <file.mnd> [arg…]")
   write-line(2, "       mn --version | --print-toolchain | --help")
   exit(2)
@@ -245,6 +246,7 @@ let print-commands-help() -> Unit {
   write-line(stdout, "  test    Run colocated *.test.mnd suites")
   write-line(stdout, "  inter   Interpret a .mnd file on the host")
   write-line(stdout, "  fmt     Format .mnd files")
+  write-line(stdout, "  eval    Evaluate one expression in a module context")
   write-line(stdout, "")
   write-line(stdout, "Global flags:")
   write-line(stdout, "  --version           Print Menard, toolchain, and target versions")
@@ -303,6 +305,13 @@ let help-fmt() -> Unit {
   exit(0)
 }
 
+let help-eval() -> Unit {
+  write-line(stdout, "usage: mn eval [--json] <file.mnd> <expr>")
+  write-line(stdout, "  --json    Machine-readable diagnostics on stdout")
+  write-line(stdout, "  Evaluate one expression in the module context and print its value")
+  exit(0)
+}
+
 let has-fmt-check() -> Bool =
   driver-has("--check")
 
@@ -310,7 +319,7 @@ let has-fmt-stdin() -> Bool =
   driver-has("--stdin")
 
 let print-command-help(mode: Str) -> Unit =
-  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | usage()
+  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | usage()
 
 let has-help() -> Bool =
   driver-has("--help")
@@ -1064,7 +1073,15 @@ let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after
       let code = run-suite(test-paths(), has-clean(), has-verbose(), has-show-output(), has-quiet() || has-json(), chosen-cc(opt("--cc")), chosen-runtime(opt("--runtime")))
       if (has-json()) -> flush-diagnostics-json()
       exit(code)
-    } | if (mode == "fmt") -> run-fmt() | if (mode == "inter") -> run-inter(file) | usage()
+    } |
+  if (mode == "fmt") -> run-fmt() |
+  if (mode == "inter") -> run-inter(file) |
+  if (mode == "eval") ->
+    if (positional-count() != 3) ->
+      {
+        write-line(2, "usage: mn eval [--json] <file.mnd> <expr>")
+        exit(2)
+      } | exit(eval-command(file, positional-arg(2), has-json())) | usage()
 
 let main() -> Unit {
   if (has-json()) -> set-json-mode(true)

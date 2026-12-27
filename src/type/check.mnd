@@ -3563,7 +3563,7 @@ pub let type-session-append(session: TypeSession, forms: List Ast) -> Result Uni
   match (finish-typecheck(forms, deref(env.diags), env))
     | Ok(checked) ->
       {
-        set!(session.forms, append(deref(session.forms), checked))
+        set!(session.forms, append(checked, deref(session.forms)))
         set!(session.next, deref(session.next) + 1)
         set!(env.diags, [])
         Ok(())

@@ -1,0 +1,96 @@
+; Command implementations for `mn eval` and `mn repl` (TOOL-13).
+import std/io
+import std/map as Map
+import std/string as String
+import "../reader/ast.mnd"
+import "../diag/report.mnd"
+import "../diag/helps.mnd"
+import "./value.mnd"
+import "./eval.mnd"
+import "./load.mnd"
+
+let zero-span() -> Span =
+  Span(0, 0, 0, 1)
+
+let resolve-help(code: Str, help: Maybe Str) -> Maybe Str =
+  match (help)
+    | Some(h) -> Some(h)
+    | None -> catalogue-help(code)
+
+let disk-source(path: Str) -> Str =
+  match (read-file(path))
+    | Ok(src) -> src
+    | Err(_) -> ""
+
+let error-source(path: Str, fallback-path: Str, fallback-src: Str, srcs: Map Str Str) -> Str =
+  if (path == fallback-path) -> fallback-src |
+  match (Map.lookup(path, srcs))
+    | Some(s) -> s
+    | None -> disk-source(path)
+
+let report-repl-error-with(error: ReplError, fallback-path: Str, fallback-src: Str, srcs: Map Str Str) -> Unit =
+  match (error)
+    | ReplError(sp, code, msg, help, epath) ->
+      {
+        let path =
+          if (String.length(epath) > 0) -> epath | fallback-path
+        let src = error-source(path, fallback-path, fallback-src, srcs)
+        report-span-help(path, src, sp, "error", code, msg, resolve-help(code, help))
+      }
+
+let path-at(xs: List Str, i: Int, fallback: Str) -> Str =
+  match (xs)
+    | [] -> fallback
+    | p :: rest ->
+      if (i <= 0) -> p | path-at(rest, i - 1, fallback)
+
+let resolve-eval-error(error: ReplError, paths: List Str) -> ReplError =
+  match (error)
+    | ReplError(sp, code, msg, help, epath) ->
+      if (String.length(epath) > 0) -> error | ReplError(sp, code, msg, help, path-at(paths, sp.origin, "<eval>"))
+
+let finish-eval(code: Int, json: Bool) -> Int {
+  if (json) -> flush-diagnostics-json()
+  code
+}
+
+let fail-repl(error: ReplError, fallback-path: Str, fallback-src: Str, json: Bool) -> Int {
+  report-repl-error-with(error, fallback-path, fallback-src, Map.empty())
+  finish-eval(1, json)
+}
+
+let fail-eval(error: ReplError, paths: List Str, srcs: Map Str Str, expr: Str, json: Bool) -> Int {
+  let resolved = resolve-eval-error(error, paths)
+  report-repl-error-with(resolved, "<eval>", expr, srcs)
+  finish-eval(1, json)
+}
+
+pub let eval-command(file: Str, expr: Str, json: Bool) -> Int {
+  set-json-mode(json)
+  match (load-file(session-empty(), file))
+    | Err(e) -> fail-repl(e, "<eval>", expr, json)
+    | Ok(loaded) ->
+      match (loaded)
+        | Loaded(session, paths, srcs) ->
+          match (load-expr-forms(session, expr, "<eval>"))
+            | Err(e) -> fail-eval(e, paths, srcs, expr, json)
+            | Ok(forms) ->
+              match (eval-program(session, forms))
+                | Err(e) -> fail-eval(e, paths, srcs, expr, json)
+                | Ok(v) ->
+                  match (show-value(v))
+                    | Ok(text) ->
+                      {
+                        if (json) -> () |
+                        {
+                          write-line(stdout, text)
+                          ()
+                        }
+                        finish-eval(0, json)
+                      }
+                    | Err(msg) ->
+                      {
+                        let e = ReplError(zero-span(), "E_REPL_RUNTIME", msg, None, "<eval>")
+                        fail-eval(e, paths, srcs, expr, json)
+                      }
+}

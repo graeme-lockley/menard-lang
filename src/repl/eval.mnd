@@ -25,6 +25,7 @@ pub record Session {
   closures: Ref (List Closure)
   ctors: Ctors
   defer-stack: Ref (List Deferred)
+  module-aliases: Ref (Map Str Str)
 }
 
 type Step =
@@ -204,11 +205,23 @@ pub let session-new(loaded: TypeSession) -> Session {
   register-ctor!(cs, "NotExecutable", "ProcessError", "variant", 0, [])
   register-ctor!(cs, "InvalidArgument", "ProcessError", "variant", 0, [])
   register-ctor!(cs, "TooManyArguments", "ProcessError", "variant", 0, [])
-  Session(ref(Map.empty()), loaded, ref([]), ref([]), cs, ref([]))
+  Session(ref(Map.empty()), loaded, ref([]), ref([]), cs, ref([]), ref(Map.empty()))
 }
 
 pub let session-empty() -> Session =
   session-new(type-session-new())
+
+pub let session-type-session(session: Session) -> TypeSession =
+  match (session)
+    | Session(_, ts, _, _, _, _, _) -> ts
+
+pub let session-module-aliases(session: Session) -> Map Str Str =
+  match (session)
+    | Session(_, _, _, _, _, _, aliases) -> deref(aliases)
+
+pub let session-set-module-aliases!(session: Session, aliases: Map Str Str) -> Unit =
+  match (session)
+    | Session(_, _, _, _, _, _, slot) -> set!(slot, aliases)
 
 let env-get(session: Session, name: Str) -> Maybe Value =
   Map.lookup(name, deref(session.env))
@@ -306,7 +319,7 @@ let nilary-match(name: Str, val: Value, env: Map Str Value) -> Maybe (Map Str Va
 
 let match-sym-pat(session: Session, name: Str, val: Value, env: Map Str Value) -> Maybe (Map Str Value) =
   if (name == "_") -> Some(env) |
-  match (ctor-info(session.ctors, name))
+  match (repl-ctor-info(session.ctors, name))
     | Some(info) ->
       if (repl-ctor-arity(info) == 0) -> nilary-match(name, val, env) | Some(Map.set(name, val, env))
     | None -> Some(Map.set(name, val, env))
@@ -421,13 +434,13 @@ let eval-args(session: Session, locals: Map Str Value, args: List Ast) -> ArgSte
 ; ---------------------------------------------------------------------------
 ; Constructors and builtins
 let construct-value(session: Session, name: Str, args: List Value, sp: Span) -> Step =
-  match (ctor-info(session.ctors, name))
+  match (repl-ctor-info(session.ctors, name))
     | Some(info) ->
       if (list-length(args) != repl-ctor-arity(info)) -> fail-runtime(sp, String.concat("arity mismatch: expected ", String.concat(show(repl-ctor-arity(info)), String.concat(", found ", show(list-length(args)))))) | if (repl-ctor-kind(info) == "record") -> Done(VRecord(name, args)) | Done(VVariant(name, args))
     | None -> fail-unsupported(sp, name)
 
 let ctor-maybe-value(session: Session, name: Str) -> Maybe Value =
-  match (ctor-info(session.ctors, name))
+  match (repl-ctor-info(session.ctors, name))
     | Some(info) ->
       if (repl-ctor-arity(info) == 0) ->
         Some(
@@ -875,7 +888,7 @@ let apply-value(session: Session, f: Value, args: List Value, sp: Span) -> Step 
   match (f)
     | VClosure(id) -> apply-closure(session, id, args, sp)
     | VBuiltin(name) ->
-      match (ctor-info(session.ctors, name))
+      match (repl-ctor-info(session.ctors, name))
         | Some(_) -> construct-value(session, name, args, sp)
         | None -> apply-builtin(session, name, args, sp)
     | _ -> fail-runtime(sp, "value is not callable")
@@ -922,7 +935,7 @@ let eval-head-call(session: Session, locals: Map Str Value, head: Str, args: Lis
       match (env-get(session, head))
         | Some(f) -> eval-call-with-head(session, locals, f, args, sp)
         | None ->
-          match (ctor-info(session.ctors, head))
+          match (repl-ctor-info(session.ctors, head))
             | Some(info) ->
               if (repl-ctor-arity(info) == 0) ->
                 Done(
@@ -1294,7 +1307,7 @@ let project-int(v: Value, n: Int, sp: Span) -> Step =
 let project-name(session: Session, v: Value, name: Str, sp: Span) -> Step =
   match (v)
     | VRecord(rname, fields) ->
-      match (ctor-info(session.ctors, rname))
+      match (repl-ctor-info(session.ctors, rname))
         | Some(info) ->
           match (index-of-str(repl-ctor-fields(info), name, 0))
             | Some(i) ->

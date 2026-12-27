@@ -99,7 +99,7 @@ pub let register-ctor!(ctors: Ctors, name: Str, type-name: Str, kind: Str, arity
           }
 }
 
-pub let ctor-info(ctors: Ctors, name: Str) -> Maybe ReplCtor =
+pub let repl-ctor-info(ctors: Ctors, name: Str) -> Maybe ReplCtor =
   Map.lookup(name, deref(ctors.defs))
 
 pub let ctor-tag(ctors: Ctors, name: Str) -> Int =
