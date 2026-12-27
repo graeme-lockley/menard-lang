@@ -18,14 +18,48 @@ pub type Json =
   | JsonArray(List Json)
   | JsonObject(Map Str Json)
 
+pub record JsonPos {
+  offset: Int
+  line: Int
+  column: Int
+}
+
 pub type JsonError =
-  | UnexpectedEnd
-  | UnexpectedChar(Int)
-  | BadEscape
-  | BadNumber
-  | TrailingJunk
-  | Expected(Str)
+  | UnexpectedEnd(JsonPos)
+  | UnexpectedChar(JsonPos, Int)
+  | BadEscape(JsonPos)
+  | BadNumber(JsonPos)
+  | TrailingJunk(JsonPos)
+  | Expected(JsonPos, Str)
   | UnsupportedFloat
+
+; pos-at.
+let pos-at(s: Str, i: Int) -> JsonPos =
+  loop (j = 0, line = 1, column = 1)
+    if (j >= i || j >= String.length(s)) -> JsonPos(i, line, column) | if (String.byte(j, s) == 10) -> recur(j + 1, line + 1, 1) | recur(j + 1, line, column + 1)
+
+; format-pos.
+let format-pos(pos: JsonPos, detail: Str) -> Str =
+  String.concat("line ", String.from-int(pos.line), ", column ", String.from-int(pos.column), " (byte ", String.from-int(pos.offset), "): ", detail)
+
+; Format a JSON error with line, column, byte offset and detail.
+; @test error-message(UnsupportedFloat) => "non-finite float (nan, inf, -inf) cannot be encoded as JSON"
+; @test error-message(Expected(JsonPos(0, 1, 1), "null")) => "line 1, column 1 (byte 0): expected null"
+; @test error-message(TrailingJunk(JsonPos(2, 1, 3))) => "line 1, column 3 (byte 2): trailing non-whitespace after the value"
+; @test error-message(UnexpectedEnd(JsonPos(3, 1, 4))) => "line 1, column 4 (byte 3): unexpected end of input while expecting a JSON value"
+; @test error-message(UnexpectedChar(JsonPos(4, 2, 3), 120)) => "line 2, column 3 (byte 4): unexpected character (byte 120)"
+; @test error-message(BadEscape(JsonPos(2, 1, 3))) => "line 1, column 3 (byte 2): bad escape; expected \\\" \\\\ \\/ \\b \\f \\n \\r \\t or \\uXXXX"
+; @test error-message(BadNumber(JsonPos(0, 1, 1))) => "line 1, column 1 (byte 0): bad number; expected JSON number grammar (optional '-', digits with no leading zero, optional fraction, optional exponent)"
+; @test error-message(Expected(JsonPos(5, 1, 6), ":")) => "line 1, column 6 (byte 5): expected :"
+pub let error-message(e: JsonError) -> Str =
+  match (e)
+    | UnexpectedEnd(pos) -> format-pos(pos, "unexpected end of input while expecting a JSON value")
+    | UnexpectedChar(pos, b) -> format-pos(pos, String.concat("unexpected character (byte ", String.from-int(b), ")"))
+    | BadEscape(pos) -> format-pos(pos, "bad escape; expected \\\" \\\\ \\/ \\b \\f \\n \\r \\t or \\uXXXX")
+    | BadNumber(pos) -> format-pos(pos, "bad number; expected JSON number grammar (optional '-', digits with no leading zero, optional fraction, optional exponent)")
+    | TrailingJunk(pos) -> format-pos(pos, "trailing non-whitespace after the value")
+    | Expected(pos, tok) -> format-pos(pos, String.concat("expected ", tok))
+    | UnsupportedFloat -> "non-finite float (nan, inf, -inf) cannot be encoded as JSON"
 
 ; ---------------------------------------------------------------------------
 ; Encode
@@ -250,9 +284,9 @@ let skip-ws(s: Str, i: Int) -> Int =
     if (j >= String.length(s)) -> j | if (is-ws(String.byte(j, s))) -> recur(j + 1) | j
 
 ; append-utf8.
-let append-utf8(sb: StringBuffer, cp: Int) -> Result Unit JsonError =
-  if (cp < 0 || cp > 1114111) -> Err(BadEscape) |
-  if (cp >= 55296 && cp <= 57343) -> Err(BadEscape) |
+let append-utf8(s: Str, i: Int, sb: StringBuffer, cp: Int) -> Result Unit JsonError =
+  if (cp < 0 || cp > 1114111) -> Err(BadEscape(pos-at(s, i))) |
+  if (cp >= 55296 && cp <= 57343) -> Err(BadEscape(pos-at(s, i))) |
   if (cp < 128) ->
     {
       Buf.append-byte!(sb, cp)
@@ -281,23 +315,23 @@ let append-utf8(sb: StringBuffer, cp: Int) -> Result Unit JsonError =
 
 ; parse-hex4.
 let parse-hex4(s: Str, i: Int) -> Result (Int * Int) JsonError =
-  if (i + 3 >= String.length(s)) -> Err(UnexpectedEnd) |
+  if (i + 3 >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   match (String.hex-value(String.byte(i, s)))
-    | None -> Err(BadEscape)
+    | None -> Err(BadEscape(pos-at(s, i)))
     | Some(a) ->
       match (String.hex-value(String.byte(i + 1, s)))
-        | None -> Err(BadEscape)
+        | None -> Err(BadEscape(pos-at(s, i + 1)))
         | Some(b) ->
           match (String.hex-value(String.byte(i + 2, s)))
-            | None -> Err(BadEscape)
+            | None -> Err(BadEscape(pos-at(s, i + 2)))
             | Some(c) ->
               match (String.hex-value(String.byte(i + 3, s)))
-                | None -> Err(BadEscape)
+                | None -> Err(BadEscape(pos-at(s, i + 3)))
                 | Some(d) -> Ok((a * 4096 + b * 256 + c * 16 + d, i + 4))
 
 ; parse-escape.
 let parse-escape(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError =
-  if (i >= String.length(s)) -> Err(UnexpectedEnd) |
+  if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   {
     let b = String.byte(i, s)
     if (b == 34 || b == 92 || b == 47) ->
@@ -334,20 +368,20 @@ let parse-escape(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError =
       match (parse-hex4(s, i + 1))
         | Err(e) -> Err(e)
         | Ok(pair) ->
-          match (append-utf8(sb, pair.1))
+          match (append-utf8(s, i, sb, pair.1))
             | Err(e) -> Err(e)
-            | Ok(_) -> Ok(pair.2) | Err(BadEscape)
+            | Ok(_) -> Ok(pair.2) | Err(BadEscape(pos-at(s, i)))
   }
 
 ; parse-string-chars.
 let parse-string-chars(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError =
-  if (i >= String.length(s)) -> Err(UnexpectedEnd) |
+  if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   if (String.byte(i, s) == 34) -> Ok(i + 1) |
   if (String.byte(i, s) == 92) ->
     match (parse-escape(s, i + 1, sb))
       | Err(e) -> Err(e)
       | Ok(j) -> parse-string-chars(s, j, sb) |
-  if (String.byte(i, s) < 32) -> Err(UnexpectedChar(String.byte(i, s))) |
+  if (String.byte(i, s) < 32) -> Err(UnexpectedChar(pos-at(s, i), String.byte(i, s))) |
   {
     Buf.append-byte!(sb, String.byte(i, s))
     parse-string-chars(s, i + 1, sb)
@@ -355,7 +389,7 @@ let parse-string-chars(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError
 
 ; parse-string.
 let parse-string(s: Str, i: Int) -> Result (Str * Int) JsonError =
-  if (i >= String.length(s) || String.byte(i, s) != 34) -> Err(Expected("string")) |
+  if (i >= String.length(s) || String.byte(i, s) != 34) -> Err(Expected(pos-at(s, i), "string")) |
   {
     let sb = Buf.new()
     match (parse-string-chars(s, i + 1, sb))
@@ -377,10 +411,10 @@ let finish-number(s: Str, i0: Int, end: Int, has-frac: Bool, has-exp: Bool) -> R
       | None ->
         match (Float.from-str(String.concat(lex, ".0")))
           | Some(f) -> Ok((JsonFloat(f), end))
-          | None -> Err(BadNumber) |
+          | None -> Err(BadNumber(pos-at(s, i0))) |
   match (Float.from-str(lex))
     | Some(f) -> Ok((JsonFloat(f), end))
-    | None -> Err(BadNumber)
+    | None -> Err(BadNumber(pos-at(s, i0)))
 }
 
 ; scan-number-after-int.
@@ -394,7 +428,7 @@ let scan-number-after-int(s: Str, i0: Int, int-end: Int) -> Result (Json * Int) 
       let stop = scan-digits(s, start)
       if (stop == start) -> -1 | stop
     }
-  if (frac-end < 0) -> Err(BadNumber) |
+  if (frac-end < 0) -> Err(BadNumber(pos-at(s, i0))) |
   {
     let exp-mark =
       if (frac-end < n) -> String.byte(frac-end, s) | -1
@@ -403,7 +437,7 @@ let scan-number-after-int(s: Str, i0: Int, int-end: Int) -> Result (Json * Int) 
         let j = frac-end + 1
         let j2 =
           if (j < n && (String.byte(j, s) == 43 || String.byte(j, s) == 45)) -> j + 1 | j
-        if (j2 >= n || not(String.is-digit-byte(String.byte(j2, s)))) -> Err(BadNumber) |
+        if (j2 >= n || not(String.is-digit-byte(String.byte(j2, s)))) -> Err(BadNumber(pos-at(s, i0))) |
         finish-number(s, i0, scan-digits(s, j2), has-frac, true)
       } | finish-number(s, i0, frac-end, has-frac, false)
   }
@@ -415,29 +449,29 @@ let parse-number(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let neg = i0 < n && String.byte(i0, s) == 45
   let start =
     if (neg) -> i0 + 1 | i0
-  if (start >= n) -> Err(BadNumber) |
+  if (start >= n) -> Err(BadNumber(pos-at(s, i0))) |
   {
     let first = String.byte(start, s)
     if (first == 48) ->
       {
         let int-end = start + 1
-        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber) |
+        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber(pos-at(s, i0))) |
         scan-number-after-int(s, i0, int-end)
       } |
-    if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber)
+    if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber(pos-at(s, i0)))
   }
 }
 
 ; parse-literal.
 let parse-literal(s: Str, i: Int, lit: Str, value: Json) -> Result (Json * Int) JsonError {
   let n = String.length(lit)
-  if (i + n > String.length(s)) -> Err(UnexpectedEnd) | if (String.slice(i, n, s) == lit) -> Ok((value, i + n)) | Err(Expected(lit))
+  if (i + n > String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.slice(i, n, s) == lit) -> Ok((value, i + n)) | Err(Expected(pos-at(s, i), lit))
 }
 
 ; parse-value.
 let parse-value(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let i = skip-ws(s, i0)
-  if (i >= String.length(s)) -> Err(UnexpectedEnd) |
+  if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   {
     let b = String.byte(i, s)
     if (b == 110) -> parse-literal(s, i, "null", JsonNull) |
@@ -446,14 +480,14 @@ let parse-value(s: Str, i0: Int) -> Result (Json * Int) JsonError {
     if (b == 34) ->
       match (parse-string(s, i))
         | Err(e) -> Err(e)
-        | Ok(pair) -> Ok((JsonStr(pair.1), pair.2)) | if (b == 91) -> parse-array(s, i + 1) | if (b == 123) -> parse-object(s, i + 1) | if (b == 45 || String.is-digit-byte(b)) -> parse-number(s, i) | Err(UnexpectedChar(b))
+        | Ok(pair) -> Ok((JsonStr(pair.1), pair.2)) | if (b == 91) -> parse-array(s, i + 1) | if (b == 123) -> parse-object(s, i + 1) | if (b == 45 || String.is-digit-byte(b)) -> parse-number(s, i) | Err(UnexpectedChar(pos-at(s, i), b))
   }
 }
 
 ; parse-array.
 let parse-array(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let i1 = skip-ws(s, i0)
-  if (i1 >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(i1, s) == 93) -> Ok((JsonArray([]), i1 + 1)) | parse-array-items(s, i1, [])
+  if (i1 >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(i1, s) == 93) -> Ok((JsonArray([]), i1 + 1)) | parse-array-items(s, i1, [])
 }
 
 ; parse-array-items.
@@ -463,13 +497,13 @@ let parse-array-items(s: Str, i0: Int, acc: List Json) -> Result (Json * Int) Js
     | Ok(pair) ->
       {
         let j = skip-ws(s, pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(List.reverse(pair.1 :: acc)), j + 1)) | Err(UnexpectedChar(String.byte(j, s)))
+        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(List.reverse(pair.1 :: acc)), j + 1)) | Err(UnexpectedChar(pos-at(s, j), String.byte(j, s)))
       }
 
 ; parse-object.
 let parse-object(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let i1 = skip-ws(s, i0)
-  if (i1 >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(i1, s) == 125) -> Ok((JsonObject(Map.empty()), i1 + 1)) | parse-object-items(s, i1, Map.empty())
+  if (i1 >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(i1, s) == 125) -> Ok((JsonObject(Map.empty()), i1 + 1)) | parse-object-items(s, i1, Map.empty())
 }
 
 ; parse-object-items.
@@ -480,15 +514,15 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
     | Ok(key-pair) ->
       {
         let j = skip-ws(s, key-pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd) |
-        if (String.byte(j, s) != 58) -> Err(Expected(":")) |
+        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
+        if (String.byte(j, s) != 58) -> Err(Expected(pos-at(s, j), ":")) |
         match (parse-value(s, j + 1))
           | Err(e) -> Err(e)
           | Ok(val-pair) ->
             {
               let acc2 = Map.set(key-pair.1, val-pair.1, acc)
               let k = skip-ws(s, val-pair.2)
-              if (k >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(k, s) == 44) -> parse-object-items(s, k + 1, acc2) | if (String.byte(k, s) == 125) -> Ok((JsonObject(acc2), k + 1)) | Err(UnexpectedChar(String.byte(k, s)))
+              if (k >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(k, s) == 44) -> parse-object-items(s, k + 1, acc2) | if (String.byte(k, s) == 125) -> Ok((JsonObject(acc2), k + 1)) | Err(UnexpectedChar(pos-at(s, k), String.byte(k, s)))
             }
       }
 }
@@ -508,11 +542,11 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
 ; @test decode("9223372036854775807") => Ok(JsonInt(9223372036854775807))
 ; @test decode("9223372036854775808") => Ok(JsonFloat(9223372036854776000.0))
 ; @test decode("-9223372036854775809") => Ok(JsonFloat(-9223372036854776000.0))
-; @test decode("01") => Err(BadNumber)
-; @test decode("1.") => Err(BadNumber)
-; @test decode("1e") => Err(BadNumber)
-; @test decode("1e+") => Err(BadNumber)
-; @test decode("1e999") => Err(BadNumber)
+; @test decode("01") => Err(BadNumber(JsonPos(0, 1, 1)))
+; @test decode("1.") => Err(BadNumber(JsonPos(0, 1, 1)))
+; @test decode("1e") => Err(BadNumber(JsonPos(0, 1, 1)))
+; @test decode("1e+") => Err(BadNumber(JsonPos(0, 1, 1)))
+; @test decode("1e999") => Err(BadNumber(JsonPos(0, 1, 1)))
 ; @test decode("0.1") => Ok(JsonFloat(0.1))
 ; @test decode("\"hi\"") => Ok(JsonStr("hi"))
 ; @test decode("[]") => Ok(JsonArray([]))
@@ -541,24 +575,37 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
 ;     | _ -> false
 ; } => true
 ; @test {
-;   match (decode(encode(JsonArray([JsonInt(1), JsonStr("x")]))))
-;     | Ok(v) -> v == JsonArray([JsonInt(1), JsonStr("x")])
+;   match (encode(JsonArray([JsonInt(1), JsonStr("x")])))
+;     | Ok(text) ->
+;       match (decode(text))
+;         | Ok(v) -> v == JsonArray([JsonInt(1), JsonStr("x")])
+;         | Err(_) -> false
 ;     | Err(_) -> false
 ; } => true
-; @test decode("1 2") => Err(TrailingJunk)
-; @test decode("") => Err(UnexpectedEnd)
-; @test decode("nul") => Err(UnexpectedEnd)
-; @test decode("[1,]") => Err(UnexpectedChar(93))
-; @test decode("{") => Err(UnexpectedEnd)
-; @test decode("\"hi") => Err(UnexpectedEnd)
-; @test decode("\"\\x\"") => Err(BadEscape)
-; @test decode(".") => Err(UnexpectedChar(46))
-; @test decode("-") => Err(BadNumber)
+; @test decode("[") => Err(UnexpectedEnd(JsonPos(1, 1, 2)))
+; @test decode("1 2") => Err(TrailingJunk(JsonPos(2, 1, 3)))
+; @test decode("") => Err(UnexpectedEnd(JsonPos(0, 1, 1)))
+; @test decode("nul") => Err(UnexpectedEnd(JsonPos(3, 1, 4)))
+; @test decode("[1,]") => Err(UnexpectedChar(JsonPos(3, 1, 4), 93))
+; @test decode("{") => Err(UnexpectedEnd(JsonPos(1, 1, 2)))
+; @test decode("\"hi") => Err(UnexpectedEnd(JsonPos(3, 1, 4)))
+; @test decode("\"\\x\"") => Err(BadEscape(JsonPos(2, 1, 3)))
+; @test decode(".") => Err(UnexpectedChar(JsonPos(0, 1, 1), 46))
+; @test decode("-") => Err(BadNumber(JsonPos(0, 1, 1)))
+; @test decode("[\n  x\n]") => Err(UnexpectedChar(JsonPos(4, 2, 3), 120))
+; @test decode("{\"a\" 1}") => Err(Expected(JsonPos(5, 1, 6), ":"))
+; @test decode("{,}") => Err(Expected(JsonPos(1, 1, 2), "string"))
+; @test decode("truX") => Err(Expected(JsonPos(0, 1, 1), "true"))
+; @test decode("\"\\u12g4\"") => Err(BadEscape(JsonPos(5, 1, 6)))
+; @test decode("\"\\uD800\"") => Err(BadEscape(JsonPos(2, 1, 3)))
+; @test decode("[\n  01]") => Err(BadNumber(JsonPos(4, 2, 3)))
+; @test decode("[\n") => Err(UnexpectedEnd(JsonPos(2, 2, 1)))
+; @test decode("1\n x") => Err(TrailingJunk(JsonPos(3, 2, 2)))
 pub let decode(s: Str) -> Result Json JsonError =
   match (parse-value(s, 0))
     | Err(e) -> Err(e)
     | Ok(pair) ->
       {
         let j = skip-ws(s, pair.2)
-        if (j == String.length(s)) -> Ok(pair.1) | Err(TrailingJunk)
+        if (j == String.length(s)) -> Ok(pair.1) | Err(TrailingJunk(pos-at(s, j)))
       }
