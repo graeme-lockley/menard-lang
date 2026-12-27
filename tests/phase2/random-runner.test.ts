@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createLiveHost } from "../../host/src/host/index.ts";
+import { run } from "../../host/src/interp/pipeline.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 
@@ -10,6 +12,7 @@ describe.skipIf(!Bun.which("clang"))("LIB-13 seeded test runner", () => {
   let dir: string;
   let cache: string;
   let fixture: string;
+  let dualFixture: string;
 
   beforeAll(() => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), "menard-random-runner-")));
@@ -40,12 +43,37 @@ import std/test as Test
 pub let marker() -> Int = 1
 `,
     );
+    dualFixture = join(dir, "dual-import.mnd");
+    writeFileSync(
+      dualFixture,
+      `; @module ${dualFixture}
+import std/random as Rng
+pub import std/random (Random)
+
+pub let draw(r: Random) -> Int = Rng.int(r)
+
+let main() -> Int = 0
+`,
+    );
   });
 
   afterAll(() => {
     rmSync(dir, { recursive: true, force: true });
     rmSync(cache, { recursive: true, force: true });
   });
+
+  function runDriver(args: string[]) {
+    return spawnSync(
+      process.execPath,
+      ["run", "host/src/cli/menard.ts", "run", "src/mn.mnd", "--", ...args],
+      {
+        cwd: ROOT,
+        encoding: "utf8",
+        timeout: 180_000,
+        env: { ...process.env, MENARD_CACHE: cache },
+      },
+    );
+  }
 
   function runTest() {
     const out = spawnSync(
@@ -80,4 +108,39 @@ pub let marker() -> Int = 1
     },
     240_000,
   );
+
+  test("run-seed falls back to default-seed for missing or invalid arg(0)", () => {
+    const path = join(dir, "seed-fallback.mnd");
+    const src = `import std/test as Test\n\nTest.run-seed()\n`;
+    writeFileSync(path, src);
+    for (const argv of [[], ["not-an-integer"]]) {
+      const host = createLiveHost({ realFs: true, argv });
+      const r = run(src, { path, host });
+      expect(r.ok).toBe(true);
+      if (r.ok) expect(r.value).toEqual({ tag: "int", value: 0n });
+    }
+  });
+
+  test("for-all panics on negative iterations", () => {
+    const path = join(dir, "negative-iterations.mnd");
+    const src = `import std/test\n\nlet main() -> Int {\n  let r = for-all(1, -1, fn (_) = 0, fn (_) = true)\n  0\n}\n`;
+    writeFileSync(path, src);
+    const r = run(src, {
+      path,
+      host: createLiveHost({ realFs: true, argv: [] }),
+    });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.kind).toBe("panic");
+      if (r.kind === "panic") expect(r.message).toBe("Test.for-all: negative iterations");
+    }
+  });
+
+  test("driver emit flattens alias plus selective pub import", () => {
+    const bc = join(dir, "dual-import.bc");
+    const out = runDriver(["emit", dualFixture, bc, "--clean"]);
+    expect(out.error).toBeUndefined();
+    expect(out.stderr).toBe("");
+    expect(out.status).toBe(0);
+  }, 180_000);
 });

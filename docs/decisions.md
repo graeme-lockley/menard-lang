@@ -239,12 +239,13 @@ cryptography**.
 `show(default-seed())` as the suite binary's `arg(0)`; `run-seed()` parses that
 argument with `Int.from-str` and falls back to `default-seed()` when it is
 absent or invalid. Per-test derivation folds the name bytes with
-`h = (h * 131 + byte) % 1000000007` and takes the first `Rng.int` draw from a
-fresh `Rng.seed(run + h)`, so no hidden global RNG state leaks between tests.
-`for-all` seeds its own handle, stops on the first failing property, records the
-failing value with `show` (requiring a showable value type), and reports the
-seed and iteration; negative iterations panic and zero iterations pass.
-Shrinking and a full property framework are deferred.
+`h = (h * 131 + byte) % 1000000007` and takes the first `int` draw from a
+fresh SplitMix64 handle seeded with `run + h` (using the same seed encoding as
+`std/random.seed`), so no hidden global RNG state leaks between tests.
+`for-all` seeds its own handle the same way, stops on the first failing
+property, records the failing value with `show` (requiring a showable value
+type), and reports the seed and iteration; negative iterations panic and zero
+iterations pass. Shrinking and a full property framework are deferred.
 
 ### Why
 
@@ -278,7 +279,13 @@ only the fixed default seed slot.
 - `stdlib/random.mnd` is a new `@stable` module and `stdlib/test.mnd` gains the
   generative API, its imports (`std/random`, `std/int`, `std/sys`), doctests,
   and colocated tests in `stdlib/random.test.mnd` and `stdlib/test.test.mnd`.
-- `src/test/run.mnd` passes the fixed default seed as `arg(0)`; `src/mn.mnd`,
+- `src/test/run.mnd` passes the fixed default seed as `arg(0)`. `stdlib/test.mnd`
+  keeps the dual import (`import std/random as Rng` plus
+  `pub import std/random (Random)`), and `src/modules/graph.mnd` now records
+  source export names for qualified modules and rewrites bare references to
+  types re-exported from them, so flattening the driver keeps one `Random`
+  identity and resolves `std/test`'s selective `pub import` without a
+  duplicate-export or `E_IMPORT` failure. `src/mn.mnd`,
   `src/cache/sep.mnd`, and `src/test/doctest.mnd` are unchanged. TOOL-06 can
   replace the fixed default in `run-files` without changing `Test`'s seed
   derivations.
@@ -287,8 +294,10 @@ only the fixed default seed slot.
   change; `docs/runtime-abi.md` stays unchanged.
 - `tests/corpus/random-draws.mnd` compares interpreter and native output over
   10,000 draws, and `tests/phase2/random-runner.test.ts` proves the runner seed
-  argument and generated-module use of `Random`; `tests/unit/repo/random-docs.test.ts`
-  pins the documentation to the live exports and source predicates.
+  argument, generated-module use of `Random`, invalid/missing `arg(0)`
+  fallback, the negative-iteration panic, and the flattened dual-import path;
+  `tests/unit/repo/random-docs.test.ts` pins the documentation to the live
+  exports and source predicates.
 
 ---
 

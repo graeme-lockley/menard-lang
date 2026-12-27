@@ -31,6 +31,12 @@ test "for-all is deterministic for the same seed and generator" = {
   a == b && a.seed == 13 && a.iterations >= 1
 }
 
+test "for-all uses the same seeded stream as Random.seed" = {
+  let r = Random.seed(7)
+  let first = Random.int-between(0, 9, r)
+  for-all(7, 1, fn (rr) = Random.int-between(0, 9, rr), fn (v) = v == first).passed
+}
+
 test "default-seed is the fixed zero" = default-seed() == 0
 
 test "run-seed reads the runner's default seed argument" = Sys.arg-count() > 0 && Int.from-str(Sys.arg(0)) == Some(default-seed()) && run-seed() == default-seed()
