@@ -124,3 +124,35 @@ tokens instead of turning them into zeros. `List.filter-map(Int.from-str,
 `0.6.0`. Until editions land this is a flag-day change for code calling the
 removed `Int.parse`. TOOL-12 and the edition switch remain out of scope for
 this change.
+
+---
+
+<a id="lib-09" name="lib-09"></a>
+
+## LIB-09 — `list-dir` returns a sorted `List Str`
+
+**Was.** `Fs.list-dir(path)` returned `Result Str IoError`: directory names
+joined by `\n` in whatever order the OS or host filesystem supplied, with
+`Ok("")` for both an empty directory and a failed open. Callers had to split
+the string and sort it themselves, so direct callers could observe OS order.
+
+**Is.** `Fs.list-dir(path)` returns `Result (List Str) IoError` with names
+only (no `.` or `..`), sorted in the canonical byte order (§2.11.O), and with
+no trailing separator. An empty directory is `Ok([])`; a missing path is
+`Err(NotFound)`, a regular file is `Err(NotADirectory)`, and an unreadable
+directory is `Err(Permission)`. Callers match the result and receive a
+ready-to-use sorted list.
+
+**Codemod.** No automated codemod exists yet; TOOL-12 `mn fix` is deferred to
+Phase 4 and out of scope for LIB-09. Until then, migrate by hand: replace
+arms that split the old `Ok(names)` string with `Ok(names) -> ...` and pass
+`names` directly to the existing walker or loop (the list is already sorted
+and excludes `.`/`..`). Delete helpers that only split the newline blob (such
+as `lines-of`, `split-acc`, or `split-names`); see `src/tools/docs.mnd`,
+`src/test/doctest.mnd`, and `stdlib/test.mnd` for the updated call shape.
+Where a single string is still wanted, join explicitly.
+
+**Edition.** First compatibility edition `2027` (OTH-10); release line
+`0.6.0`. Until editions land this is a flag-day change for code that treats
+the result as a `Str`. TOOL-12 and the edition switch remain out of scope for
+this change.
