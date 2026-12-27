@@ -37,6 +37,8 @@ extern mn_write(fd: Int, data: Str) -> Result Unit IoError
 
 extern mn_read_file(path: Str) -> Result Str IoError
 
+extern mn_read_line(fd: Int) -> Result Str IoError
+
 extern mn_write_file(path: Str, data: Str) -> Result Unit IoError
 
 ; Write data to fd. A stream is not a value, so this carries no !.
@@ -55,6 +57,12 @@ pub let write-line(fd: Int, data: Str) -> Result Unit IoError =
 ; @test read-file("no-such-file")
 pub let read-file(path: Str) -> Result Str IoError =
   mn_read_file(path)
+
+; The next line from fd, keeping its trailing newline; "" at EOF.
+; @test read-line(0) => Ok("")
+; @test read-line(-1) != Ok("") => true
+pub let read-line(fd: Int) -> Result Str IoError =
+  mn_read_line(fd)
 
 ; Replace the file at path with data, or an IoError.
 ; @test write-file("out.txt", "hi")

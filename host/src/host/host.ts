@@ -31,6 +31,8 @@ export type Host = {
   /** Raw bytes to an fd; fd 1/2 are stdout/stderr. */
   writeFd(fd: number, bytes: Uint8Array): { ok: true } | { ok: false; error: IoError };
   readFile(path: string): { ok: true; bytes: Uint8Array } | { ok: false; error: IoError };
+  /** One line from fd 0, keeping the trailing newline; empty bytes at EOF. */
+  readLine(fd: number): { ok: true; bytes: Uint8Array } | { ok: false; error: IoError };
   writeFile(
     path: string,
     bytes: Uint8Array,
@@ -467,6 +469,50 @@ function writeFdVirtual(
   return { ok: false, error: { tag: "Unsupported" } };
 }
 
+const READ_LINE_CAP = 1024 * 1024;
+
+function encodeStdin(stdin?: Uint8Array | string): Uint8Array {
+  if (stdin === undefined) return new Uint8Array();
+  return typeof stdin === "string" ? new TextEncoder().encode(stdin) : stdin;
+}
+
+/** Byte-cursor reader over an injected stdin buffer. */
+function createLineReader(stdin: Uint8Array): (fd: number) => { ok: true; bytes: Uint8Array } | { ok: false; error: IoError } {
+  let pos = 0;
+  return (fd) => {
+    if (fd !== 0) return { ok: false, error: { tag: "Unsupported" } };
+    if (pos >= stdin.length) return { ok: true, bytes: new Uint8Array() };
+    const start = pos;
+    while (pos < stdin.length) {
+      const b = stdin[pos++]!;
+      if (b === 10) break;
+      if (pos - start > READ_LINE_CAP) return { ok: false, error: { tag: "TooLarge" } };
+    }
+    return { ok: true, bytes: stdin.slice(start, pos) };
+  };
+}
+
+function readLineLiveFd0(): { ok: true; bytes: Uint8Array } | { ok: false; error: IoError } {
+  const chunks: Uint8Array = new Uint8Array(READ_LINE_CAP);
+  let len = 0;
+  for (;;) {
+    const one = new Uint8Array(1);
+    let got = 0;
+    try {
+      got = nodeFs.readSync(0, one, 0, 1, null);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code === "EINTR") continue;
+      return { ok: false, error: mapNodeErrno(code) };
+    }
+    if (got === 0) break;
+    if (len >= READ_LINE_CAP) return { ok: false, error: { tag: "TooLarge" } };
+    chunks[len++] = one[0]!;
+    if (one[0] === 10) break;
+  }
+  return { ok: true, bytes: chunks.slice(0, len) };
+}
+
 /** Buffering host for hermetic tests — capture stdout/stderr in arrays. */
 export function createHost(
   opts: {
@@ -477,9 +523,11 @@ export function createHost(
     argv?: string[];
     env?: Record<string, string>;
     nowMs?: () => bigint;
+    stdin?: Uint8Array | string;
   } = {},
 ): Host & { stdout: Uint8Array[]; stderr: Uint8Array[]; fs: VirtualFs } {
   const fs = opts.fs ?? createVirtualFs();
+  const readLine = createLineReader(encodeStdin(opts.stdin));
   const stdout = opts.stdout ?? [];
   const stderr = opts.stderr ?? [];
   const writeStdout = (bytes: Uint8Array) => {
@@ -506,6 +554,7 @@ export function createHost(
     ...fsOps(fs),
     ...spawnOps(spawnEnabled),
     ...virtualOs(fs, opts.nowMs),
+    readLine,
     getenv(name) {
       const env = opts.env ?? {};
       const v = env[name];
@@ -529,6 +578,7 @@ export function createLiveHost(
     stderr?: ByteSink;
     argv?: string[];
     realFs?: boolean;
+    stdin?: Uint8Array | string;
   } = {},
 ): Host & { fs?: VirtualFs } {
   const out = opts.stdout ?? process.stdout;
@@ -546,10 +596,12 @@ export function createLiveHost(
       stderr: err,
       argv: opts.argv,
       spawnEnabled: opts.spawnEnabled,
+      stdin: opts.stdin,
     });
   }
 
   const fs = opts.fs ?? createVirtualFs();
+  const readLine = createLineReader(encodeStdin(opts.stdin));
   const spawnEnabled = opts.spawnEnabled ?? false;
   return {
     fs,
@@ -566,6 +618,7 @@ export function createLiveHost(
     ...fsOps(fs),
     ...spawnOps(spawnEnabled),
     ...virtualOs(fs),
+    readLine,
     getenv(name) {
       const v = process.env[name];
       return v === undefined ? null : v;
@@ -593,6 +646,7 @@ export function createRealHost(
     stderr?: ByteSink;
     argv?: string[];
     spawnEnabled?: boolean;
+    stdin?: Uint8Array | string;
   } = {},
 ): Host {
   const out = opts.stdout ?? process.stdout;
@@ -605,9 +659,12 @@ export function createRealHost(
   };
 
   const spawnEnabled = opts.spawnEnabled ?? false;
+  const readLine =
+    opts.stdin === undefined ? readLineLiveFd0 : createLineReader(encodeStdin(opts.stdin));
   return {
     argv: opts.argv ?? [],
     spawnEnabled,
+    readLine,
     writeStdout,
     writeStderr,
     writeFd(fd, bytes) {

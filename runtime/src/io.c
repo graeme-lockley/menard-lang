@@ -229,6 +229,51 @@ MnWord mn_read_file(MnWord path_str) {
   return mn_ok(s);
 }
 
+MnWord mn_read_line(MnWord fd_tagged) {
+  int64_t fd = mn_word_to_int(fd_tagged);
+  if (fd < 0 || fd > INT_MAX) {
+    return mn_err(io_err_from_errno(EBADF));
+  }
+  const size_t cap = (size_t)1024 * 1024;
+  size_t len = 0;
+  size_t alloc = 128;
+  uint8_t *buf = (uint8_t *)malloc(alloc);
+  if (buf == NULL) {
+    mn_panic("mn_read_line: out of memory");
+  }
+  for (;;) {
+    if (len == alloc && alloc < cap) {
+      size_t next = alloc * 2;
+      if (next > cap) next = cap;
+      uint8_t *grown = (uint8_t *)realloc(buf, next);
+      if (grown == NULL) {
+        free(buf);
+        mn_panic("mn_read_line: out of memory");
+      }
+      buf = grown;
+      alloc = next;
+    }
+    uint8_t b = 0;
+    ssize_t got = read((int)fd, &b, 1);
+    if (got < 0) {
+      if (errno == EINTR) continue;
+      int e = errno;
+      free(buf);
+      return mn_err(io_err_from_errno(e));
+    }
+    if (got == 0) break;
+    if (len >= cap) {
+      free(buf);
+      return mn_err((MnWord)&mn_static_too_large);
+    }
+    buf[len++] = b;
+    if (b == '\n') break;
+  }
+  MnWord s = mn_str_new((int64_t)(uintptr_t)buf, (int64_t)len);
+  free(buf);
+  return mn_ok(s);
+}
+
 MnWord mn_write_file(MnWord path_str, MnWord content_str) {
   char *path = str_to_cstr(path_str);
   FILE *f = fopen(path, "wb");

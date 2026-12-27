@@ -317,6 +317,7 @@ const EXTERN_BUILTIN: Record<string, string> = {
   mn_getenv: "getenv",
   mn_write: "write",
   mn_read_file: "read-file",
+  mn_read_line: "read-line",
   mn_write_file: "write-file",
   mn_exists: "exists",
   mn_rename: "rename",
@@ -1615,7 +1616,7 @@ function installBuiltins(env: Env): void {
     "ref", "deref",
     "map-new", "map-set", "map-get", "map-has", "map-keys",
     "Some", "Ok", "Err", "Cons",
-    "exit", "arg-count", "arg", "write", "read-file", "write-file",
+    "exit", "arg-count", "arg", "write", "read-file", "read-line", "write-file",
     "getenv", "exists", "rename",
     "isatty", "mtime", "cwd", "ensure-dir", "list-dir", "realpath", "now-ms", "remove", "is-dir",
     "spawn", "spawn-capture",
@@ -1908,6 +1909,11 @@ function applyBuiltin(
     case "read-file": {
       const path = new TextDecoder().decode((args[0] as { bytes: Uint8Array }).bytes);
       const r = host.readFile(path);
+      return r.ok ? resultOk(vStr(r.bytes)) : resultErr(r.error);
+    }
+    case "read-line": {
+      const fd = Number((args[0] as { value: bigint }).value);
+      const r = host.readLine(fd);
       return r.ok ? resultOk(vStr(r.bytes)) : resultErr(r.error);
     }
     case "f+":

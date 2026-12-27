@@ -458,6 +458,7 @@ A mutable buffer. The buffer is the first parameter. `!` marks the operations th
 | `write(fd, data)` | Write bytes. `Result Unit IoError`. |
 | `write-line(fd, data)` | Write bytes and a newline. |
 | `read-file(path)` | The contents of a file. |
+| `read-line(fd)` | The next line from a descriptor, keeping its trailing newline; `""` at EOF. `Result Str IoError`. |
 | `write-file(path, data)` | Replace a file's contents. |
 
 `IoError` is `NotFound`, `Permission`, `Exists`, `IsADirectory`, `NotADirectory`, `InvalidPath`, `TooLarge`, `Timeout`, `TlsVerifyFailed`, `Unsupported`, `TlsHandshakeFailed`, or `Other(Int)`.

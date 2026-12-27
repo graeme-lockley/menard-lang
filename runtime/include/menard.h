@@ -335,6 +335,7 @@ void mn_init(int argc, char **argv);
 MnWord mn_arg_count(void);
 MnWord mn_arg(MnWord i_tagged); /* → Str; panics if out of range */
 MnWord mn_read_file(MnWord path_str); /* → (Result Str IoError) */
+MnWord mn_read_line(MnWord fd_tagged); /* → (Result Str IoError); line keeps \n, EOF is "" */
 MnWord mn_write_file(MnWord path_str, MnWord content_str); /* → (Result Unit IoError) */
 _Noreturn void mn_exit(MnWord code_tagged);
 /* `(spawn argv)` — posix_spawn, inherited stdio and cwd, no PATH search.

@@ -642,6 +642,8 @@ let write-extern-decls!(m: BitSink, ma: Int) -> Unit {
   ; LIB-03: Char code point conversion (abs +155 .. +156)
   write-extern-decl!(m, func-type-idx-for-arity(1))
   write-extern-decl!(m, func-type-idx-for-arity(1))
+  ; TOOL-13: mn_read_line (abs +157)
+  write-extern-decl!(m, func-type-idx-for-arity(1))
 }
 
 ; mn_char_to_str, mn_sb_clear, mn_apply_3..8, mn_task_*, mn_tcp_*, mn_tls_*
@@ -1026,6 +1028,7 @@ let write-extern-vst-entries!(v: BitSink, num-strings: Int) -> Unit {
   ; LIB-03: Char code point conversion (abs +155 .. +156)
   write-record!(v, vst-code-entry, extern-char-code-abs(num-strings) :: str-byte-ops("mn_char_code"))
   write-record!(v, vst-code-entry, extern-char-from-code-abs(num-strings) :: str-byte-ops("mn_char_from_code"))
+  write-record!(v, vst-code-entry, extern-read-line-abs(num-strings) :: str-byte-ops("mn_read_line"))
 }
 
 let lfunc-list-length(fs: List LFunc) -> Int =

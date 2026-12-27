@@ -188,6 +188,7 @@ Unit closes are no-ops. The hermetic oracle excludes `tests/net` and
 |---|---|---|
 | `mn_write` | `Io.write` | `Result Unit IoError` |
 | `mn_read_file` | `Io.read-file` | `Result Str IoError` |
+| `mn_read_line` | `Io.read-line` | `Result Str IoError`; reads one line byte by byte on `fd`, keeps the trailing `\n`, returns `Ok("")` at EOF, caps at 1 MiB (`TooLarge`) |
 | `mn_write_file` | `Io.write-file` | `Result Unit IoError` |
 
 `IoError`: `NotFound`, `Permission`, `Exists`, `IsADirectory`, `NotADirectory`,
