@@ -4,7 +4,8 @@ Unsafe boundary and network policy for contributors and auditors. Disclosure,
 supported versions, and the high-level threat model are in the root
 [SECURITY.md](../SECURITY.md).
 
-CONC-03 owns TLS verify-by-default; CONC-04 owns HTTP limits and the DoS model.
+CONC-03 owns TLS verify-by-default; CONC-04 owns HTTP limits and the DoS model;
+CONC-16 owns HTTP connection admission and scheduler timer capacity.
 OTH-05 records them as standing policy. FFI bridge rules live in
 [design/ffi.md](design/ffi.md); the SQLite example is the proving ground under
 [examples/ffi/sqlite/](../examples/ffi/sqlite/).
@@ -71,9 +72,47 @@ Every public serve/request/read path takes a **relative millisecond deadline**
 (CONC-02). A stalled peer cannot hold a connection forever; timed-out I/O
 surfaces as `NetErr(Timeout)` (or the connection is dropped on the server).
 
+**Operational limits (CONC-16).** HTTP active connections are bounded by
+`Http.ServerConfig(conn-ms, limits, max-connections)`. The default
+`default-max-connections()` is **128**, and `default-server-config()` pairs it
+with the 30s deadline and default `Limits`.
+`serve-config(port, config, handler)` and
+`serve-on-config(listener, config, handler)` expose the configurable loop;
+existing `serve-*` entry points keep that default admission bound, and
+`Limits` stays unchanged. Values below one clamp to one.
+
+At capacity the accept loop **applies backpressure**: it parks on a scheduler
+wait-cell gate instead of accepting or writing a 503, so the kernel listen
+backlog queues excess connections. `Net.listen` requests a backlog of **128**;
+the kernel holds pending connections there until a slot frees or the peer gives
+up. Each admitted connection runs under a wrapper whose `defer` decrements the
+active count and wakes the accept loop on every exit — success, malformed
+request, read/write timeout, or cancellation. Active tasks and timers therefore
+stay bounded by `max-connections` (plus the finite OS backlog), and stalled
+clients cannot starve existing clients once their deadline releases a slot.
+
+Two process-wide ceilings remain honest limits:
+
+- **Net waiter table — 256 slots.** `runtime/src/net.c` caps parked socket
+  waiters at `MAX_NET_WAITERS 256`. The default 128 HTTP admission limit sits
+  below that ceiling, leaving headroom, but configuring `max-connections` above
+  256 or mixing many stalled HTTP connections with other parked sockets can
+  exhaust the table. That returns the typed `IoError.Other(ENOMEM)` (wrapped by
+  HTTP reads as `NetErr(Other(ENOMEM))`), not a panic; growing the net waiter
+  table is not part of CONC-16.
+- **Scheduler timer heap — dynamic growth.** Scheduler deadlines (process-wide
+  sleeps, joins, and HTTP/TLS I/O timeouts, not HTTP-only) live in a
+  heap-allocated `MnTimer` array in `runtime/src/task.c`. `timer_reserve` doubles
+  capacity through `realloc` before `timer_arm` inserts, so ordinary capacity no
+  longer panics at the old fixed 256 entries. A failed `realloc` remains a hard
+  OOM `mn_panic("mn_task: timer table full")` because there is no recovery path
+  without a timer slot. The host interpreter grows its timer list dynamically
+  too, so both hosts agree past 256 concurrent timers.
+
 The DoS model is: reject oversized request-line / header / body traffic early,
-bound header cardinality, and bound wall time with deadlines — not infinite
-buffering of untrusted peers.
+bound header cardinality, bound wall time with deadlines, and bound active
+connections with backpressure — not infinite buffering, unbounded task growth,
+or an unbounded timer table for untrusted peers.
 
 ## TLS policy (`std/net`)
 

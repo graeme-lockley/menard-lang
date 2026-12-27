@@ -67,6 +67,22 @@ Public façade: `stdlib/task.mnd` (no `extern`; wraps `std/sched`).
 | `mn_task_defer_push` | `Sched.defer-push` | Push zero-arg cleanup closure |
 | `mn_task_defer_leave` | `Sched.defer-leave` | Run LIFO cleanups for current depth |
 
+**Timer heap capacity (CONC-16).** Scheduler deadlines are process-wide (any
+`sleep-ms` / `join-timeout` / socket or TLS timeout waiter, not HTTP-only) and
+live in a heap-allocated `MnTimer` array in `runtime/src/task.c`. When
+`timer_arm` finds the table full, `timer_reserve` doubles capacity through
+`realloc` before inserting; the existing heap remove/fire/delay operations use
+the same dynamic array. There is no fixed 256-entry cap and ordinary capacity
+growth never panics. A failed `realloc` remains a hard OOM
+`mn_panic("mn_task: timer table full")` because there is no recovery path
+without a timer slot. The host interpreter (`host/src/interp/task.ts`) already
+grows its timer list dynamically, so both hosts agree past 256 concurrent
+timers (`tests/task/timers.mnd`).
+
+The separate net waiter table in `runtime/src/net.c` is still fixed at
+`MAX_NET_WAITERS 256`; exhausting it returns typed `IoError.Other(ENOMEM)`, not
+a panic.
+
 ### Float runtime (LIB-01 — internal, not Platform API)
 
 `stdlib/float.mnd` is runtime-bearing but not a seam module: it declares no

@@ -531,13 +531,18 @@ Menard HTTP/1.1 (request line + headers + Content-Length body; no chunked encodi
 
 **Deadlines.** Relative milliseconds (CONC-02). `serve` / `request` / `read-request` use a 30s default; `serve-timeout` / `request-timeout` / `read-request-timeout` take an explicit budget; `serve-timeout-limits` / `request-timeout-limits` / `read-request-timeout-limits` also take `Limits`. Public request-reading paths enforce `Limits` during accumulation (header block measured through `\r\n\r\n` only). `serve-on(listener, …)` runs the accept loop on an already-bound socket (use with `listen(0)` + `local-port`).
 
+**Admission** (`ServerConfig(conn-ms, limits, max-connections)`, CONC-16). `default-server-config()` is the 30s deadline, default `Limits`, and `default-max-connections()` = **128**. Values below one clamp to one. `serve-config(port, config, handler)` and `serve-on-config(listener, config, handler)` run the configurable accept loop; existing `serve` / `serve-timeout` / `serve-timeout-limits` / `serve-on` delegate with the default max-connections, so `Limits` and existing call sites are unchanged. At capacity the loop **applies backpressure** — it parks on a scheduler wait-cell gate and lets the kernel listen backlog (128 requested by `Net.listen`) hold excess connections — rather than rejecting with 503. Each admitted connection wrapper releases its slot through `defer` on success, malformed input, timeout, and cancellation. The default 128 sits below the runtime's 256 net-waiter slots; mixing more parked sockets than that returns typed `IoError.Other(ENOMEM)` (HTTP `NetErr(Other(ENOMEM))`), not a panic. Scheduler timers grow dynamically, so sleep/deadline users past 256 concurrent timers do not panic (see [runtime-abi.md](runtime-abi.md)).
+
 | Name | |
 | --- | --- |
-| `Request` / `Response` / `Method` / `HttpError` / `Limits` | Core types. `HttpError` includes `BadRequest`, `HeaderLimit`, `BodyLimit`, `Incomplete`, `Closed`, `NetErr`. |
+| `Request` / `Response` / `Method` / `HttpError` / `Limits` / `ServerConfig` | Core types. `HttpError` includes `BadRequest`, `HeaderLimit`, `BodyLimit`, `Incomplete`, `Closed`, `NetErr`. `ServerConfig` carries `conn-ms`, `limits`, `max-connections`. |
 | `default-limits()` | 8 KiB / 64 KiB / 100 headers / 8 MiB. |
+| `default-max-connections()` | `128` active connections per server. |
+| `default-server-config()` | 30s deadline + default `Limits` + 128 connections. |
 | `read-request` / `read-request-timeout` / `read-request-timeout-limits` | Per-connection request read (default or explicit relative-ms deadline + `Limits`). |
 | `write-response` | Per-connection response write. |
-| `serve` / `serve-timeout` / `serve-timeout-limits` / `serve-on` | Accept loop under `Task.scope`. |
+| `serve-config` / `serve-on-config` | Admission-gated accept loop under `Task.scope` (port or already-bound listener + `ServerConfig`). |
+| `serve` / `serve-timeout` / `serve-timeout-limits` / `serve-on` | Accept loop under `Task.scope`; delegate with `default-server-config()` / default max-connections. |
 | `request` / `request-timeout` / `request-timeout-limits` | One-shot client (default or explicit deadline). |
 | `Rest.ok-json` / `not-found` / `path-segments` / `json-body` | REST helpers. |
 
