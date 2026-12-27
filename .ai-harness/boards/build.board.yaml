@@ -107,9 +107,10 @@ columns:
       escalation:
         - { attempts: 3, model: fast, description: "Three fast attempts before escalating." }
         - { attempts: 1, model: reasoning, description: "One reasoning attempt when the fast model is stuck." }
-    # Cheap checks first, so a missing footer or an unclosed issue fails in seconds,
-    # not after a ten-minute build. The fixup gate formats and stamps facts.sha before
-    # clean-tree so mechanical edits never bounce the card.
+    # Cheap checks first, so a missing footer, an unticked Tasks box or an unclosed issue
+    # fails in seconds, not after a ten-minute build. The `done` card gate runs with the
+    # cheap checks, before anything compiles. The fixup gate formats and stamps facts.sha
+    # before clean-tree so mechanical edits never bounce the card.
     gates:
       - id: not-main
         type: command
@@ -146,6 +147,12 @@ columns:
         description: "A card with an `issue` has a commit saying `Closes #<issue>`, so landing closes it."
         run: bash .ai-harness/gates/closes-issue.sh
         timeout: 30s
+      - id: done
+        type: card
+        description: "The card records its Work log section and every Tasks box is ticked."
+        require:
+          sections: [Work log]
+          checklists: [Tasks]
       - id: fmt-check
         type: command
         description: "Every .mnd under src/, stdlib/, examples/ and tests/ is in canonical style."
@@ -191,12 +198,6 @@ columns:
         description: "The card branch tip is on `origin`, so a later column can release the workspace."
         run: bash .ai-harness/gates/push-branch.sh
         timeout: 2m
-      - id: done
-        type: card
-        description: "The card records its Work log section and every Tasks box is ticked."
-        require:
-          sections: [Work log]
-          checklists: [Tasks]
     publish:
       type: keep
       description: "Keep: the card moves to `published` and nothing is landed."

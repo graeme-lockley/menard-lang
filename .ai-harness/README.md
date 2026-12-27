@@ -93,9 +93,10 @@ needs from git must already be on `origin/<facts.branch>`.
 
 Build's gates are the repo's own checks, cheap ones first: not-main, has-commits, fixup
 (mechanically formats the `.mnd` files the branch changed and stamps `facts.sha`), clean-tree,
-card-commits, facts-sha, closes-issue, `make fmt-check`, `make typecheck`,
-`make decisions-nav-check`, a cold `make`, `make test`, `make memory-checks`, `./mn test`,
-`make check-fixed-point` (skipped only when the diff is docs or harness definitions), push.
+card-commits, facts-sha, closes-issue, `done` (card: Work log present and every Tasks box
+ticked), `make fmt-check`, `make typecheck`, `make decisions-nav-check`, a cold `make`,
+`make test`, `make memory-checks`, `native-test` (`./mn test`), `make check-fixed-point`
+(skipped only when the diff is docs or harness definitions), push.
 Build is parallel (WIP 5): one gate run is about 10–15 minutes. `rebase` (WIP 3) and `review`
 (WIP 5) are parallel too because they are cheap and read-only, so cards do not queue behind a
 long build.
