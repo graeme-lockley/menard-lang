@@ -2,6 +2,8 @@
 
 A small, statically typed language with closures, pattern matching, and a precise garbage collector. Programs compile to LLVM bitcode. The compiler is written in Menard.
 
+The one-page syntax and library cheat sheet is [docs/reference.md](docs/reference.md). Exact build/test commands, traps, a repo map and the language-change checklist are in [AGENTS.md](AGENTS.md); contribution pointers are in [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ```
 import std/int as Int
 import std/list as List
