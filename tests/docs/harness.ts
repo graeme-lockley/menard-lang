@@ -23,6 +23,18 @@ export function fences(md: string): Fence[] {
   }));
 }
 
+export function expectClassifiedFences(markdown: string): Fence[] {
+  const blocks = fences(markdown);
+  for (const block of blocks) {
+    if (block.lang === "bash") continue;
+    expect(["menard", "menard-fragment"]).toContain(block.lang);
+    if (/\blet\s+main\b/.test(block.body)) {
+      expect(block.lang).toBe("menard");
+    }
+  }
+  return blocks;
+}
+
 export function stripFences(md: string): string {
   return md.replace(/^```[^\n`]*\n[\s\S]*?^```$/gm, "");
 }

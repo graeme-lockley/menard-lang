@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   checkLinks,
+  expectClassifiedFences,
   expectCompiles,
   expectMainOutput,
   fences,
@@ -18,21 +19,11 @@ const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
 const spec = readFileSync(join(root, "docs/menard-spec.md"), "utf8");
 
 describe("docs/reference.md snippets, tables and links", () => {
-  test("every non-bash fenced block is marked menard or menard-fragment", () => {
-    for (const [name, text] of [
-      ["docs/reference.md", reference],
-      ["AGENTS.md", agents],
-    ] as const) {
-      for (const block of fences(text)) {
-        if (block.lang === "bash") continue;
-        expect(["menard", "menard-fragment"]).toContain(block.lang);
-        if (/\blet\s+main\b/.test(block.body)) {
-          expect(block.lang).toBe("menard");
-        }
-      }
-    }
+  test("every non-bash fence is menard or menard-fragment", () => {
+    expectClassifiedFences(reference);
+    expectClassifiedFences(agents);
 
-    const blocks = fences(reference);
+    const blocks = expectClassifiedFences(reference);
     expect(blocks.length).toBeGreaterThan(0);
     expect(blocks.some((b) => b.lang === "menard")).toBe(true);
     expect(blocks.some((b) => b.lang === "menard-fragment")).toBe(true);

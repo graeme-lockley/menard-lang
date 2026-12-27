@@ -22,9 +22,9 @@ Bootstrap host dependencies once with `(cd host && bun install --frozen-lockfile
 
 ## Top traps
 
-- **Operators need spaces.** `1+2` is one identifier (an unbound variable);
-  write `1 + 2`. `?` needs a space before it and a delimiter after it; `??`
-  needs whitespace on both sides.
+- **Operators need spaces.** `1+2` is a parse error and `n+1` is one
+  identifier (an unbound variable); write `1 + 2`. `?` needs a space before
+  it and a delimiter after it; `??` needs whitespace on both sides.
 - **`;` is a comment.** It runs to the end of the line, not a statement
   separator.
 - **Nullary constructors are values, no `()`.** Write `None` and `Red`, not a
