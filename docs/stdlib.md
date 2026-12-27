@@ -369,21 +369,57 @@ Paths come first. These are questions and actions on the filesystem, not values 
 
 `import std/time`
 
-Wall clock, durations, civil time with fixed UTC offsets (no IANA zones), and
-minimal ISO-8601. The OS clock is the only seam call (`now-ms`).
+Wall clock, durations, civil time, and calendar helpers with fixed UTC offsets.
+Offsets are fixed minutes east of UTC: there is no IANA zone database, no DST
+handling, and no time-zone conversion is implied. The OS clock is the only
+seam call (`now-ms`).
 
-| Name | |
+| Function | |
 | --- | --- |
 | `now-ms()` | Wall-clock milliseconds since the Unix epoch. |
 | `now()` | The current `Instant`. |
-| `from-posix-ms(ms)` / `to-posix-ms(t)` | Instant ↔ epoch ms. |
-| `of-millis` / `of-seconds` / `of-minutes` / `of-hours` / `of-days` | Build a `Duration`. |
+| `from-posix-ms(ms)` | `Instant` from epoch milliseconds. |
+| `to-posix-ms(t)` | Epoch milliseconds of an instant. |
+| `of-millis(n)` | `Duration` of n milliseconds. |
+| `of-seconds(n)` | `Duration` of n seconds. |
+| `of-minutes(n)` | `Duration` of n minutes. |
+| `of-hours(n)` | `Duration` of n hours. |
+| `of-days(n)` | `Duration` of n days. |
 | `duration-ms(d)` | Milliseconds in a duration. |
-| `add` / `sub` / `diff` | Combine instants and durations. |
-| `compare-instant` / `compare-duration` | Ordering. |
-| `utc()` / `fixed-offset(mins)` / `offset-minutes(o)` | Fixed offsets (east-positive). |
-| `to-datetime` / `from-datetime` | Instant ↔ civil `DateTime`. |
-| `format` / `parse` | ISO-8601 with `Z` or `±HH:MM`. |
+| `add(t, d)` | Instant plus duration. |
+| `sub(t, d)` | Instant minus duration. |
+| `diff(a, b)` | Duration from `b` to `a`. |
+| `compare-instant(a, b)` | Order two instants. |
+| `compare-duration(a, b)` | Order two durations. |
+| `utc()` | Zero fixed offset. |
+| `fixed-offset(mins)` | Fixed offset mins east of UTC. |
+| `offset-minutes(o)` | Minutes east of UTC. |
+| `to-datetime(t, o)` | Civil `DateTime` in offset `o`. |
+| `from-datetime(dt)` | Instant from a civil `DateTime` and its offset. |
+| `add-days(dt, n)` | Add n civil days, preserving time fields and offset. |
+| `add-hours(dt, n)` | Add n hours (may roll the date), preserving the fixed offset. |
+| `add-months(dt, n)` | Add n calendar months, clamping the day to the target month's length (leap-aware). |
+| `day-of-week(dt)` | ISO-8601 weekday, `1` = Monday … `7` = Sunday. |
+| `start-of-day(dt)` | Same date and offset with time fields zeroed. |
+| `format(t, o)` | Emit `YYYY-MM-DDTHH:MM:SS.mmm` followed by `Z` or `±HH:MM`. |
+| `parse(s)` | `Result Instant TimeError`; accepts only the grammar below. |
+
+Types: `Instant` (epoch milliseconds), `Duration`, `Offset` (fixed minutes),
+`DateTime` (civil fields plus fixed `Offset`).
+
+`TimeError` is closed: `InvalidFormat`, `InvalidDate`, `InvalidTime`, or
+`InvalidOffset`. `InvalidFormat` covers syntax, separators, digits, and trailing
+junk; `InvalidDate` covers impossible proleptic Gregorian dates (for example
+`2021-02-29`, month `13`, day `32`); `InvalidTime` covers hour/minute/second
+outside their ranges; `InvalidOffset` covers offset hours outside `0…23` or
+minutes outside `0…59`.
+
+The grammar is exactly `YYYY-MM-DDTHH:MM:SS.mmm` followed by `Z` or `±HH:MM`:
+proleptic Gregorian dates, years `0000`–`9999`, millisecond precision, and no
+other variants. `+00:00` parses to UTC but `format` emits `Z`. `format(t, o)`
+emits that grammar for offsets within `±23:59`. Fixed offsets are not zones:
+there is no IANA zone database or DST handling, and no time-zone conversion is
+implied.
 
 ## Path
 

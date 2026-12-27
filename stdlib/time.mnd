@@ -1,5 +1,9 @@
-; Wall clock, durations, civil time with fixed offsets, and minimal ISO-8601.
-; IANA zone names are out of scope. “Clock” apps are examples on this API.
+; Wall clock, durations, civil time, and calendar helpers in fixed UTC offsets.
+; Offsets are fixed minutes east of UTC: there is no IANA zone database, no
+; DST handling, and no time-zone conversion is implied. `format` emits and
+; `parse` accepts exactly `YYYY-MM-DDTHH:MM:SS.mmm` followed by `Z` or
+; `±HH:MM` (proleptic Gregorian, years 0000–9999, millisecond precision, no
+; other ISO-8601 variants).
 ; @module std/time
 ; @stable
 import std/string as String

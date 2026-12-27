@@ -166,6 +166,12 @@ describe("guide snippets and truth", () => {
         marker: 'defer println("outer")',
         output: "body\ninner\nouter\n",
       },
+      {
+        name: "calendar",
+        marker: "add-months(jan31, 1)",
+        output:
+          "2024-02-29T12:00:00.000Z\n4\n1970-01-01T00:00:00.000Z\n",
+      },
     ];
     const used = new Set<string>();
     let mainCount = 0;

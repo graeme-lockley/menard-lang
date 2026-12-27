@@ -510,9 +510,27 @@ literals: `Char.is-digit('5')`, `Char.to-upper('q')`.
 
 `std/path` is pure POSIX path and URL-shaped string helpers (`join`,
 `normalize`, `parse-url`). `std/json` encodes and decodes a dedicated `Json`
-ADT. `std/time` is wall clock, durations, and civil time with fixed UTC
-offsets — the OS clock is `Time.now-ms()`; filesystem `mtime` stays on
-`std/fs`.
+ADT. `std/time` is wall clock, durations, civil time, and calendar helpers with
+fixed UTC offsets — the OS clock is `Time.now-ms()`; filesystem `mtime` stays on
+`std/fs`. Offsets are fixed: there is no IANA zone database, DST handling, or
+time-zone conversion.
+
+```menard
+import std/time
+
+let main() -> Int {
+  let jan31 = DateTime(2024, 1, 31, 12, 0, 0, 0, utc())
+  let feb = add-months(jan31, 1)
+  println(format(from-datetime(feb), feb.offset))
+  println(day-of-week(feb))
+  println(format(from-posix-ms(0), utc()))
+  0
+}
+```
+
+January 31 plus one month clamps to February 29 in leap year 2024 (February 28
+otherwise); the weekday is ISO-8601 (Thursday is 4), and the formatted instant
+follows the exact grammar `YYYY-MM-DDTHH:MM:SS.mmmZ` or `±HH:MM`.
 
 The functions are listed in [stdlib.md](stdlib.md). The Runtime ABI catalogue
 is [runtime-abi.md](runtime-abi.md).
