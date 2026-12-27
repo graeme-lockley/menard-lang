@@ -1455,6 +1455,7 @@ close operations are inert.
 | `std/char` | `@stable` | `to-code`, `from-code`, `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
 | `std/int` | `@stable` | `from-str`, `to-float` |
 | `std/float` | `@stable` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
+| `std/random` | `@stable` | `Random` handle, `seed`, `int`, `int-between`, `float`, `bool`, `choice`, `shuffle` (pure Menard, not for cryptography) |
 | `std/string-buffer` | `@stable` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
 | `std/result` | `@stable` | `map`, `and-then`, `map2`, `map3`, `map4`, `map5`, `map-error`, `to-maybe`, `from-maybe` |
 | `std/maybe` | `@stable` | `map`, `and-then`, `map2`, `map3`, `map4`, `map5` |

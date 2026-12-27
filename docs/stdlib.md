@@ -16,7 +16,7 @@ shortest-round-trip spelling from that table: `1.0`, `0.1`, `1e+21`, `nan`, `inf
 
 Every library module declares one tier in its header comment:
 
-- **Stable:** `std/basics`, `std/maybe`, `std/result`, `std/list`, `std/map`, `std/set`, `std/tuple`, `std/string`, `std/string-buffer`, `std/char`, `std/int`, `std/float`, `std/io`, `std/fs`, `std/time`, `std/path`, `std/json`, `std/proc`, `std/sys`, `std/console`, `std/cli`, `std/test`.
+- **Stable:** `std/basics`, `std/maybe`, `std/result`, `std/list`, `std/map`, `std/set`, `std/tuple`, `std/string`, `std/string-buffer`, `std/char`, `std/int`, `std/float`, `std/random`, `std/io`, `std/fs`, `std/time`, `std/path`, `std/json`, `std/proc`, `std/sys`, `std/console`, `std/cli`, `std/test`.
   Its signature and behaviour are promised.
 - **Experimental:** `std/task`, `std/actor`, `std/supervisor`, `std/net`, `std/http`, `std/rest`.
   Its surface may change.
@@ -430,6 +430,28 @@ larger 63-bit values (the extremes map to `±4611686018427388000.0`); it is pure
 Menard with no new runtime intrinsic. `Float.to-int` truncates toward zero and
 returns `None` outside the 63-bit range. `std/int` imports `std/float`, never
 the reverse. See the [Int section](#int) for the other direction.
+
+## Random
+
+`import std/random as Random`
+
+Deterministic SplitMix64 pseudorandom numbers with an explicit `Random` handle.
+The module is pure Menard (no runtime, `extern`, or OS entropy) and is **not
+for cryptography**. Each handle carries its own four-limb state in `Ref`
+cells; every draw advances only that handle. Two handles from the same seed
+produce identical draws.
+
+`seed(n)` takes a signed 63-bit seed and sign-extends it to 64 bits.
+
+| Function | |
+| --- | --- |
+| `seed(n)` | A fresh `Random` handle seeded with `n`. |
+| `int(rng)` | The next signed 63-bit integer draw, bits 63..1. |
+| `int-between(lo, hi, rng)` | The next integer in `[lo, hi]`, inclusive, by rejection sampling over bits 63..2. Panics on `lo > hi` or when `hi - lo + 1` overflows a positive `Int`. |
+| `float(rng)` | The next `Float` in `[0, 1)`, from the top 53 bits: `f / 9007199254740992.0`. |
+| `bool(rng)` | The next `Bool`, bit 63 of the 64-bit output. |
+| `choice(xs, rng)` | One element of `xs` chosen by rejection sampling. Panics on an empty list. |
+| `shuffle(xs, rng)` | A new list in descending Fisher-Yates order; `xs` is untouched. |
 
 ## StringBuffer
 

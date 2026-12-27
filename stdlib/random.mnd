@@ -1,0 +1,227 @@
+; Deterministic seeded pseudorandom numbers (SplitMix64) with an explicit handle.
+; Pure Menard: no runtime operations, no extern, and no OS entropy.
+; Not for cryptography.
+; @module std/random
+; @stable
+import std/int as Int
+import std/list as List
+
+; A SplitMix64 cursor: four little-endian 16-bit unsigned limbs in Ref cells.
+; Every draw advances the handle. Fields are Ref, so it is neither showable
+; nor orderable.
+pub record Random {
+  l0: Ref Int
+  l1: Ref Int
+  l2: Ref Int
+  l3: Ref Int
+}
+
+; One normalized 16-bit limb of n (mod 65536, in 0..65535).
+let low-limb(n: Int) -> Int {
+  let r = n % 65536
+  if (r < 0) -> r + 65536 | r
+}
+
+; A fresh handle for the signed 63-bit seed n, sign-extended to 64 bits.
+; @test int(seed(0)) => -1076267828525472041
+; @test int(seed(1)) => (Int.from-str("-3997763847254364576") ?? 0)
+; @test int(seed(42)) => (Int.from-str("-2383643270477138102") ?? 0)
+pub let seed(n: Int) -> Random {
+  let a0 = low-limb(n)
+  let q1 = (n - a0) / 65536
+  let a1 = low-limb(q1)
+  let q2 = (q1 - a1) / 65536
+  let a2 = low-limb(q2)
+  let q3 = (q2 - a2) / 65536
+  let a3 = low-limb(q3)
+  Random(ref(a0), ref(a1), ref(a2), ref(a3))
+}
+
+; 2^n for 0 <= n <= 15.
+let pow2(n: Int) -> Int =
+  loop (i = 0, p = 1)
+    if (i >= n) -> p | recur(i + 1, p * 2)
+
+; Limb i of a 64-bit limb tuple, or 0 past the top.
+let limb-at(i: Int, a: Int, b: Int, c: Int, d: Int) -> Int =
+  if (i == 0) -> a | if (i == 1) -> b | if (i == 2) -> c | if (i == 3) -> d | 0
+
+; Logical right shift of a 64-bit limb tuple by k bits (0..63).
+let shift-right-64(a: Int, b: Int, c: Int, d: Int, k: Int) -> Int * Int * Int * Int {
+  let word = k / 16
+  let bits = k % 16
+  let p = pow2(bits)
+  let factor = 65536 / p
+  let r0 = limb-at(word, a, b, c, d) / p + (limb-at(word + 1, a, b, c, d) % p) * factor
+  let r1 = limb-at(word + 1, a, b, c, d) / p + (limb-at(word + 2, a, b, c, d) % p) * factor
+  let r2 = limb-at(word + 2, a, b, c, d) / p + (limb-at(word + 3, a, b, c, d) % p) * factor
+  let r3 = limb-at(word + 3, a, b, c, d) / p + (limb-at(word + 4, a, b, c, d) % p) * factor
+  (r0, r1, r2, r3)
+}
+
+; XOR of two 16-bit limbs through an arithmetic bit loop.
+let xor16(a: Int, b: Int) -> Int =
+  loop (x = a, y = b, bit = 1, acc = 0)
+    if (x == 0 && y == 0) -> acc |
+    if ((x % 2) != (y % 2)) -> recur(x / 2, y / 2, bit * 2, acc + bit) |
+    recur(x / 2, y / 2, bit * 2, acc)
+
+; Limb-wise XOR of two 64-bit limb tuples.
+let xor-64(a0: Int, a1: Int, a2: Int, a3: Int, b0: Int, b1: Int, b2: Int, b3: Int) -> Int * Int * Int * Int =
+  (xor16(a0, b0), xor16(a1, b1), xor16(a2, b2), xor16(a3, b3))
+
+; Low 64 bits of the product of two 64-bit limb tuples.
+let mul-64(a0: Int, a1: Int, a2: Int, a3: Int, b0: Int, b1: Int, b2: Int, b3: Int) -> Int * Int * Int * Int {
+  let t0 = a0 * b0
+  let r0 = t0 % 65536
+  let c1 = t0 / 65536
+  let t1 = c1 + a0 * b1 + a1 * b0
+  let r1 = t1 % 65536
+  let c2 = t1 / 65536
+  let t2 = c2 + a0 * b2 + a1 * b1 + a2 * b0
+  let r2 = t2 % 65536
+  let c3 = t2 / 65536
+  let t3 = c3 + a0 * b3 + a1 * b2 + a2 * b1 + a3 * b0
+  let r3 = t3 % 65536
+  (r0, r1, r2, r3)
+}
+
+; Advance the state by gamma and return the SplitMix64 output limbs z.
+let next-limbs(rng: Random) -> Int * Int * Int * Int {
+  let s0 = deref(rng.l0) + 31765
+  let r0 = s0 % 65536
+  let c0 = s0 / 65536
+  set!(rng.l0, r0)
+  let s1 = deref(rng.l1) + 32586 + c0
+  let r1 = s1 % 65536
+  let c1 = s1 / 65536
+  set!(rng.l1, r1)
+  let s2 = deref(rng.l2) + 31161 + c1
+  let r2 = s2 % 65536
+  let c2 = s2 / 65536
+  set!(rng.l2, r2)
+  let s3 = deref(rng.l3) + 40503 + c2
+  let r3 = s3 % 65536
+  set!(rng.l3, r3)
+  let a = shift-right-64(r0, r1, r2, r3, 30)
+  let x = xor-64(r0, r1, r2, r3, a.1, a.2, a.3, a.4)
+  let m = mul-64(x.1, x.2, x.3, x.4, 58809, 7396, 18285, 48984)
+  let b = shift-right-64(m.1, m.2, m.3, m.4, 27)
+  let y = xor-64(m.1, m.2, m.3, m.4, b.1, b.2, b.3, b.4)
+  let n = mul-64(y.1, y.2, y.3, y.4, 4587, 4913, 18875, 38096)
+  let d = shift-right-64(n.1, n.2, n.3, n.4, 31)
+  xor-64(n.1, n.2, n.3, n.4, d.1, d.2, d.3, d.4)
+}
+
+; Signed 63-bit projection of z: bits 63..1 as two's complement.
+let int-of-z(z0: Int, z1: Int, z2: Int, z3: Int) -> Int {
+  let w = shift-right-64(z0, z1, z2, z3, 1)
+  let high = w.4 / 16384
+  let lo = w.1 + w.2 * 65536 + w.3 * 4294967296 + (w.4 % 16384) * 281474976710656
+  let two62 = 281474976710656 * 16384
+  if (high == 1) -> lo - two62 | lo
+}
+
+; Nonnegative 62-bit projection of z: bits 63..2.
+let u62-of-z(z0: Int, z1: Int, z2: Int, z3: Int) -> Int {
+  let w = shift-right-64(z0, z1, z2, z3, 2)
+  w.1 + w.2 * 65536 + w.3 * 4294967296 + w.4 * 281474976710656
+}
+
+; Rejection-sampled draw modulo positive width, using the top 62 bits.
+let draw-mod(rng: Random, width: Int) -> Int {
+  let max = 281474976710656 * 16384 - 1
+  let limit = (max / width) * width
+  let z = next-limbs(rng)
+  let u = u62-of-z(z.1, z.2, z.3, z.4)
+  if (u < limit) -> u % width | draw-mod(rng, width)
+}
+
+; The next signed 63-bit integer draw, in [-2^62, 2^62 - 1].
+; @test int(seed(0)) => -1076267828525472041
+; @test int(seed(1)) => (Int.from-str("-3997763847254364576") ?? 0)
+; @test int(seed(42)) => (Int.from-str("-2383643270477138102") ?? 0)
+pub let int(rng: Random) -> Int {
+  let z = next-limbs(rng)
+  int-of-z(z.1, z.2, z.3, z.4)
+}
+
+; The next integer in [lo, hi], inclusive, by rejection sampling.
+; Panics on an empty range (lo > hi) or a width that overflows a positive Int.
+; @test int-between(0, 9, seed(0)) => 3
+; @test int-between(0, 9, seed(1)) => 6
+; @test int-between(0, 9, seed(42)) => 3
+pub let int-between(lo: Int, hi: Int, rng: Random) -> Int {
+  if (lo > hi) -> panic("Random.int-between: empty range") |
+  {
+    let width = hi - lo + 1
+    if (width <= 0) -> panic("Random.int-between: range too large") |
+    lo + draw-mod(rng, width)
+  }
+}
+
+; The next Float in [0, 1), from the top 53 bits of z.
+; @test float(seed(0)) => 0.8833108082136426
+; @test float(seed(1)) => 0.5665615751722809
+; @test float(seed(42)) => 0.7415648787718233
+pub let float(rng: Random) -> Float {
+  let z = next-limbs(rng)
+  let w = shift-right-64(z.1, z.2, z.3, z.4, 11)
+  let u = w.1 + w.2 * 65536 + w.3 * 4294967296 + w.4 * 281474976710656
+  f/(Int.to-float(u), 9007199254740992.0)
+}
+
+; The next Bool, from bit 63 of z.
+; @test bool(seed(0)) => true
+; @test bool(seed(1)) => true
+; @test bool(seed(42)) => true
+pub let bool(rng: Random) -> Bool {
+  let z = next-limbs(rng)
+  z.4 >= 32768
+}
+
+; One element chosen from a non-empty list by rejection sampling.
+; Panics on an empty list.
+; @test choice([10, 20, 30, 40], seed(0)) => 40
+; @test choice([10, 20, 30, 40], seed(1)) => 10
+; @test choice([10, 20, 30, 40], seed(42)) => 20
+pub let choice[a](xs: List a, rng: Random) -> a {
+  let n = List.length(xs)
+  if (n == 0) -> panic("Random.choice: empty list") |
+  match (List.nth(draw-mod(rng, n), xs))
+    | Some(v) -> v
+    | None -> panic("Random.choice: empty list")
+}
+
+; Replace the element at i in xs, leaving xs unchanged.
+let set-at[a](i: Int, v: a, xs: List a) -> List a =
+  match (xs)
+    | [] -> []
+    | h :: t ->
+      if (i <= 0) -> v :: t | h :: set-at(i - 1, v, t)
+
+; Swap positions i and j in xs, leaving xs unchanged.
+let swap-at[a](i: Int, j: Int, xs: List a) -> List a =
+  match (List.nth(i, xs))
+    | None -> xs
+    | Some(vi) ->
+      match (List.nth(j, xs))
+        | None -> xs
+        | Some(vj) -> set-at(j, vi, set-at(i, vj, xs))
+
+; Descending Fisher-Yates over i = n - 1 .. 1.
+let shuffle-loop[a](n: Int, xs: List a, rng: Random) -> List a =
+  loop (i = n - 1, cur = xs)
+    if (i <= 0) -> cur |
+    {
+      let j = draw-mod(rng, i + 1)
+      recur(i - 1, swap-at(j, i, cur))
+    }
+
+; A new list with the elements of xs in Fisher-Yates shuffled order.
+; Length and multiset are preserved; xs itself is untouched.
+; @test shuffle([1, 2, 3, 4, 5], seed(0)) => [1, 3, 5, 2, 4]
+; @test shuffle([1, 2, 3, 4, 5], seed(1)) => [3, 1, 4, 5, 2]
+; @test shuffle([1, 2, 3, 4, 5], seed(42)) => [5, 3, 2, 1, 4]
+pub let shuffle[a](xs: List a, rng: Random) -> List a =
+  shuffle-loop(List.length(xs), xs, rng)

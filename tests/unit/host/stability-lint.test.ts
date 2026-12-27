@@ -35,6 +35,7 @@ const EXPECTED_TIERS: Record<string, Tier> = {
   "std/char": "stable",
   "std/int": "stable",
   "std/float": "stable",
+  "std/random": "stable",
   "std/io": "stable",
   "std/fs": "stable",
   "std/time": "stable",
@@ -73,6 +74,7 @@ const MODULE_HEADINGS: Record<string, string> = {
   "std/char": "Char",
   "std/int": "Int",
   "std/float": "Float",
+  "std/random": "Random",
   "std/io": "Io",
   "std/fs": "Fs",
   "std/time": "Time",
@@ -185,7 +187,7 @@ function temporaryRoot(): string {
 describe("stdlib stability tiers", () => {
   test("every stdlib module declares one tier matching the tier table", () => {
     expect(STABILITY_TIERS).toEqual(EXPECTED_TIERS);
-    expect(entries.filter(([, tier]) => tier === "stable")).toHaveLength(22);
+    expect(entries.filter(([, tier]) => tier === "stable")).toHaveLength(23);
     expect(entries.filter(([, tier]) => tier === "experimental")).toHaveLength(
       6,
     );
@@ -204,7 +206,7 @@ describe("stdlib stability tiers", () => {
       expect(live.get(module)).toBe(tier);
       counts[tier]++;
     }
-    expect(counts).toEqual({ stable: 22, experimental: 6, internal: 1 });
+    expect(counts).toEqual({ stable: 23, experimental: 6, internal: 1 });
 
     const stdlibMd = readFileSync(join(ROOT, "docs/stdlib.md"), "utf8");
     const groups = docsGroups(stdlibMd);
@@ -276,7 +278,7 @@ describe("stdlib stability tiers", () => {
       .split("\n")
       .map((line) => line.trim())
       .filter((line) => line.startsWith("| `std/"));
-    expect(specRows).toHaveLength(29);
+    expect(specRows).toHaveLength(30);
 
     const rows = new Map<string, string>();
     for (const line of specRows) {

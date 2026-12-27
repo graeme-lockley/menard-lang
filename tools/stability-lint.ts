@@ -36,6 +36,7 @@ export const STABILITY_TIERS: Readonly<Record<string, StabilityTier>> = {
   "std/char": "stable",
   "std/int": "stable",
   "std/float": "stable",
+  "std/random": "stable",
   "std/io": "stable",
   "std/fs": "stable",
   "std/time": "stable",
