@@ -1,11 +1,26 @@
-; Floats are bytes objects. -0.0 stays distinct from 0.0.
-; Run with: `./mn run examples/float-ops.mnd`
-let main() -> Unit {
-  println(-0.0)
-  println(0.0)
-  println(f+(-0.0, 0.0))
-  println(f+(1.5, 2.5))
-  println(f-(1.0, 2.5))
-  println(f*(1.5, 2.0))
-  println(f/(7.5, 2.5))
+; Floats use the total order, strict parsing, canonical text and IEEE math of
+; std/float. Run with: `./mn run examples/float-ops.mnd`
+import std/float as Float
+import std/int as Int
+
+let main() -> Int {
+  println(Float.to-str(-0.0))
+  println(Float.to-str(0.0))
+  println(Float.to-str(f+(-0.0, 0.0)))
+  println(Float.to-str(f/(7.5, 2.5)))
+  println(show(Float.from-str("1.25e2")))
+  println(show(Float.from-str("1.25e")))
+  println(show(Float.to-int(-2.9)))
+  println(Float.to-str(Int.to-float(7)))
+  println(Float.f<(Float.infinity(), Float.nan()))
+  println(Float.f<=(Float.nan(), Float.nan()))
+  println(Float.to-str(Float.min(Float.nan(), 1.0)))
+  println(Float.to-str(Float.max(Float.nan(), 1.0)))
+  println(Float.to-str(Float.epsilon()))
+  println(Float.to-str(Float.sqrt(9.0)))
+  println(Float.to-str(Float.floor(-1.5)))
+  println(Float.to-str(Float.ceil(-1.5)))
+  println(Float.to-str(Float.round(2.5)))
+  println(Float.to-str(Float.trunc(-2.9)))
+  0
 }

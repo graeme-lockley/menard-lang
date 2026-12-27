@@ -109,4 +109,26 @@ describe("LIB-01 documentation sync", () => {
     expect(adr).toContain("no `Float.compare`");
     expect(adr).toContain("ties-to-even");
   });
+
+  test("examples/float-ops.mnd uses std/float", () => {
+    const example = read("examples/float-ops.mnd");
+    expect(example).toContain("import std/float as Float");
+    expect(example).toContain("Float.to-str");
+    expect(example).toContain("Float.from-str");
+    expect(example).toContain("Float.f<");
+    expect(example).toContain("Float.f<=");
+    expect(example).toContain("Float.nan()");
+    expect(example).toContain("Float.infinity()");
+    expect(example).toContain("Float.epsilon()");
+    expect(example).toContain("Float.sqrt");
+    expect(example).toContain("Float.min");
+    expect(example).toContain("Float.max");
+    expect(example).toContain("Int.to-float");
+    expect(example).toContain("Float.to-int");
+    expect(example).not.toMatch(/\bmi_|\bmn_/);
+    expect(read("examples/README.md")).toContain("`float-ops.mnd` | `std/float`");
+
+    const ids = section(guide, "## Values and functions");
+    expect(ids).toContain("stdlib.md#float");
+  });
 });

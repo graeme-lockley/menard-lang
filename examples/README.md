@@ -23,7 +23,7 @@ Short programs. Each one that defines `main` prints a result and exits 0. Run on
 | `closure-result-bind.mnd` | `Result` with an inline continuation |
 | `map-env.mnd` | A persistent `Map` |
 | `str-order.mnd` | `=` and `compare` on `Str` |
-| `float-ops.mnd` | `Float` arithmetic, including `-0.0` |
+| `float-ops.mnd` | `std/float`: canonical text, strict parse, total order and IEEE math |
 | `derive-show.mnd` | Derived `show` for a record and a variant |
 | `echo-file.mnd` | `read-file`, `print`, exit status |
 | `cat.mnd` | Concatenate files to stdout. `./mn examples/cat.mnd a.txt` or `./mn run examples/cat.mnd -- a.txt` |
