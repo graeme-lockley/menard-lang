@@ -73,7 +73,8 @@ Bootstrap host dependencies once with `(cd host && bun install --frozen-lockfile
 Walk this checklist in order; keep both front ends and both back ends moving
 in the same change.
 
-1. Update both typers: `host/src/type/check.ts` and `src/type/check.mnd`.
+1. Update both front ends and typers: `host/src/reader`,
+   `host/src/type/check.ts`, `src/reader`, and `src/type/check.mnd`.
 2. Update the surface stages: `src/reader`, `src/desugar`, and
    `src/emit/lower.mnd` (plus emit/writer stages when lowering changes).
 3. Change the runtime/ABI (`runtime/src`, `docs/runtime-abi.md`) when the
@@ -83,8 +84,9 @@ in the same change.
 5. Move the docs: `docs/menard-spec.md`, `docs/decisions.md`,
    `docs/guide.md`, `docs/syntax.md`, `docs/stdlib.md`, and
    `docs/errors.md`/`docs/diagnostics.md` as applicable.
-6. Add proof: a corpus oracle program, negative fixtures exercised through both
-   typers, and unit tests in the matching `tests/` area.
+6. Add proof: a corpus oracle program in `tests/corpus`, negative fixtures in
+   `tests/negative` exercised through both typers, and unit tests in the
+   matching `tests/` area.
 7. Run `make check-fixed-point` when `src/` changes, before handing off.
 
 ## Source and project model
