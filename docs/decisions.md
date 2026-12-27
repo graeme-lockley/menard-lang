@@ -37,7 +37,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | --- | --- |
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
-| modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
+| modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
@@ -73,6 +73,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### modules
 
+- [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10)
 - [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16)
 - [2026-10-24 — Aliased imports qualify types and constructors](#d-2026-10-24-aliased-imports)
 - [2026-10-17 — Purpose, libraries, and `std/time` seam (Build A)](#d-2026-10-17-build-a)
@@ -121,6 +122,72 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-31-lib-10" name="d-2026-12-31-lib-10"></a>
+
+## 2026-12-31 — Standard-library stability tiers (LIB-10)
+
+**Status:** current
+
+### The decision
+
+Every library module under `stdlib/` declares exactly one stability tier in its
+file header next to `; @module std/<name>`: `; @stable`, `; @experimental`, or
+`; @internal`. The accepted tier map is:
+
+- `@stable`: `std/basics`, `std/maybe`, `std/result`, `std/list`, `std/map`,
+  `std/set`, `std/tuple`, `std/string`, `std/string-buffer`, `std/char`,
+  `std/int`, `std/float`, `std/io`, `std/fs`, `std/time`, `std/path`,
+  `std/json`, `std/proc`, `std/sys`, `std/console`, `std/cli`, `std/test`.
+- `@experimental`: `std/task`, `std/actor`, `std/supervisor`, `std/net`,
+  `std/http`, `std/rest`.
+- `@internal`: `std/sched`.
+
+`tools/stability-lint.ts` is the single implementation of this policy. It checks
+that every `stdlib/*.mnd` module (excluding `stdlib/list.test.mnd`) has `@module
+std/<base>` and exactly one matching marker, that `docs/stdlib.md` and
+`docs/menard-spec.md` §2.8.3 group the same modules under the same tiers, and
+that no `.mnd` file outside `stdlib/`, `src/`, or `tests/` imports an `@internal`
+module. `tests/` is the compiler-owned harness and is allowed to import
+`std/sched` to exercise scheduler counters and wait cells directly; everything
+else, including `examples/` and any new user file, is user code.
+
+`std/net` and its TLS calls, plus `std/http` and `std/rest` layered on it, are
+native-only: under `mn inter` every `Result`-returning network call returns
+`Err(Unsupported)` and close operations are inert. `std/supervisor` is
+experimental but not native-only.
+
+### Why
+
+The library grew new concurrency and network modules while `std/sched` remained
+an internal seam that users could import; without a tier marker a user could not
+tell which surface carries a compatibility promise, which may change, and which
+is compiler-private. One lint module owns the tier map and cross-checks headers,
+both docs, and user imports so prose cannot drift silently.
+
+### Rejected
+
+A compiler diagnostic in both typers is rejected: stability is a library support
+policy, not language semantics, and the `tests/` harness needs to import
+`std/sched`. Migrating the tests off `std/sched` is rejected because it loses
+direct wait-cell, scheduler-counter, and task-status coverage. Checking only in
+`src/tools/docs.mnd` is rejected because that single-directory doc-comment
+scanner cannot inspect cross-tree imports, temp-root fixtures, `docs/stdlib.md`,
+or the spec table. A doc-only convention without a lint is rejected because it
+would fail the proof and drift immediately.
+
+### Consequences
+
+- Header comments only change in `stdlib/*.mnd`; no library function body,
+  signature, runtime value, emitted bitcode, or runtime ABI changes.
+- `make stability-lint` runs the lint, `make test` depends on it, and the CI
+  host job invokes it.
+- New user code importing `std/sched` fails the lint with a directive to use the
+  public `std/task` API; `tests/`, `src/`, and `stdlib/` remain allowed.
+- `tests/unit/host/stability-lint.test.ts` locks the markers, tier sync, docs
+  promises, native-only boundary, internal-import refusal, and build wiring.
 
 ---
 

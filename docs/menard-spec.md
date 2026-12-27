@@ -1397,26 +1397,45 @@ the only module brought in implicitly, and it publishes a short set of names
 (`id`, `not`, `min`, `max`, `abs`, `clamp`). Every other module is an explicit
 import (§2.7).
 
-| Import | Publishes |
-|---|---|
-| `std/basics` | `id`, `always`, `not`, `min`, `max`, `abs`, `clamp` (implicit) |
-| `std/tuple` | `map-fst`, `map-snd`, `map-both` over `a * b` |
-| `std/list` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop` |
-| `std/map` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
-| `std/set` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` |
-| `std/string` | `length`, `byte`, `slice`, `concat`, `from-char`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
-| `std/char` | `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
-| `std/int` | `from-str`, `to-float` |
-| `std/float` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
-| `std/string-buffer` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
-| `std/result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` |
-| `std/maybe` | `map`, `and-then`, `map2` |
-| `std/io`, `std/fs`, `std/proc`, `std/sys`, `std/time` | the host-seam wrappers (§2.15); `std/time` is clock + Menard calendar helpers |
-| `std/json` | JSON encode/decode (Menard) |
-| `std/path` | POSIX path and URL-shaped string helpers (Menard) |
-| `std/console` | `tty-color`, `paint` |
-| `std/cli` | flag and positional parsing over an argument list |
-| `std/test` | discovery, pass/fail counts, the summary line |
+**Stability tiers.** Every library module carries exactly one header marker:
+`@stable` promises its signature and behaviour, `@experimental` means its surface
+may change, and `@internal` carries no promise and is not for user code. Importing
+an `@internal` module from user code is refused by `tools/stability-lint.ts`.
+`std/net` (including TLS), `std/http`, and `std/rest` are native-only: under
+`mn inter` every `Result`-returning network call returns `Err(Unsupported)` and
+close operations are inert.
+
+| Import | Tier | Publishes |
+|---|---|---|
+| `std/basics` | `@stable` | `id`, `always`, `not`, `min`, `max`, `abs`, `clamp` (implicit) |
+| `std/tuple` | `@stable` | `map-fst`, `map-snd`, `map-both` over `a * b` |
+| `std/list` | `@stable` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop` |
+| `std/map` | `@stable` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
+| `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` |
+| `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
+| `std/char` | `@stable` | `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
+| `std/int` | `@stable` | `from-str`, `to-float` |
+| `std/float` | `@stable` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
+| `std/string-buffer` | `@stable` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
+| `std/result` | `@stable` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` |
+| `std/maybe` | `@stable` | `map`, `and-then`, `map2` |
+| `std/io` | `@stable` | the host-seam standard streams and file reads/writes (§2.15) |
+| `std/fs` | `@stable` | path predicates and rename (§2.15 host-seam wrapper) |
+| `std/time` | `@stable` | clock and Menard calendar helpers (§2.15 host-seam wrapper) |
+| `std/path` | `@stable` | POSIX path and URL-shaped string helpers (Menard) |
+| `std/json` | `@stable` | JSON encode/decode (Menard) |
+| `std/proc` | `@stable` | argv process spawning and exit-status helpers (§2.15 host-seam wrapper) |
+| `std/sys` | `@stable` | environment and process helpers (§2.15 host-seam wrapper) |
+| `std/console` | `@stable` | `tty-color`, `paint` |
+| `std/cli` | `@stable` | flag and positional parsing over an argument list |
+| `std/test` | `@stable` | discovery, pass/fail counts, the summary line |
+| `std/task` | `@experimental` | cooperative `Task`, `Scope`, spawn/join, timers and cancellation |
+| `std/actor` | `@experimental` | bounded `Mailbox`, `Pid`, `Ask`, cast/call and named actors |
+| `std/supervisor` | `@experimental` | OTP-lite child specs, start/stop/restart and restart policy |
+| `std/net` | `@experimental` | **native-only** TCP, UDP, and OpenSSL TLS over the net/TLS seam (§2.15) |
+| `std/http` | `@experimental` | **native-only** HTTP/1.1 client and server, limits and admission (§2.15) |
+| `std/rest` | `@experimental` | **native-only** REST helpers layered on `std/http` (§2.15) |
+| `std/sched` | `@internal` | internal cooperative scheduler seam; no promise and not for user code |
 
 `std/float` is runtime-bearing alongside `std/string`, `std/map`, and
 `std/string-buffer`, but it is not a seam module: it declares no `extern` and
