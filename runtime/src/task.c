@@ -65,7 +65,11 @@ typedef struct MnTask {
   MnWaitCell *done_cell;
   MnWaitCell *waiting_on;
   struct MnTask *wait_next; /* next in a wait-cell FIFO */
-  struct MnTask *join_waiter;
+  struct MnTask *join_waiters_head;
+  struct MnTask *join_waiters_tail;
+  struct MnTask *join_next; /* next in a target's joiner FIFO */
+  struct MnTask *joining_target; /* target this task is parked joining */
+  int active_joiners; /* joins/join-timeouts waiting on this record */
   struct MnTask *next_runnable;
   struct MnTask *all_next;
   MnDeferEntry *defers; /* newest first */
@@ -119,6 +123,10 @@ static void park_current(void);
 static void notify_cell(MnWaitCell *c);
 static void notify_all_cell(MnWaitCell *c);
 static void finish_task(MnTask *t, MnTaskStatus st, MnWord result);
+static void release_exec(MnTask *t);
+static void wake_joiners(MnTask *done);
+static void joiner_enqueue(MnTask *target, MnTask *j);
+static void joiner_remove(MnTask *target, MnTask *j);
 static int is_terminal(MnTask *t);
 static void waiter_enqueue(MnWaitCell *c, MnTask *t);
 static void waiter_unlink(MnWaitCell *c, MnTask *t);
@@ -218,6 +226,7 @@ static void ensure_main_task(void) {
   mn_shadow_register(t->shadow);
   t->is_main = 1;
   t->started = 1;
+  t->exec_released = 1;
   t->done_cell = alloc_cell();
   current = t;
 }
@@ -232,10 +241,45 @@ static int is_terminal(MnTask *t) {
   return t->status == MN_TASK_DONE || t->status == MN_TASK_CANCELLED;
 }
 
-static void wake_joiner(MnTask *done) {
-  if (done->join_waiter != NULL) {
-    MnTask *w = done->join_waiter;
-    done->join_waiter = NULL;
+static void joiner_enqueue(MnTask *target, MnTask *j) {
+  j->join_next = NULL;
+  if (target->join_waiters_tail == NULL) {
+    target->join_waiters_head = target->join_waiters_tail = j;
+  } else {
+    target->join_waiters_tail->join_next = j;
+    target->join_waiters_tail = j;
+  }
+}
+
+static void joiner_remove(MnTask *target, MnTask *j) {
+  MnTask *prev = NULL;
+  for (MnTask *p = target->join_waiters_head; p != NULL; p = p->join_next) {
+    if (p == j) {
+      if (prev == NULL) {
+        target->join_waiters_head = j->join_next;
+      } else {
+        prev->join_next = j->join_next;
+      }
+      if (target->join_waiters_tail == j) {
+        target->join_waiters_tail = prev;
+      }
+      j->join_next = NULL;
+      return;
+    }
+    prev = p;
+  }
+}
+
+/* Broadcast completion to every parked joiner; main joiners loop in place. */
+static void wake_joiners(MnTask *done) {
+  while (done->join_waiters_head != NULL) {
+    MnTask *w = done->join_waiters_head;
+    done->join_waiters_head = w->join_next;
+    if (done->join_waiters_head == NULL) {
+      done->join_waiters_tail = NULL;
+    }
+    w->join_next = NULL;
+    w->joining_target = NULL;
     if (!w->is_main) {
       enqueue(w);
     }
@@ -375,8 +419,36 @@ static void finish_task(MnTask *t, MnTaskStatus st, MnWord result) {
   t->result = result;
   t->status = st;
   t->cancel_requested = 0;
-  notify_cell(t->done_cell);
-  wake_joiner(t);
+  notify_all_cell(t->done_cell);
+  wake_joiners(t);
+}
+
+/* Safe-point recovery for a terminal task: its fiber has swapped back (or it
+ * never started). Release execution state while retaining result/status. */
+static void release_exec(MnTask *t) {
+  if (t == NULL || t->is_main || t->exec_released) {
+    return;
+  }
+  timer_disarm_task(t);
+  if (t->shadow != NULL) {
+    mn_shadow_unregister(t->shadow);
+    mn_shadow_free(t->shadow);
+    t->shadow = NULL;
+  }
+  if (t->stack_mem != NULL) {
+    free(t->stack_mem);
+    t->stack_mem = NULL;
+  }
+  t->closure = MN_EMPTY;
+  while (t->defers != NULL) {
+    MnDeferEntry *e = t->defers;
+    t->defers = e->next;
+    free(e);
+  }
+  t->defer_depth = 0;
+  t->waiting_on = NULL;
+  t->joining_target = NULL;
+  t->exec_released = 1;
 }
 
 /* Park; resume returns to caller. Cancel of wait-cell waiters is soft
@@ -455,6 +527,9 @@ static void run_one(MnTask *t) {
   host_ctx = saved_host;
   if (saved_current != NULL) {
     activate(saved_current);
+  }
+  if (is_terminal(t)) {
+    release_exec(t);
   }
 }
 
@@ -753,11 +828,14 @@ static int wait_on_cell_until(MnWaitCell *c, int64_t deadline_mono) {
 
 void mn_task_visit_roots(mn_root_visit_fn fn, void *ctx) {
   for (MnTask *t = all_tasks; t != NULL; t = t->all_next) {
-    fn(&t->closure, ctx);
-    fn(&t->result, ctx);
+    if (!t->exec_released || t->is_main) {
+      fn(&t->closure, ctx);
+    }
+    /* Main is never execution-released and can own defer closures. */
     for (MnDeferEntry *d = t->defers; d != NULL; d = d->next) {
       fn(&d->clo, ctx);
     }
+    fn(&t->result, ctx);
   }
   for (MnDictEntry *e = dict_head; e != NULL; e = e->next) {
     fn(&e->key, ctx);
@@ -950,12 +1028,16 @@ static void join_abort_self(void) {
 
 static void join_wait_until_terminal(MnTask *target) {
   MnTask *self = current;
-  target->join_waiter = self;
+  target->active_joiners++;
+  if (!self->is_main) {
+    self->joining_target = target;
+    joiner_enqueue(target, self);
+  }
 
   if (self->is_main) {
     while (!is_terminal(target)) {
       if (self->cancel_requested) {
-        target->join_waiter = NULL;
+        target->active_joiners--;
         join_abort_self();
       }
       if (runnable_head != NULL) {
@@ -967,7 +1049,8 @@ static void join_wait_until_terminal(MnTask *target) {
         pump();
         continue;
       }
-      if (target->status == MN_TASK_SUSPENDED && target->waiting_on == NULL) {
+      if (target->status == MN_TASK_SUSPENDED && target->waiting_on == NULL &&
+          target->joining_target == NULL) {
         /* Auto-resume synthetic parks (suspend-for-test / yield) only.
          * Wait-cell waiters must be woken by notify/cancel — not join. */
         enqueue(target);
@@ -975,7 +1058,6 @@ static void join_wait_until_terminal(MnTask *target) {
         continue;
       }
       if (target->status == MN_TASK_SUSPENDED && target->waiting_on != NULL) {
-        /* Target is parked on a wait cell — pump others; drive I/O/timers. */
         if (runnable_head != NULL) {
           pump();
           continue;
@@ -996,17 +1078,27 @@ static void join_wait_until_terminal(MnTask *target) {
     }
   } else {
     while (!is_terminal(target)) {
-      if (target->status == MN_TASK_SUSPENDED && runnable_head == NULL) {
+      if (target->status == MN_TASK_SUSPENDED && target->waiting_on == NULL &&
+          target->joining_target == NULL && runnable_head == NULL) {
         enqueue(target);
       }
-      if (wait_on_cell(target->done_cell) != 0) {
-        target->join_waiter = NULL;
+      park_current();
+      if (self->cancel_requested) {
+        if (self->joining_target == target) {
+          joiner_remove(target, self);
+        }
+        self->joining_target = NULL;
+        target->active_joiners--;
         join_abort_self();
       }
     }
   }
 
-  target->join_waiter = NULL;
+  if (self->joining_target == target) {
+    joiner_remove(target, self);
+  }
+  self->joining_target = NULL;
+  target->active_joiners--;
   activate(self);
 }
 
@@ -1061,7 +1153,9 @@ MnWord mn_task_join_timeout(MnWord id_tagged, MnWord ms_tagged) {
     return out;
   }
 
+  target->active_joiners++;
   int rc = wait_on_cell_until(target->done_cell, deadline);
+  target->active_joiners--;
   if (rc == 2 && !is_terminal(target)) {
     /* Timed out; leave the task running. */
     out = mn_err((MnWord)&mn_static_timeout);
@@ -1121,7 +1215,33 @@ MnWord mn_task_cancel(MnWord id_tagged) {
     return MN_UNIT;
   }
 
+  if (t->joining_target != NULL) {
+    MnTask *target = t->joining_target;
+    joiner_remove(target, t);
+    t->joining_target = NULL;
+    /* Soft cancel: resume the joiner so it unwinds and swaps back safely. */
+    if (!t->is_main) {
+      enqueue(t);
+    }
+    if (current != NULL && current->is_main && host_ctx == NULL) {
+      pump();
+    }
+    return MN_UNIT;
+  }
+
+  if (t->status == MN_TASK_SUSPENDED && t->started && !t->is_main) {
+    /* Resume parked synthetic fiber so it finishes and swaps back. */
+    enqueue(t);
+    if (current != NULL && current->is_main && host_ctx == NULL) {
+      pump();
+    }
+    return MN_UNIT;
+  }
+
   finish_task(t, MN_TASK_CANCELLED, MN_UNIT);
+  if (is_terminal(t) && !t->started) {
+    release_exec(t);
+  }
 
   if (current != NULL && current->is_main && host_ctx == NULL) {
     pump();

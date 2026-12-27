@@ -53,7 +53,13 @@ export type InterpTask = {
   doneCell: InterpWaitCell;
   waitingOn: InterpWaitCell | null;
   waitNext: InterpTask | null;
-  joinWaiter: InterpTask | null;
+  /** FIFO of parked fiber joiners; completion broadcast wakes every one. */
+  joinWaitersHead: InterpTask | null;
+  joinWaitersTail: InterpTask | null;
+  joinNext: InterpTask | null;
+  joiningTarget: InterpTask | null;
+  /** Joins/join-timeouts waiting on this record (defers retirement). */
+  activeJoiners: number;
   /** Newest first; Build F defer cleanups. */
   defers: InterpDeferEntry[];
   deferDepth: number;
@@ -168,7 +174,11 @@ export function taskEnsureMain(): InterpTask {
     doneCell: allocCell(),
     waitingOn: null,
     waitNext: null,
-    joinWaiter: null,
+    joinWaitersHead: null,
+    joinWaitersTail: null,
+    joinNext: null,
+    joiningTarget: null,
+    activeJoiners: 0,
     defers: [],
     deferDepth: 0,
     runningDefers: false,
@@ -210,17 +220,55 @@ function isTerminal(t: InterpTask): boolean {
   return t.status === "done" || t.status === "cancelled";
 }
 
-function wakeJoiner(done: InterpTask): void {
-  const j = done.joinWaiter;
-  done.joinWaiter = null;
-  if (!j || j.isMain) return;
-  /* Fiber join parks once; resumeValue is the final mn_task_join Result. */
-  if (done.status === "cancelled") {
-    j.resumeValue = vVariant("Err", [vUnit()]);
+function joinerEnqueue(target: InterpTask, j: InterpTask): void {
+  j.joinNext = null;
+  if (target.joinWaitersTail === null) {
+    target.joinWaitersHead = target.joinWaitersTail = j;
   } else {
-    j.resumeValue = vVariant("Ok", [done.result]);
+    target.joinWaitersTail.joinNext = j;
+    target.joinWaitersTail = j;
   }
-  enqueue(j);
+}
+
+function joinerRemove(target: InterpTask, j: InterpTask): void {
+  let prev: InterpTask | null = null;
+  for (let p = target.joinWaitersHead; p !== null; p = p.joinNext) {
+    if (p === j) {
+      if (prev === null) target.joinWaitersHead = j.joinNext;
+      else prev.joinNext = j.joinNext;
+      if (target.joinWaitersTail === j) target.joinWaitersTail = prev;
+      j.joinNext = null;
+      return;
+    }
+    prev = p;
+  }
+}
+
+/** Broadcast completion to every parked joiner; main joiners loop in place. */
+function wakeJoiners(done: InterpTask): void {
+  const result =
+    done.status === "cancelled"
+      ? vVariant("Err", [vUnit()])
+      : vVariant("Ok", [done.result]);
+  while (done.joinWaitersHead !== null) {
+    const w = done.joinWaitersHead;
+    done.joinWaitersHead = w.joinNext;
+    if (done.joinWaitersHead === null) done.joinWaitersTail = null;
+    w.joinNext = null;
+    w.joiningTarget = null;
+    /* Cont resumes directly with the Result; it no longer depends on target. */
+    w.resumeValue = result;
+    if (done.activeJoiners > 0) done.activeJoiners--;
+    enqueue(w);
+  }
+}
+
+function joinEnter(target: InterpTask, self: InterpTask): void {
+  target.activeJoiners++;
+  if (!self.isMain) {
+    self.joiningTarget = target;
+    joinerEnqueue(target, self);
+  }
 }
 
 function wakeOneWaiter(w: InterpTask): void {
@@ -323,6 +371,19 @@ function runDefersAll(t: InterpTask, host: Host): void {
   t.runningDefers = false;
 }
 
+function releaseExec(t: InterpTask): void {
+  if (t.isMain || t.execReleased) return;
+  timerDisarmTask(t);
+  t.thunk = null;
+  t.stack = null;
+  t.resumeValue = null;
+  t.defers = [];
+  t.deferDepth = 0;
+  t.waitingOn = null;
+  t.joiningTarget = null;
+  t.execReleased = true;
+}
+
 function finishTask(t: InterpTask, status: "done" | "cancelled", result: Value, host?: Host): void {
   const saved = current;
   current = t;
@@ -335,8 +396,9 @@ function finishTask(t: InterpTask, status: "done" | "cancelled", result: Value, 
   t.result = result;
   t.status = status;
   t.cancelRequested = false;
-  notifyCell(t.doneCell);
-  wakeJoiner(t);
+  notifyAllCell(t.doneCell);
+  wakeJoiners(t);
+  releaseExec(t);
 }
 
 function parkCurrent(resumeValue: Value = vUnit()): void {
@@ -538,7 +600,11 @@ export function taskSpawn(thunk: Value): Value {
     doneCell: allocCell(),
     waitingOn: null,
     waitNext: null,
-    joinWaiter: null,
+    joinWaitersHead: null,
+    joinWaitersTail: null,
+    joinNext: null,
+    joiningTarget: null,
+    activeJoiners: 0,
     defers: [],
     deferDepth: 0,
     runningDefers: false,
@@ -639,7 +705,9 @@ export function taskJoinTimeout(id: bigint, ms: bigint, host: Host): Value {
     return wrapInner();
   }
 
+  target.activeJoiners++;
   const r = waitOnCellUntil(target.doneCell, deadline, host);
+  target.activeJoiners--;
   if (r.tag === "variant" && r.ctor === "Err") {
     const payload = r.payloads[0];
     if (payload && payload.tag === "int" && payload.value === 1n && !isTerminal(target)) {
@@ -693,10 +761,10 @@ export function taskJoin(id: bigint, host: Host): Value {
   const self = current!;
 
   if (self.isMain) {
-    target.joinWaiter = self;
+    joinEnter(target, self);
     while (!isTerminal(target)) {
       if (self.cancelRequested) {
-        target.joinWaiter = null;
+        target.activeJoiners--;
         finishTask(self, "cancelled", vUnit(), host);
         throw new Error("mn_task_join: main cancelled");
       }
@@ -709,7 +777,8 @@ export function taskJoin(id: bigint, host: Host): Value {
         pump(host);
         continue;
       }
-      if (target.status === "suspended" && target.waitingOn === null) {
+      if (target.status === "suspended" && target.waitingOn === null &&
+          target.joiningTarget === null) {
         /* Synthetic park only — not wait-cell waiters. */
         enqueue(target);
         pump(host);
@@ -727,7 +796,7 @@ export function taskJoin(id: bigint, host: Host): Value {
       }
       throw new Error("mn_task_join: stuck");
     }
-    target.joinWaiter = null;
+    target.activeJoiners--;
     activate(self);
     if (target.status === "cancelled") {
       return vVariant("Err", [vUnit()]);
@@ -735,19 +804,21 @@ export function taskJoin(id: bigint, host: Host): Value {
     return vVariant("Ok", [target.result]);
   }
 
-  /* Fiber join: park once; finishTask/wakeJoiner sets resumeValue to Result. */
   if (isTerminal(target)) {
     if (target.status === "cancelled") {
       return vVariant("Err", [vUnit()]);
     }
     return vVariant("Ok", [target.result]);
   }
-  target.joinWaiter = self;
-  if (target.status === "suspended" || target.status === "runnable") {
+  /* Fiber join: FIFO registration; completion broadcast sets resumeValue. */
+  joinEnter(target, self);
+  if (target.status === "suspended" && target.waitingOn === null) {
+    enqueue(target);
+  } else if (target.status === "runnable") {
     enqueue(target);
   }
   parkCurrent(vUnit());
-  /* unreachable — Cont resumes with join Result */
+  /* unreachable — Cont resumes with the join Result */
   return vVariant("Ok", [vUnit()]);
 }
 
@@ -759,6 +830,18 @@ export function taskCancel(id: bigint, host: Host): Value {
   t.cancelRequested = true;
 
   if (t.status === "running") {
+    return vUnit();
+  }
+
+  if (t.joiningTarget !== null) {
+    const target = t.joiningTarget;
+    joinerRemove(target, t);
+    t.joiningTarget = null;
+    if (target.activeJoiners > 0) target.activeJoiners--;
+    finishTask(t, "cancelled", vUnit(), host);
+    if (current?.isMain) {
+      pump(host);
+    }
     return vUnit();
   }
 
