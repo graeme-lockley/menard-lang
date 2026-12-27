@@ -270,7 +270,10 @@ function ensureParentDirs(dirs: Set<string>, filePath: string): void {
   }
 }
 
-function virtualOs(fs: VirtualFs): Pick<
+function virtualOs(
+  fs: VirtualFs,
+  clock?: () => bigint,
+): Pick<
   Host,
   "isatty" | "mtime" | "cwd" | "ensureDir" | "realpath" | "nowMs" | "remove" | "isDir"
 > {
@@ -297,7 +300,7 @@ function virtualOs(fs: VirtualFs): Pick<
       return "";
     },
     nowMs() {
-      return BigInt(Date.now());
+      return clock ? clock() : BigInt(Date.now());
     },
     remove(path) {
       return fs.files.delete(normalize(path));
@@ -473,6 +476,7 @@ export function createHost(
     spawnEnabled?: boolean;
     argv?: string[];
     env?: Record<string, string>;
+    nowMs?: () => bigint;
   } = {},
 ): Host & { stdout: Uint8Array[]; stderr: Uint8Array[]; fs: VirtualFs } {
   const fs = opts.fs ?? createVirtualFs();
@@ -501,7 +505,7 @@ export function createHost(
     },
     ...fsOps(fs),
     ...spawnOps(spawnEnabled),
-    ...virtualOs(fs),
+    ...virtualOs(fs, opts.nowMs),
     getenv(name) {
       const env = opts.env ?? {};
       const v = env[name];
