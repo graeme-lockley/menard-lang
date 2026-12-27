@@ -125,6 +125,38 @@ rejected as keys at compile time.
 | `remove(k, m)` | `m` without `k`. |
 | `merge(overlay, base)` | `base`, then `overlay`. Overlap keeps `overlay`. `base \|> Map.merge(overlay)`. |
 
+## Set
+
+`import std/set as Set`
+
+A set is a nominal record wrapping a persistent `Map a Unit`: the `Set` record
+has one field, `entries`. Keys are therefore in `Map`'s language `compare`
+order, and `to-list`, `fold`, and `map` walk the elements in that order.
+Updating a set returns a new set.
+
+`show` of a set has one defined spelling: `show(Set.singleton("a"))` is
+`Set({"a" => ()})` — entries in key order with `Unit` payloads as `()`. For a
+plain `List a`, use `to-list`; `show` is not the display path for elements.
+
+| Function | |
+| --- | --- |
+| `empty()` | A set with no elements. |
+| `singleton(x)` | A set of one element. |
+| `insert(x, s)` | `s` with `x` added. `s \|> Set.insert(x)`. |
+| `remove(x, s)` | `s` without `x`. |
+| `member(x, s)` | Whether `x` is an element. |
+| `size(s)` | How many elements. |
+| `is-empty(s)` | Whether `s` has no elements. |
+| `union(other, s)` | `s` union `other`. `s \|> Set.union(other)`. |
+| `intersection(other, s)` | Elements in both `s` and `other`. |
+| `difference(other, s)` | `s` minus `other`. |
+| `is-subset(other, s)` | Whether `s` is a subset of `other`. `s \|> Set.is-subset(other)`. |
+| `to-list(s)` | The elements, in key order. |
+| `from-list(xs)` | A set of the elements of `xs`. Repeated elements collapse. |
+| `filter(f, s)` | Elements for which `f` is true. |
+| `fold(f, acc, s)` | `f` over elements in key order. `f` is `(acc, element) -> acc`. |
+| `map(f, s)` | `f` on each element. Duplicate results collapse. |
+
 ## Tuple
 
 `import std/tuple`

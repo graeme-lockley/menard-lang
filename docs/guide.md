@@ -465,6 +465,22 @@ let ages = { "ada" => 36, "bea" => 41 }
 `show` of a map is that same literal shape in key order:
 `show({"a" => 1})` is `{"a" => 1}`.
 
+### Sets
+
+`std/set` is a persistent set of orderable elements, backed by a
+`Map a Unit`, so iteration follows the same key order. The set is the last
+argument, so pipes work.
+
+```menard
+import std/set as Set
+
+let unique(xs: List Str) -> List Str =
+  xs |> Set.from-list() |> Set.to-list()
+```
+
+Use `to-list` for a plain `List a`. `show` of a set has one defined spelling:
+`show(Set.from-list(["b", "a"]))` is `Set({"a" => (), "b" => ()})`.
+
 ### Strings and characters
 
 `std/string` works on bytes. The string is last.
