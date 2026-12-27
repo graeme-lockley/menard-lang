@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 const root = join(import.meta.dir, "..", "..");
 const spec = readFileSync(join(root, "docs/menard-spec.md"), "utf8");
+const guide = readFileSync(join(root, "docs/guide.md"), "utf8");
+const syntax = readFileSync(join(root, "docs/syntax.md"), "utf8");
 const decisions = readFileSync(join(root, "docs/decisions.md"), "utf8");
 
 const flat = (s: string) => s.replace(/\s+/g, " ");
@@ -55,6 +57,17 @@ describe("LANG-11 docs", () => {
     // Navigation layer moves in the same commit.
     expect(decisions).toMatch(
       /\| types \| \[2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not \(LANG-11\)\]\(#d-2026-12-29-lang-11\) \|/,
+    );
+  });
+
+  test("guide and syntax exact sentence", () => {
+    const poly = section(guide, "### Polymorphism");
+    expect(flat(poly)).toContain(
+      "top-level and explicit-parameter local functions generalize; ordinary local lets do not",
+    );
+    const syntaxSec = section(syntax, "### 2.1 Function declarations and function values");
+    expect(flat(syntaxSec)).toContain(
+      "top-level and explicit-parameter local functions generalize; ordinary local lets do not",
     );
   });
 

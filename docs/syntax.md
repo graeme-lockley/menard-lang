@@ -287,7 +287,8 @@ When an unannotated `fn` is passed as an argument, it is checked against the
 callee's parameter `Fn` type so projections and patterns see those types.
 
 A parameter-list `let` is the same declaration at any indent. Below column 0
-it lowers to a `let` of a `fn`. A local function written `let name = fn …`
+it lowers to a `let` of a `fn`; it may declare type parameters in brackets, as
+in `let id[a](x: a) -> a = x`. In Menard, top-level and explicit-parameter local functions generalize; ordinary local lets do not. A local function written `let name = fn …`
 stays a lambda, including when the parameter types are inferred. A named
 local function that captures nothing is lifted to a direct call. A function
 that captures a name stays a heap closure (at most eight arguments on the

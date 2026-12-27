@@ -327,7 +327,11 @@ the empty list. `1 :: xs` is cons. `[1, 2, 3]` is that written out.
 ### Polymorphism
 
 A polymorphic function declares its type parameters in brackets. The call
-site does not. The checker fills them in from the arguments.
+site does not. The checker fills them in from the arguments. In Menard,
+top-level and explicit-parameter local functions generalize; ordinary local lets do not.
+A local function written `let id[a](x: a) -> a = x` instantiates afresh at each
+use, while `let f = fn (x) = x` stays monomorphic and `let r = ref([])` is
+never generalized.
 
 ```menard-fragment
 pub let map[a, b](f: (a) -> b, xs: List a) -> List b =
