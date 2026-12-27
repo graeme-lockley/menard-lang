@@ -82,6 +82,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 ### types
 
 - [2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)](#d-2026-12-31-lib-09)
+- [2026-12-31 — JSON encoding is fallible and JSON floats use canonical text (LIB-05)](#d-2026-12-31-lib-05)
 - [2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)](#d-2026-12-30-lib-03)
 - [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08)
 - [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
@@ -378,6 +379,81 @@ and quadratic list append on large (1 MiB) inputs.
 
 ---
 
+<a id="d-2026-12-31-lib-05" name="d-2026-12-31-lib-05"></a>
+
+## 2026-12-31 — JSON encoding is fallible and JSON floats use canonical text (LIB-05)
+
+**Status:** current
+
+### The decision
+
+`Json.encode` is breaking: it returns `Result Str JsonError` and a new
+`Json.encode-pretty` returns the same type. Both share one traversal, so
+escaping, explicit sorted key order (`Map.keys(m) |> List.sort()`), and float
+handling have one implementation. A finite `JsonFloat` is emitted as
+`Float.to-str(f)` (the LANG-02 canonical text, e.g. `1.0`, `1e+21`, `-0.0`,
+`1.7976931348623157e+308`); a non-finite float (`nan`, `inf`, `-inf`) returns
+`Err(UnsupportedFloat)` before any text is appended. There is no separate
+`EncodeError` and no infallible `encode-unsafe` path.
+
+Pretty output is fixed and deterministic: two spaces per depth level, empty
+arrays/objects stay `[]`/`{}`, non-empty arrays and objects put each element
+or `"key": value` entry on its own indented line with commas between entries,
+and closing brackets return to the parent indent.
+
+`JsonError` is one closed type. Every decoder error carries a `JsonPos` with a
+0-based byte `offset` and 1-based byte `line`/`column`, and a single
+`error-message(e)` seam formats `line L, column C (byte O): <detail>` naming
+the expected token or grammar. `UnsupportedFloat` is nullary because encoding
+has no source position.
+
+The decoder scans one strict RFC 8259 number token and converts with
+`Int.from-str` (LIB-08) and `Float.from-str` (LIB-01), never `Int.parse` or a
+defaulting `? 0`. Integer tokens that fit the 63-bit `Int` decode as `JsonInt`;
+overflowing integers and fractional/exponent tokens decode as `JsonFloat`;
+overflow to infinity and malformed tokens (`01`, `1.`, `+1`, `1e`, `-`) are
+`BadNumber`.
+
+### Why
+
+`show` prints `inf`, `-inf`, and `nan` for non-finite floats, so the old
+infallible encoder could emit invalid JSON and forced every caller to assume
+validity. The old hand-rolled decimal arithmetic was not correctly rounded
+and capped integers at `1e18`, so decode could disagree with the canonical
+float text by an ulp. Reusing `Float.to-str`/`Float.from-str` and
+`Int.from-str` makes the interpreter and native build share one parser and
+formatter, and positioned errors make JSON diagnostics actionable.
+
+### Rejected
+
+A separate `EncodeError` splits one error type and one `error-message` for no
+gain; keeping `encode -> Str` plus `encode-unsafe` leaves an invalid-JSON path
+in the library; retaining the hand-rolled decimal arithmetic re-introduces
+host rounding drift; relying on implicit `Map.keys` order hides the sorted-key
+invariant from the encoder; deferring `encode-pretty` would leave the
+preferred deterministic pretty API absent; and adding a runtime/ABI primitive
+for JSON adds cross-host drift for no benefit. No runtime intrinsic, `mn_*`
+ABI entry, emitter, or lowerer change is added.
+
+### Consequences
+
+- Breaking: `Json.encode(v)` changes from `Str` to `Result Str JsonError`;
+  live call sites (`src/diag/report.mnd`, `examples/http-user-manager.mnd`)
+  match on the result, and `src/diag/report.mnd` falls back to valid empty JSON
+  diagnostics if encoding ever fails.
+- `JsonPos` and the positioned `JsonError` constructors plus `error-message`
+  are the public decoder error surface; `UnsupportedFloat` is on the same
+  closed type.
+- `src/diag/report.mnd` is part of the compiler bootstrap and `std/json` now
+  imports `std/float` and `std/int`, so the bitcode fixed point must be rebuilt
+  and re-established (`make check-fixed-point`).
+- First compatibility edition `2027` (OTH-10), release line `0.6.0`; the
+  `mn fix --rule json-encode` codemod is TOOL-12 and is deferred.
+- `docs/stdlib.md`, `docs/guide.md`, `docs/menard-spec.md` §2.8.3, and
+  `docs/migration.md` move with the API; sync tests pin the live exports and
+  docs.
+
+---
 <a id="d-2026-12-30-lang-08" name="d-2026-12-30-lang-08"></a>
 
 ## 2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)

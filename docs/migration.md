@@ -158,3 +158,40 @@ Where a single string is still wanted, join explicitly.
 `0.6.0`. Until editions land this is a flag-day change for code that treats
 the result as a `Str`. TOOL-12 and the edition switch remain out of scope for
 this change.
+
+---
+
+<a id="lib-05" name="lib-05"></a>
+
+## LIB-05 — JSON encoding returns Result and rejects non-finite floats
+
+**Was.** `Json.encode(v)` returned `Str` directly and encoded a `JsonFloat`
+with `show`, so `nan`, `inf`, and `-inf` produced invalid JSON. `Json.decode`
+errors carried no byte offset or line/column, `JsonError` had no
+`error-message`, the hand-rolled decimal parser could drift by an ulp from
+canonical text and capped `JsonInt` at `1e18`, and there was no pretty
+encoder.
+
+**Is.** `Json.encode(v)` and `Json.encode-pretty(v)` both return
+`Result Str JsonError`. Finite floats use canonical `Float.to-str` text;
+non-finite floats return `Err(Json.UnsupportedFloat)`. Object keys are sorted
+and `encode-pretty` uses a fixed two-space layout. Decoder numbers use a
+strict RFC 8259 scanner with `Int.from-str` and `Float.from-str` (so `01`,
+`1.`, `+1`, `1e`, and `-` are `Err(BadNumber(pos))` and overflow to infinity
+is `BadNumber`), and every decoder error carries
+`JsonPos(offset, line, column)` plus an `error-message(e)` that names the
+expected token or grammar.
+
+**Codemod.** `mn fix --rule json-encode` (TOOL-12) is deferred to Phase 4.
+Until it lands, rewrite each `Json.encode(...)` use by hand from
+`f(Json.encode(v))` to a `match` on the result:
+
+```menard
+match (Json.encode(v))
+  | Ok(text) -> ...
+  | Err(Json.UnsupportedFloat) -> ...
+```
+
+**Edition.** First compatibility edition `2027` (OTH-10); release line
+`0.6.0`. Until editions land this is a flag-day change for callers matching
+on `Json.encode`.
