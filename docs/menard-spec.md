@@ -521,6 +521,11 @@ Rules:
   declarations in one file may mention each other, in either order. A second
   definition of the same name is an error. Types are erased; this changes
   nothing in the backend.
+- **Nullary constructors are values, not functions.** A constructor with no
+  payload (`None`, `Red`, `Empty`) is a first-class value written as its bare
+  name, with no parentheses; calling it as `None()` or `Red()` is
+  `E_TYPE_NULLARY_CALL` (LANG-07). A constructor with a payload is applied in
+  call syntax, `Some(1)`.
 - Signatures on top-level `defn` are mandatory; `let` bindings and lambda
   parameters infer locally.
 - **No implicit conversions, no truthiness.** Conditions are `Bool`, always.
@@ -906,6 +911,15 @@ implemented by both hosts and pinned by `tests/semantic/return.mnd`,
   branches to the loop header, so iterating does not grow the stack. A `defer`
   in a block that encloses a `loop` is not run when the loop recurs; it runs
   when that outer block exits.
+
+**Nullary constructors are values.** A variant constructor declared with no
+payload (`None`, `Red`, `Empty`, `JsonNull`) is a first-class value spelled by
+its bare name with no parentheses; the call form `None()` is
+`E_TYPE_NULLARY_CALL`, not a valid constructor application (LANG-07). A
+constructor with payload fields is applied in call syntax, `Some(1)` or
+`Rgb(1, 2, 3)`, and constructor applications are exempt from the closure
+arity limit (§2.6). Constructor patterns use the same bare spelling for
+nullary constructors (`| None ->`, `| Red ->`).
 
 `|>` is the same kind of
 sugar: the right-hand side is a call, and the left-hand value is appended as
