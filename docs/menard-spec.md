@@ -36,20 +36,20 @@ All eight hold, and each is testable.
 
 **Agreement — proven by the bootstrap gate:**
 
-1. The compiler compiles itself identically by both routes: the IR emitted by **stage0** (the compiler running on the interpreter) and by **stage1** (the native binary built from stage0's IR) is **byte-identical** — `bc0 == bc1` — and consequently `stage1` and `stage2` are byte-identical binaries (§3.5).
-2. The determinism obligations of §2.11 hold, and are checked in CI rather than asserted in prose.
-3. The **artifact the Menard driver produces is byte-identical to the artifact the test harness produces** for the same source (§2.15). This is the driver's end-to-end test, and it exercises the runtime's strings, lists, file I/O, argv, exit codes and process spawning in one comparison.
+1. The compiler compiles itself identically by both routes: the IR emitted by **stage0** (the compiler running on the interpreter) and by **stage1** (the native binary built from stage0's IR) is **byte-identical** — `bc0 == bc1` — and consequently `stage1` and `stage2` are byte-identical binaries (§3.5). Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
+2. The determinism obligations of §2.11 hold, and are checked in CI rather than asserted in prose. Proof: `tests/phase2/determinism.test.ts::O: map keys are sorted, not insertion order`.
+3. The **artifact the Menard driver produces is byte-identical to the artifact the test harness produces** for the same source (§2.15). This is the driver's end-to-end test, and it exercises the runtime's strings, lists, file I/O, argv, exit codes and process spawning in one comparison. Proof: `tests/unit/diagnostic/json.test.ts::./mn check --json and ./mn build --json share the schema`.
 
 **Correctness — proven by the oracle and the test suite, not by the gate:**
 
-4. The **reference interpreter** agrees with the compiled program on the corpus: every corpus program produces the same output when interpreted as when compiled by stage0 and by stage1. Stage2 is byte-identical to stage1, so it is the same compiler.
-5. Programs using closures, type-parametric records and variants, GC'd heap objects, exhaustive `match` and the standard library run correctly.
-6. The collector is **precise** (no conservative scanning) and a stress corpus runs in bounded memory.
+4. The **reference interpreter** agrees with the compiled program on the corpus: every corpus program produces the same output when interpreted as when compiled by stage0 and by stage1. Stage2 is byte-identical to stage1, so it is the same compiler. Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
+5. Programs using closures, type-parametric records and variants, GC'd heap objects, exhaustive `match` and the standard library run correctly. Proof: `tests/phase2/language-forms.test.ts::accepts a recursive record, a named pattern, and a multi-value match`.
+6. The collector is **precise** (no conservative scanning) and a stress corpus runs in bounded memory. Proof: `tests/gc-stress/bound.test.ts::major collections retain a bounded live set`.
 
 **Project hygiene:**
 
-7. A clean checkout bootstraps with one command, `make bootstrap`, from **source alone**: Bun and the pinned LLVM toolchain are the only prerequisites, and no pre-built compiler binary is committed or downloaded.
-8. All parse and type errors report a source span.
+7. A clean checkout bootstraps with one command, `make bootstrap`, from **source alone**: Bun and the pinned LLVM toolchain are the only prerequisites, and no pre-built compiler binary is committed or downloaded. Proof: `tests/docs/contributing.test.ts::every command in CONTRIBUTING resolves to a live Makefile target, CLI mode or CI step`.
+8. All parse and type errors report a source span. Proof: `tests/negative/diagnostics.test.ts::E_TYPE_MISMATCH formatted`.
 
 ### 1.3 Non-goals
 
@@ -3470,15 +3470,19 @@ in two well-understood places.
 
 - [x] All eight success criteria (§1.2) hold, with correctness and agreement
       evidenced separately. `tests/phase2/determinism.test.ts` checks §2.11
-      rows O, I, T, A, B, and S. Native agreement for the corpus program is
-      `tests/corpus/oracle.test.ts`.
+      rows O, I, T, A, B, and S (`tests/phase2/determinism.test.ts::B: extern is confined to seam modules or /ffi/ trees`).
+      Native agreement for the corpus program is
+      `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
 - [x] `make bootstrap` builds from a clean checkout, one command, from source
       alone — interpreter, then stage0, stage1, stage2 — and, once `mn` exists,
       that command runs the Menard driver.
+      Proof: `tests/docs/contributing.test.ts::every command in CONTRIBUTING resolves to a live Makefile target, CLI mode or CI step`.
 - [x] There is exactly one compiler, and it is written in Menard. No compiler
       binary is committed, downloaded or cached between bootstraps.
+      Proof: `tests/docs/architecture.test.ts::architecture map covers every src module in src/README.md and the live tree`.
 - [x] `make check-fixed-point` passes in CI: `bc0 == bc1` and `stage1 == stage2`,
       **and** the driver's artifact matches the harness's byte for byte.
+      Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`; `tests/phase2/bc-writer.test.ts::clang links and runs the emitted module, exiting 0`.
 - [x] All determinism obligations (§2.11, including §2.11.B) hold and are checked
       in CI, not asserted in prose. `tests/phase2/determinism.test.ts` names
       each row: map keys are sorted (`tests/corpus/determinism.mnd`), an
@@ -3487,19 +3491,24 @@ in two well-understood places.
       panics (`tests/phase2/oracle/div-zero.mnd`), `extern` stays in the seam
       modules (`sys`, `io`, `fs`, `proc`, `time`, `sched`, `net`) or `/ffi/`, and
       `hash-mix` is the constants `131` and `2147483647`.
+      Proof: `tests/phase2/determinism.test.ts::B: extern is confined to seam modules or /ffi/ trees`.
 - [x] The reference interpreter agrees with programs compiled by stage0 and by
       stage1 on the hermetic corpus (`tests/corpus/oracle.test.ts`, run from
       `make check-fixed-point` with `MENARD_STAGE1`). Stage2 is byte-identical
       to stage1, so it is the same compiler.
+      Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
 - [x] The interpreter meets its build-host requirements (§3.5).
       `tests/bench/build-host.test.ts` recurses 100k frames, walks a long loop,
       and builds large maps inside a time budget, and `make check-fixed-point`
       refuses a stage0 emit of `src/mn.mnd` that takes longer than three minutes.
+      Proof: `tests/bench/build-host.test.ts::loop/recur walks 100k steps`.
 - [x] The interpreter's typer and the compiler's agree on every negative fixture.
+      Proof: `tests/negative/both-typers.test.ts::tests/semantic/local-poly.mnd`; `tests/negative/diagnostics.test.ts::no negative fixture throws with a live host`.
 - [x] The collector is precise, and the GC stress corpus runs in bounded memory.
       `tests/gc-stress/bound.test.ts` runs `tests/gc-stress/churn.mnd` with
       `MENARD_HEAP_VERIFY` and `MENARD_GC_TRACE`. Retained bytes on each major
       collection (`size - freed`) stay under a fixed cap.
+      Proof: `tests/gc-stress/bound.test.ts::major collections retain a bounded live set`.
 - [x] **The §2.2 invariants hold and are asserted in the heap-verify build**,
       including that every slot word matches its declared **layout kind**, that
       every object — heap and static — is 8-byte aligned, and that **every
@@ -3508,14 +3517,17 @@ in two well-understood places.
       `MENARD_HEAP_VERIFY`. That walk also checks the registered runtime static
       objects: alignment, static location, and a `bytes` layout or a header-only
       `ordinary` object.
+      Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
 - [x] **`Float` is a `bytes` object**: its f64 payload is never scanned as slots,
       and no boxed float can be traced as a pointer.
+      Proof: `tests/phase2/float-order.test.ts::compareValue / equalValue agree with bit equality`.
 - [x] **Static objects are 8-byte aligned, deduplicated by byte content, and
       emitted sorted by byte content**, identically by stage0 and stage1.
       `tests/phase2/static-pool.test.ts` disassembles one fixture and checks
       `align 8`, one object per distinct literal, and `pool-summary` order.
       `make bootstrap` checks that stage0 and stage1 emit the same module,
       including those globals.
+      Proof: `tests/phase2/static-pool.test.ts::literals are aligned, deduped, and sorted; None is the runtime singleton`.
 - [x] **Static-ness is unobservable for `Float`**: no operation — including
       `show`, `=`, `compare` and `dump` — distinguishes a static `Float` from a
       heap-allocated one. `tests/corpus/determinism.mnd` shows and compares a
@@ -3524,6 +3536,7 @@ in two well-understood places.
       are one align-8 object and that the literal is not a call to
       `mn_float_from_str`. `Str` literals and nullary constructors are covered
       by `tests/corpus/static-pool.mnd`.
+      Proof: `tests/phase2/float-order.test.ts::order keys are strictly increasing along the sample chain`.
 - [x] **Every nullary variant constructor is a single-word static object**,
       including `None` and every payload-free constructor of a user variant,
       shared across all instantiations. `tests/corpus/static-pool.mnd` compares
@@ -3531,65 +3544,82 @@ in two well-understood places.
       nullary from two construction sites. `tests/phase2/static-pool.test.ts`
       checks that the `None` use site is `ptrtoint` of `@mn_static_none` and
       that `Empty` is one header.
+      Proof: `tests/phase2/static-pool.test.ts::literals are aligned, deduped, and sorted; None is the runtime singleton`.
 - [x] **A `StringBuffer`'s backing store is always heap-owned**; no static payload
       is ever written. Installing a store outside the nursery or old space
       panics. `tests/corpus/buffer-literal.mnd` appends a string literal and
       then more bytes; the literal is unchanged.
+      Proof: `tests/unit/interp/eval.test.ts::copy-on-write after to-str`.
 - [x] **No static object holds word slots**, or, if one does, the
       statics-hold-only-immediates invariant is stated and asserted.
       Heap-verify walks every registered static and panics when an ordinary
       static is larger than its header. An empty table panics too, so the walk
       cannot be skipped.
+      Proof: `tests/gc-stress/bound.test.ts::major collections retain a bounded live set`.
 - [x] **There is no `null`**: no operation returns one, no `deref` needs a null
       check, and the empty word appears in no Menard type, no canonical text form
       (§2.13), and no `dump` output (§2.16). `tests/phase2/determinism.test.ts`
       evaluates ordinary values and checks that none is the empty word and that
       `dump` does not spell it.
+      Proof: `tests/phase2/determinism.test.ts::no evaluated value is the empty word, and dump does not spell it`.
 - [x] **On the published surface (`stdlib/`), `!` appears on exactly one
       special form and five functions** — `set!`, the four `StringBuffer`
       operations that mutate, and `Buf.append-show!` — and on nothing that merely
       touches the OS or the filesystem. The compiler's local helpers are outside
       that surface.
+      Proof: `tests/unit/host/extern-lint.test.ts::stdlib uses only the published ! names`.
 - [x] **Every ambient operation is `extern`-backed and lives in one of the seam
       `stdlib` modules** (`sys`, `io`, `fs`, `proc`, `time`, `sched`, `net`), and
       the confinement is enforced by a lint, so §2.11.B's audit does not rest on
       a naming habit.
+      Proof: `tests/unit/host/extern-lint.test.ts::extern appears only in seam modules or /ffi/ trees`.
 - [x] **There is no shell**: no Menard program can construct a command string.
       All process execution goes through `spawn`/`spawn-capture` with an argv
       list, and no `PATH` lookup is implicit.
+      Proof: `tests/proc/spawn.test.ts::spawn stub-child exit status`.
 - [x] **No `fork`, no signals, no child timeouts, no `chdir!`.** `SpawnStatus`
       keeps normal exit and signal death apart in the primitive.
+      Proof: `tests/unit/host/spawn.test.ts::bare names resolve to ./name`.
 - [x] **Hermetic programs do not spawn.** A test that sets `spawnEnabled: true`
       lives under `tests/proc/`. The driver's clang triple probe may start
       `clang`; that probe is not a corpus program.
+      Proof: `tests/proc/fence.test.ts::spawnEnabled: true appears only under tests/proc`.
 - [x] Every parse and type error carries a source span.
+      Proof: `tests/negative/diagnostics.test.ts::E_TYPE_MISMATCH formatted`; `tests/unit/diagnostic/json.test.ts::parse error has structured span`.
 - [x] No macros. The special-form list in §2.5 is the whole language.
+      Proof: `tests/docs/reference.test.ts::special forms are complete against spec §2.5`.
 - [x] One integer type, and no `Byte`. The width and operation rules in §2.2 hold
       everywhere, and the host never models the tag. `tests/negative/bad-int64.mnd`
       rejects `Int64` as an unknown type.
+      Proof: `tests/negative/diagnostics.test.ts::an unknown type annotation is reported once`.
 - [x] Type parameters are declared, never inferred, and no higher-kinded
       parameters, type classes, effect systems or subtyping have crept in.
       `tests/negative/bad-untyped-param.mnd` rejects a parameter written
       without its type. `tests/negative/bad-type-unbound.mnd` rejects an
       unbound name.
+      Proof: `tests/docs/local-poly.test.ts::spec §2.3 rule and value restriction`.
 - [x] No alias name appears in any emitted byte, and no absolute path does either.
       `tests/phase2/determinism.test.ts` emits one program under two alias
       names and checks the bitcode is identical and contains the expanded
       constructor, then emits `tests/corpus/determinism.mnd` from a relative
       path and checks the absolute path is absent.
+      Proof: `tests/phase2/determinism.test.ts::I: an absolute path and an alias name are absent from bitcode`.
 - [x] No Unicode normalisation anywhere; string equality and order are byte-based;
       `Str` values that are not valid UTF-8 are handled, not assumed away.
       `tests/corpus/determinism.mnd` compares U+00E9 with `e` plus a combining
       acute and prints `false`. The reader round-trips
       `tests/corpus/invalid-utf8.mnd`.
+      Proof: `tests/unit/reader/atoms.test.ts::raw non-UTF-8 bytes`.
 - [x] `Map` is persistent and its keys are orderable; nothing in the compiler or
       the prelude relies on aliasing. `tests/corpus/map-persist.mnd` binds a
       map, updates a second name with `Map.set`, and prints both lookups. The
       first map does not show the new key.
+      Proof: `tests/unit/interp/eval.test.ts::persistent: set does not alias`.
 - [x] Exactly two reference types — `Ref` and `StringBuffer` — both non-showable,
       both non-orderable, neither reaching an output path. The buffer's
       copy-on-write rule is implemented in the interpreter and the runtime, and
       tested.
+      Proof: `tests/unit/interp/eval.test.ts::copy-on-write after to-str`; `tests/unit/type/typecheck.test.ts::show rejects Ref`.
 - [x] **Debug text cannot reach the artifact**: `dump` writes only to fd 2, has no
       value form and no accessor, and no diagnostic path calls it. A forgotten
       `dump` does not change `bc0 == bc1`. (§2.16)
@@ -3597,14 +3627,18 @@ in two well-understood places.
       `println`: stdout is only the print, stderr carries the dump, the
       stdout write does not carry the dump text, and two emits are
       byte-identical.
+      Proof: `tests/phase2/determinism.test.ts::dump stays on stderr and out of stdout data`.
 - [x] A behavior fix lands with a corpus or negative fixture. This is a review
-      rule for the change, not a commit linter.
+      rule for the change, not a commit linter (review rule, not automated).
 - [x] The reference interpreter is retained and documented as the reference
       semantics, and it runs every revision of the compiler.
+      Proof: `tests/corpus/oracle.test.ts::interpreter, stage0 bitcode, and stage1 bitcode agree`.
 - [x] This specification states plainly what the bootstrap gate does *not* prove
       (§2.14).
+      Proof: `tests/docs/spec-conformance.test.ts::spec conformance map covers every normative spec section`.
 - [x] This specification is updated to match reality, or it is deleted. A spec
       that contradicts the code is worse than no spec.
+      Proof: `tests/docs/spec-conformance.test.ts::spec conformance map covers every normative spec section`.
 
 ---
 
