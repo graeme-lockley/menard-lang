@@ -675,69 +675,74 @@ record Builder {
   return-bb: Ref BB
   return-slot: Ref Int
   defer-depth: Ref Int
+  allocas: Ref (List Int)
 }
 
 let b-closed(b: Builder) -> Ref (List (Ref (List PendingItem))) =
   match (b)
-    | Builder(c, _, _, _, _, _, _, _, _, _, _, _, _, _) -> c
+    | Builder(c, _, _, _, _, _, _, _, _, _, _, _, _, _, _) -> c
 
 let b-cur(b: Builder) -> Ref BB =
   match (b)
-    | Builder(_, c, _, _, _, _, _, _, _, _, _, _, _, _) -> c
+    | Builder(_, c, _, _, _, _, _, _, _, _, _, _, _, _, _) -> c
 
 let b-next-val(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, n, _, _, _, _, _, _, _, _, _, _, _) -> n
+    | Builder(_, _, n, _, _, _, _, _, _, _, _, _, _, _, _) -> n
 
 let b-closed-count(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, n, _, _, _, _, _, _, _, _, _, _) -> n
+    | Builder(_, _, _, n, _, _, _, _, _, _, _, _, _, _, _) -> n
 
 let b-terminated(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, t, _, _, _, _, _, _, _, _, _) -> t
+    | Builder(_, _, _, _, t, _, _, _, _, _, _, _, _, _, _) -> t
 
 let b-loops(b: Builder) -> Ref (List LoopFrame) =
   match (b)
-    | Builder(_, _, _, _, _, l, _, _, _, _, _, _, _, _) -> l
+    | Builder(_, _, _, _, _, l, _, _, _, _, _, _, _, _, _) -> l
 
 let b-rooting(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, _, _, r, _, _, _, _, _, _, _) -> r
+    | Builder(_, _, _, _, _, _, r, _, _, _, _, _, _, _, _) -> r
 
 let b-root-base(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, r, _, _, _, _, _, _) -> r
+    | Builder(_, _, _, _, _, _, _, r, _, _, _, _, _, _, _) -> r
 
 let b-root-ns(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, n, _, _, _, _, _) -> n
+    | Builder(_, _, _, _, _, _, _, _, n, _, _, _, _, _, _) -> n
 
 let b-slots(b: Builder) -> Ref (List Str) =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, s, _, _, _, _) -> s
+    | Builder(_, _, _, _, _, _, _, _, _, s, _, _, _, _, _) -> s
 
 let b-slot-arm(b: Builder) -> Ref Bool =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, _, a, _, _, _) -> a
+    | Builder(_, _, _, _, _, _, _, _, _, _, a, _, _, _, _) -> a
 
 let b-return-bb(b: Builder) -> Ref BB =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, _, _, r, _, _) -> r
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, r, _, _, _) -> r
 
 let b-return-slot(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, s, _) -> s
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, s, _, _) -> s
 
 let b-defer-depth(b: Builder) -> Ref Int =
   match (b)
-    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, _, d) -> d
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, _, d, _) -> d
+
+let b-allocas(b: Builder) -> Ref (List Int) =
+  match (b)
+    | Builder(_, _, _, _, _, _, _, _, _, _, _, _, _, _, a) -> a
 
 let new-bb() -> BB =
   BB(ref(-1), ref([]))
 
 let builder-new(start-val: Int) -> Builder =
-  Builder(ref([]), ref(new-bb()), ref(start-val), ref(0), ref(false), ref([]), ref(false), ref(0), ref(0), ref([]), ref(false), ref(new-bb()), ref(0), ref(0))
+  Builder(ref([]), ref(new-bb()), ref(start-val), ref(0), ref(false), ref([]), ref(false), ref(0), ref(0), ref([]), ref(false), ref(new-bb()), ref(0), ref(0), ref([]))
 
 let block-terminated(b: Builder) -> Bool =
   deref(b-terminated(b))
@@ -924,11 +929,31 @@ let emit-cast!(b: Builder, op: Int, val-abs: Int, to-ty: Int) -> Int {
 ; `alloca i64, align 8`. The array-size operand is a fresh `i32` `1`
 ; (never cached — see above); its id is absolute, not relative, per
 ; `llvm-ir.mnd`'s `IAlloca` doc comment.
-let emit-alloca!(b: Builder) -> Int {
+;
+; Every function reserves its complete stack-slot pool in the entry block
+; up front (see `prealloc-slot-ids!`): an `alloca` emitted at the current
+; insertion point inside a loop would grow the machine stack on every
+; iteration, so `emit-alloca!` only hands out ids from that entry pool.
+let emit-prealloc-alloca!(b: Builder) -> Int {
   let size-abs = const-i32!(b, 1)
   emit!(b, IAlloca(size-abs))
   bump-val!(b)
 }
+
+let prealloc-slot-ids!(b: Builder, n: Int, acc: List Int) -> List Int =
+  if (n <= 0) -> acc | prealloc-slot-ids-cons!(b, emit-prealloc-alloca!(b), n - 1, acc)
+
+let prealloc-slot-ids-cons!(b: Builder, id: Int, n: Int, acc: List Int) -> List Int =
+  prealloc-slot-ids!(b, n, id :: acc)
+
+let emit-alloca!(b: Builder) -> Int =
+  match (deref(b-allocas(b)))
+    | [] -> emit-prealloc-alloca!(b)
+    | id :: rest ->
+      {
+        set!(b-allocas(b), rest)
+        id
+      }
 
 let emit-store!(b: Builder, ptr-abs: Int, val-abs: Int) -> Unit =
   emit!(b, IStore(rel-ref(b, ptr-abs), rel-ref(b, val-abs)))
@@ -2183,6 +2208,82 @@ let is-upper-name(s: Str) -> Bool {
   b >= 65 && b <= 90
 }
 
+; Static upper bound on the stack slots one function's lowering allocates.
+; Every `emit-alloca!` site is counted once here and its slot is emitted in
+; the entry block before lowering starts, so a loop body never runs a
+; dynamic `alloca` per iteration.
+let slot-count-list(xs: List Ast) -> Int =
+  match (xs)
+    | [] -> 0
+    | x :: rest -> slot-count-ast(x) + slot-count-list(rest)
+
+let slot-count-pattern-list(ps: List Ast) -> Int =
+  match (ps)
+    | [] -> 0
+    | p :: rest -> slot-count-pattern(p) + slot-count-pattern-list(rest)
+
+let slot-count-pattern(pat: Ast) -> Int =
+  match (pat)
+    | SymNode(n, _) ->
+      if (n == "_") -> 0 | if (is-upper-name(n)) -> 0 | 1
+    | ParenNode(elems, _) ->
+      match (elems)
+        | [] -> 0
+        | _ :: args -> slot-count-pattern-list(args)
+    | BracketNode(elems, _) -> slot-count-pattern-list(elems)
+    | _ -> 0
+
+let slot-count-match-clauses(cs: List Ast) -> Int =
+  match (cs)
+    | [] -> 0
+    | pat :: body :: rest -> slot-count-pattern(pat) + slot-count-ast(body) + slot-count-match-clauses(rest)
+    | [other] -> slot-count-ast(other)
+
+let slot-count-match(rest: List Ast) -> Int =
+  match (rest)
+    | scrut :: clauses -> 1 + slot-count-ast(scrut) + slot-count-match-clauses(clauses)
+    | [] -> 1
+
+let slot-count-bindings(elems: List Ast) -> Int =
+  match (elems)
+    | [] -> 0
+    | pair :: rest ->
+      match (pair)
+        | ParenNode([_, init], _) -> 1 + slot-count-ast(init) + slot-count-bindings(rest)
+        | BracketNode([_, init], _) -> 1 + slot-count-ast(init) + slot-count-bindings(rest)
+        | _ -> slot-count-ast(pair) + slot-count-bindings(rest)
+
+let slot-count-loop(rest: List Ast) -> Int =
+  match (rest)
+    | [bindings, body] ->
+      match (binding-list-elems(bindings))
+        | Some(pairs) -> 1 + slot-count-bindings(pairs) + slot-count-ast(body)
+        | None -> 1 + slot-count-ast(bindings) + slot-count-ast(body)
+    | _ -> 1 + slot-count-list(rest)
+
+let slot-count-let(rest: List Ast) -> Int =
+  match (rest)
+    | _name :: expr :: body -> 1 + slot-count-ast(expr) + slot-count-list(body)
+    | _ -> 1 + slot-count-list(rest)
+
+let slot-count-paren(elems: List Ast) -> Int =
+  match (elems)
+    | [] -> 0
+    | head :: rest ->
+      match (sym-str(head))
+        | None -> slot-count-ast(head) + slot-count-list(rest)
+        | Some(hn) ->
+          if (hn == "if") -> 1 + slot-count-list(rest) | if (hn == "match") -> slot-count-match(rest) | if (hn == "loop") -> slot-count-loop(rest) | if (hn == "let") -> slot-count-let(rest) | slot-count-list(rest)
+
+let slot-count-ast(ast: Ast) -> Int =
+  match (ast)
+    | ParenNode(elems, _) -> slot-count-paren(elems)
+    | BracketNode(elems, _) -> slot-count-list(elems)
+    | _ -> 0
+
+let slot-count-defn(ld: LDefn) -> Int =
+  1 + length(ldefn-params(ld)) + slot-count-list(ldefn-body(ld))
+
 let bind-name!(name: Str, val: Int, env: Map Str Int, b: Builder) -> Map Str Int {
   let slot = root-alloca!(b)
   emit-store!(b, slot, val)
@@ -2700,6 +2801,7 @@ let lower-one-func(ld: LDefn, num-globals: Int, funcs: Map Str FuncRef, noop: Ma
   let llvm-nparams =
     if (is-main) -> 2 | param-arity-of(ldefn-params(ld))
   let b = builder-new(num-globals + llvm-nparams)
+  set!(b-allocas(b), prealloc-slot-ids!(b, slot-count-defn(ld), []))
   let flag =
     match (Map.lookup(ldefn-name(ld), mc))
       | Some(f) -> f
