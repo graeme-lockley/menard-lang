@@ -1746,7 +1746,7 @@ parameterised type satisfies a predicate exactly when its instantiation does.
 | `Str` | yes | raw bytes, lexicographic, no normalisation |
 | `Sym` | yes | **by name, byte-wise** — never by address or slot index |
 | `Float` | **yes** | monotonic bit order (below) |
-| `Ref`, `StringBuffer` | **no** | mutable, identity-bearing, hence run-dependent |
+| `Ref`, `StringBuffer`, `Fn` | **no** | mutable, identity-bearing, or code identity, hence run-dependent |
 | record | if all fields orderable | lexicographic, declaration order |
 | variant | if all payloads orderable | constructor tag (below), then payload |
 | `(List T)`, `(Arr T n)` | if `T` orderable | lexicographic, then length |
@@ -1834,12 +1834,14 @@ arithmetic, parsing, or JSON decode is canonicalised to one quiet NaN bit
 pattern (`0x7FF8000000000000`), so `nan = nan` and `compare(nan, nan) = 0`. An
 IEEE-754 binary64 value maps to an unsigned key
 `if (sign) ~bits else bits | 0x8000000000000000`, compared as `uint64`. That
-gives `-inf < finite < +inf < nan` and `-0.0 < 0.0`. Equality is bit equality
-and agrees with `compare` exactly: `-0.0 = 0.0` is false. This is not IEEE 754
-`totalOrder` (which orders NaN sign/payload); the simpler rule is deliberate
-because all NaNs are canonicalised. The predicates `f<` / `f<=` / `f>` / `f>=`
-agree with `compare`; infix `<=` is not an operator on `Float`. There is no
-`Float.compare`: `compare` is the only comparator, and `std/float` publishes
+gives the monotonic order `-inf < finite negative < -0.0 < 0.0 < finite positive
+< +inf < nan`: `-0.0 < 0.0`, and every NaN compares greater than every
+non-NaN and equal to every other NaN. Equality is bit equality and agrees with
+`compare` exactly: `-0.0 = 0.0` is false. This is not IEEE 754 `totalOrder`
+(which orders NaN sign/payload); the simpler rule is deliberate because all
+NaNs are canonicalised to one payload. The predicates `f<` / `f<=` / `f>` /
+`f>=` agree with `compare`; infix `<=` is not an operator on `Float`. There is
+no `Float.compare`: `compare` is the only comparator, and `std/float` publishes
 only those named helpers plus `min`/`max`, which fold the same total order.
 With no arguments `Float.min()` and `Float.max()` return the constants `DBL_MIN`
 (smallest positive normal double) and `DBL_MAX` (largest finite double).
@@ -1883,7 +1885,7 @@ same spelling, because the spelling is defined on bytes alone.
 | `Char` | a character literal: `'A'` for ASCII printable (except `'` and `\`); named escapes `'\n'` `'\r'` `'\t'` `'\\'` `'\''`; otherwise `'\u{HEX}'` with uppercase hex and no padding. Injective over scalars; distinguishable from Sym (`'A` has no closing quote) and from Int (no quotes / decimal) |
 | `Str` | `"` … `"`, with `\` and `"` backslash-escaped and nothing else escaped; non-ASCII bytes emitted raw |
 | `Sym` | `'` followed by the name bytes, unescaped |
-| `Float` | shortest round-trip decimal under a fixed grammar (optional `-`, digits, optional fraction, optional `e`/`E` with a mandatory sign on the exponent); always a float lexeme (contains `.` or `e`); `0.0` / `-0.0` distinct in text and under `=`; non-finites are `nan`, `inf`, `-inf`; every NaN is one quiet payload so `nan = nan` (§2.12). The C implementation (`mn_format_float`) is normative; the interpreter must match it byte for byte. |
+| `Float` | shortest round-trip decimal under a fixed grammar: optional `-`, digits, optional fraction, optional `e`/`E` with a mandatory sign on the exponent; always a float lexeme (contains `.` or `e`); `0.0` / `-0.0` distinct in text and under `=`; non-finites are `nan`, `inf`, `-inf`; every NaN is one quiet payload (`0x7FF8000000000000`) so `nan = nan` (§2.12). The shortest round-trip rule is implemented by Ryu in the C runtime (`mn_format_float`), which is normative; the interpreter must match it byte for byte. |
 | nullary constructor | bare name: `None`, `Red`, `Empty`, `JsonNull` — no parentheses |
 | constructor with payload | call syntax: `Some(1)`, `Ok(3)`, `Rgb(1, 2, 3)` — comma-space between fields |
 | record | `Point(1, 2)` — declaration order, same call syntax |
@@ -1893,12 +1895,24 @@ same spelling, because the spelling is defined on bytes alone.
 | `(Maybe T)` / `(Result T E)` | `None`, `Some(1)`, `Err("x")`, `Ok(3)` |
 | `Ref`, `StringBuffer`, `Fn` | **no spelling — a compile error to show** (§2.12). Debug output is a separate contract: §2.16 |
 
+**Constructor-call text (LANG-01).** Nullary constructors are bare names with no
+parentheses: `None`, `Red`, `Empty`, `JsonNull`. Constructors with payloads and
+records use call syntax with comma-space between fields: `Some(1)`, `Ok(3)`,
+`Point(1, 2)`, `Rgb(1, 2, 3)`. Lists, maps, and products use their literal
+forms: `[1, 2]`, `{"a" => 1, "b" => 2}` in sorted key order, and
+`(1, "a", true)`. `Ref`, `Fn`, and `StringBuffer` have no canonical text form;
+showing one is a compile error (§2.12), and their debug spelling belongs only to
+§2.16.
+
 **Round-trip.** Every spelling in this table is a valid Menard expression that
-reads back as a value equal to the original under `=`. Nested values compose:
-`[Some(1)]`, `Box(None)`, `Point(1, [2])`. A source literal may spell the same
-bytes with the escapes in [syntax.md](syntax.md) §1.4; those spellings are
-decoded before the value exists. `show` keeps the one spelling in the table, raw
-bytes included, so a string that is not valid UTF-8 still has a spelling.
+reads back through the reader as a value equal to the original under `=`. Nested
+values compose: `[Some(1)]`, `Box(None)`, `Point(1, [2])`. A source literal may
+spell the same bytes with the escapes in [syntax.md](syntax.md) §1.4; those
+spellings are decoded before the value exists. `show` keeps the one spelling in
+the table, raw bytes included, so a string that is not valid UTF-8 still has a
+spelling. `Float` text obeys LANG-02: `nan`, `inf`, and `-inf` are the only
+non-finite lexemes; `-0.0` and `0.0` are distinct in text and under `=`; and the
+shortest round-trip grammar reads back to the same f64 bits.
 
 What is **not** revisable is that the interpreter and the compiled program
 implement the *same* table, and that the table is total and injective over the
