@@ -1,5 +1,7 @@
 # Runtime ABI (`mn_*`)
 
+Map: [docs/architecture.md](architecture.md).
+
 **Status:** informal inventory for Build A — enrich as the seam grows.  
 **Contracts:** Runtime ABI ≠ Platform API; Runtime ABI ≠ foreign C FFI ABI.
 See [design-libraries-concurrency.md](design/libraries-concurrency.md) §2.2 and
