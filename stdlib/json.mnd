@@ -102,7 +102,8 @@ let encode-string(sb: StringBuffer, s: Str) -> Unit {
 let insert-key(k: Str, xs: List Str) -> List Str =
   match (xs)
     | [] -> [k]
-    | h :: t -> if (compare(k, h) <= 0) -> k :: xs | h :: insert-key(k, t)
+    | h :: t ->
+      if (compare(k, h) <= 0) -> k :: xs | h :: insert-key(k, t)
 
 ; sort-keys.
 let sort-keys(xs: List Str) -> List Str =
