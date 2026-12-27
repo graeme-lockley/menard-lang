@@ -59,3 +59,75 @@ pub let from-maybe[a, e](err: e, m: Maybe a) -> Result a e =
   match (m)
     | Some(v) -> Ok(v)
     | None -> Err(err)
+
+; Apply f when all three values are Ok. The error type is shared.
+; The first Err in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Ok(1), Ok(2), Ok(3)) => Ok(123)
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Err("a"), Ok(2), Ok(3)) => Err("a")
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Ok(1), Err("b"), Ok(3)) => Err("b")
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Ok(1), Ok(2), Err("c")) => Err("c")
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Err("a"), Err("b"), Err("c")) => Err("a")
+; @test (Ok(3) |> map3(fn (a, b, c) = a * 100 + b * 10 + c, Ok(1), Ok(2))) => Ok(123)
+pub let map3[a, b, c, d, e](f: (a, b, c) -> d, ra: Result a e, rb: Result b e, rc: Result c e) -> Result d e =
+  match (ra)
+    | Err(e) -> Err(e)
+    | Ok(a) ->
+      match (rb)
+        | Err(e) -> Err(e)
+        | Ok(b) ->
+          match (rc)
+            | Err(e) -> Err(e)
+            | Ok(c) -> Ok(f(a, b, c))
+
+; Apply f when all four values are Ok. The error type is shared.
+; The first Err in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Ok(2), Ok(3), Ok(4)) => Ok(1234)
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Err("a"), Ok(2), Ok(3), Ok(4)) => Err("a")
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Err("b"), Ok(3), Ok(4)) => Err("b")
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Ok(2), Err("c"), Ok(4)) => Err("c")
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Ok(2), Ok(3), Err("d")) => Err("d")
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Err("a"), Err("b"), Err("c"), Err("d")) => Err("a")
+; @test (Ok(4) |> map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Ok(2), Ok(3))) => Ok(1234)
+pub let map4[a, b, c, d, r, e](f: (a, b, c, d) -> r, ra: Result a e, rb: Result b e, rc: Result c e, rd: Result d e) -> Result r e =
+  match (ra)
+    | Err(e) -> Err(e)
+    | Ok(a) ->
+      match (rb)
+        | Err(e) -> Err(e)
+        | Ok(b) ->
+          match (rc)
+            | Err(e) -> Err(e)
+            | Ok(c) ->
+              match (rd)
+                | Err(e) -> Err(e)
+                | Ok(d) -> Ok(f(a, b, c, d))
+
+; Apply f when all five values are Ok. The error type is shared.
+; The first Err in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Ok(2), Ok(3), Ok(4), Ok(5)) => Ok(12345)
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Err("a"), Ok(2), Ok(3), Ok(4), Ok(5)) => Err("a")
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Err("b"), Ok(3), Ok(4), Ok(5)) => Err("b")
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Ok(2), Err("c"), Ok(4), Ok(5)) => Err("c")
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Ok(2), Ok(3), Err("d"), Ok(5)) => Err("d")
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Ok(2), Ok(3), Ok(4), Err("e")) => Err("e")
+; @test map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Err("a"), Err("b"), Err("c"), Err("d"), Err("e")) => Err("a")
+; @test (Ok(5) |> map5(fn (a, b, c, d, g) = a * 10000 + b * 1000 + c * 100 + d * 10 + g, Ok(1), Ok(2), Ok(3), Ok(4))) => Ok(12345)
+pub let map5[a, b, c, d, g, r, e](f: (a, b, c, d, g) -> r, ra: Result a e, rb: Result b e, rc: Result c e, rd: Result d e, r5: Result g e) -> Result r e =
+  match (ra)
+    | Err(e) -> Err(e)
+    | Ok(a) ->
+      match (rb)
+        | Err(e) -> Err(e)
+        | Ok(b) ->
+          match (rc)
+            | Err(e) -> Err(e)
+            | Ok(c) ->
+              match (rd)
+                | Err(e) -> Err(e)
+                | Ok(d) ->
+                  match (r5)
+                    | Err(e) -> Err(e)
+                    | Ok(g) -> Ok(f(a, b, c, d, g))
