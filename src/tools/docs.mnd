@@ -131,7 +131,9 @@ let scan-names(dir: Str, names: List Str, acc: Scan) -> Scan =
 
 ; The published records for dir, and whether every defn is documented.
 let library-docs(dir: Str) -> Scan =
-  scan-names(dir, sort(split-keep(list-dir(dir), 0, 0, String.length(list-dir(dir)), [])), Scan("", true))
+  match (list-dir(dir))
+    | Err(_) -> Scan("", false)
+    | Ok(names) -> scan-names(dir, sort(names), Scan("", true))
 
 ; True when dir's library defns have summaries and every pub defn has @test.
 pub let library-docs-ok(dir: Str) -> Bool =

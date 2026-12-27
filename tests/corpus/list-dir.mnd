@@ -1,0 +1,59 @@
+; LIB-09 corpus: list-dir returns a sorted List Str with no `.`/`..` and no
+; trailing entry. The interpreter and stage0 native build must agree on fixed
+; expected lines, never raw OS order.
+import std/fs
+import std/io
+
+let fixture = "build/list-dir-fixture"
+
+let empty-fixture = "build/list-dir-empty-fixture"
+
+let ensure(path: Str) -> Unit =
+  if (ensure-dir(path)) -> () | panic("ensure-dir failed")
+
+let write-ok(path: Str, data: Str) -> Unit =
+  match (write-file(path, data))
+    | Ok(_) -> ()
+    | Err(_) -> panic("write-file failed")
+
+let check-missing(path: Str) -> Unit =
+  match (list-dir(path))
+    | Err(NotFound) -> ()
+    | Ok(_) -> panic("missing path returned Ok")
+    | Err(_) -> panic("missing path returned the wrong error")
+
+let check-file(path: Str) -> Unit =
+  match (list-dir(path))
+    | Err(NotADirectory) -> ()
+    | Ok(_) -> panic("file path returned Ok")
+    | Err(_) -> panic("file path returned the wrong error")
+
+let check-empty(path: Str) -> Unit =
+  match (list-dir(path))
+    | Ok(names) ->
+      if (names == []) -> () | panic("empty directory was not empty")
+    | Err(_) -> panic("empty directory returned Err")
+
+let main() -> Int {
+  ensure(fixture)
+  ensure(empty-fixture)
+  write-ok("build/list-dir-fixture/b", "b")
+  write-ok("build/list-dir-fixture/a", "a")
+  write-ok("build/list-dir-fixture/C", "C")
+  write-ok("build/list-dir-fixture/é", "e")
+  match (list-dir(fixture))
+    | Ok(names) ->
+      if (names == ["C", "a", "b", "é"]) -> println("order C a b é") | panic("wrong order")
+    | Err(_) -> panic("fixture listing failed")
+  check-missing("build/list-dir-no-such")
+  check-file("build/list-dir-fixture/a")
+  check-empty(empty-fixture)
+  println("missing Err(NotFound)")
+  println("file Err(NotADirectory)")
+  println("empty Ok([])")
+  remove("build/list-dir-fixture/b")
+  remove("build/list-dir-fixture/a")
+  remove("build/list-dir-fixture/C")
+  remove("build/list-dir-fixture/é")
+  0
+}

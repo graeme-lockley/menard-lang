@@ -765,10 +765,12 @@ MnWord mn_ensure_dir(MnWord path_str) {
 
 MnWord mn_list_dir(MnWord path_str) {
   char *path = str_to_cstr(path_str);
+  errno = 0;
   DIR *d = opendir(path);
+  int open_err = errno;
   free(path);
   if (d == NULL) {
-    return mn_str_new(0, 0);
+    return mn_err(io_err_from_errno(open_err));
   }
   size_t cap = 256;
   size_t len = 0;
@@ -779,7 +781,18 @@ MnWord mn_list_dir(MnWord path_str) {
   }
   struct dirent *ent;
   int first = 1;
-  while ((ent = readdir(d)) != NULL) {
+  for (;;) {
+    errno = 0;
+    ent = readdir(d);
+    if (ent == NULL) {
+      int read_err = errno;
+      if (read_err != 0) {
+        free(buf);
+        closedir(d);
+        return mn_err(io_err_from_errno(read_err));
+      }
+      break;
+    }
     if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) {
       continue;
     }
@@ -810,7 +823,7 @@ MnWord mn_list_dir(MnWord path_str) {
   closedir(d);
   MnWord s = mn_str_new((int64_t)(uintptr_t)buf, (int64_t)len);
   free(buf);
-  return s;
+  return mn_ok(s);
 }
 
 MnWord mn_realpath(MnWord path_str) {

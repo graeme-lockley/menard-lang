@@ -19,16 +19,6 @@ pub record Counts {
 let skip-name(name: Str) -> Bool =
   String.starts-with(".", name) || name == "node_modules" || name == "build" || name == "target"
 
-; Split s on newline bytes, dropping empty lines.
-let split-acc(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str =
-  if (i > n) -> acc |
-  if (i == n || String.byte(i, s) == 10) ->
-    if (i == start) -> split-acc(s, i + 1, i + 1, n, acc) | split-acc(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc) | split-acc(s, i + 1, start, n, acc)
-
-; The lines of s.
-let lines-of(s: Str) -> List Str =
-  reverse(split-acc(s, 0, 0, String.length(s), []))
-
 ; Whether the file source carries an `@test` annotation.
 let contains-test(path: Str) -> Bool =
   match (read-file(path))
@@ -41,7 +31,9 @@ let is-test-file(path: Str) -> Bool =
 
 ; Walk dir, collecting test files onto acc.
 let walk(dir: Str, acc: List Str) -> List Str =
-  walk-names(dir, sort(lines-of(list-dir(dir))), acc)
+  match (list-dir(dir))
+    | Err(_) -> acc
+    | Ok(names) -> walk-names(dir, sort(names), acc)
 
 ; One directory listing.
 let walk-names(dir: Str, names: List Str, acc: List Str) -> List Str =

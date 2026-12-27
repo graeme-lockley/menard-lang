@@ -4,6 +4,9 @@
 ; @stable
 pub import std/io (IoError)
 
+import std/list
+import std/string as String
+
 extern mn_exists(path: Str) -> Bool
 
 extern mn_rename(from: Str, to: Str) -> Result Unit IoError
@@ -26,7 +29,7 @@ extern mn_cwd() -> Str
 
 extern mn_ensure_dir(path: Str) -> Bool
 
-extern mn_list_dir(path: Str) -> Str
+extern mn_list_dir(path: Str) -> Result Str IoError
 
 extern mn_realpath(path: Str) -> Str
 
@@ -54,10 +57,16 @@ pub let cwd() -> Str =
 pub let ensure-dir(path: Str) -> Bool =
   mn_ensure_dir(path)
 
-; The names in path, joined by newlines.
-; @test list-dir(".")
-pub let list-dir(path: Str) -> Str =
-  mn_list_dir(path)
+; The names in path in byte order, excluding `.` and `..`; empty when the directory is empty.
+; @test list-dir("no-such-file-menard") => Err(NotFound)
+; @test list-dir(".") != Err(NotFound) => true
+pub let list-dir(path: Str) -> Result (List Str) IoError =
+  match (mn_list_dir(path))
+    | Err(e) -> Err(e)
+    | Ok(names) ->
+      Ok(
+        if (names == "") -> [] | sort(String.lines(names))
+      )
 
 ; The absolute path, or empty when it cannot be resolved.
 ; @test realpath(".")

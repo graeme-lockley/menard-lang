@@ -346,7 +346,7 @@ MnWord mn_isatty(MnWord fd_tagged);            /* → Bool */
 MnWord mn_mtime(MnWord path_str);              /* → Int */
 MnWord mn_cwd(void);                           /* → Str */
 MnWord mn_ensure_dir(MnWord path_str);         /* → Bool; mkdir -p */
-MnWord mn_list_dir(MnWord path_str);           /* → Str; newline-separated */
+MnWord mn_list_dir(MnWord path_str);           /* → Result Str IoError */
 MnWord mn_realpath(MnWord path_str);           /* → Str; empty on failure */
 MnWord mn_now_ms(void);                        /* → Int */
 MnWord mn_mono_ms(void);                       /* → Int; CLOCK_MONOTONIC */

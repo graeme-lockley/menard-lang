@@ -1961,8 +1961,8 @@ function applyBuiltin(
     case "list-dir": {
       const path = new TextDecoder().decode((args[0] as { bytes: Uint8Array }).bytes);
       const listed = host.listDir(path);
-      const text = listed.ok ? listed.names.join("\n") : "";
-      return vStr(new TextEncoder().encode(text));
+      if (!listed.ok) return resultErr(listed.error);
+      return resultOk(vStr(new TextEncoder().encode(listed.names.join("\n"))));
     }
     case "realpath": {
       const path = new TextDecoder().decode((args[0] as { bytes: Uint8Array }).bytes);

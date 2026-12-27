@@ -619,13 +619,11 @@ let under-cache(path: Str) -> Bool {
 let skip-name(name: Str) -> Bool =
   String.starts-with(".", name) || name == "node_modules" || name == "build" || name == "target"
 
-let split-names(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str =
-  if (i > n) -> reverse(acc) |
-  if (i == n || String.byte(i, s) == 10) ->
-    if (i == start) -> split-names(s, i + 1, i + 1, n, acc) | split-names(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc) | split-names(s, i + 1, start, n, acc)
-
 let walk(dir: Str, failed: Ref Bool, acc: List DocCase) -> List DocCase =
-  if (under-cache(dir)) -> acc | walk-names(dir, sort(split-names(list-dir(dir), 0, 0, String.length(list-dir(dir)), [])), failed, acc)
+  if (under-cache(dir)) -> acc |
+  match (list-dir(dir))
+    | Err(_) -> acc
+    | Ok(names) -> walk-names(dir, sort(names), failed, acc)
 
 let walk-names(dir: Str, names: List Str, failed: Ref Bool, acc: List DocCase) -> List DocCase =
   match (names)
