@@ -31,3 +31,72 @@ pub let map2[a, b, c](f: (a, b) -> c, ma: Maybe a, mb: Maybe b) -> Maybe c =
       match (mb)
         | None -> None
         | Some(b) -> Some(f(a, b))
+
+; Apply f when all three values are present; otherwise None.
+; The first None in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), Some(2), Some(3)) => Some(123)
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, None, Some(2), Some(3)) => None
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), None, Some(3)) => None
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), Some(2), None) => None
+; @test (Some(3) |> map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), Some(2))) => Some(123)
+pub let map3[a, b, c, d](f: (a, b, c) -> d, ma: Maybe a, mb: Maybe b, mc: Maybe c) -> Maybe d =
+  match (ma)
+    | None -> None
+    | Some(a) ->
+      match (mb)
+        | None -> None
+        | Some(b) ->
+          match (mc)
+            | None -> None
+            | Some(c) -> Some(f(a, b, c))
+
+; Apply f when all four values are present; otherwise None.
+; The first None in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), Some(3), Some(4)) => Some(1234)
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, None, Some(2), Some(3), Some(4)) => None
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), None, Some(3), Some(4)) => None
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), None, Some(4)) => None
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), Some(3), None) => None
+; @test (Some(4) |> map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), Some(3))) => Some(1234)
+pub let map4[a, b, c, d, e](f: (a, b, c, d) -> e, ma: Maybe a, mb: Maybe b, mc: Maybe c, md: Maybe d) -> Maybe e =
+  match (ma)
+    | None -> None
+    | Some(a) ->
+      match (mb)
+        | None -> None
+        | Some(b) ->
+          match (mc)
+            | None -> None
+            | Some(c) ->
+              match (md)
+                | None -> None
+                | Some(d) -> Some(f(a, b, c, d))
+
+; Apply f when all five values are present; otherwise None.
+; The first None in argument order wins. Arguments are the callback first, then
+; values in argument order, so a pipe fills the last.
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), Some(4), Some(5)) => Some(12345)
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, None, Some(2), Some(3), Some(4), Some(5)) => None
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), None, Some(3), Some(4), Some(5)) => None
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), None, Some(4), Some(5)) => None
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), None, Some(5)) => None
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), Some(4), None) => None
+; @test (Some(5) |> map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), Some(4))) => Some(12345)
+pub let map5[a, b, c, d, e, r](f: (a, b, c, d, e) -> r, ma: Maybe a, mb: Maybe b, mc: Maybe c, md: Maybe d, me: Maybe e) -> Maybe r =
+  match (ma)
+    | None -> None
+    | Some(a) ->
+      match (mb)
+        | None -> None
+        | Some(b) ->
+          match (mc)
+            | None -> None
+            | Some(c) ->
+              match (md)
+                | None -> None
+                | Some(d) ->
+                  match (me)
+                    | None -> None
+                    | Some(e) -> Some(f(a, b, c, d, e))
