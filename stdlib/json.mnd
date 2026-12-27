@@ -3,6 +3,7 @@
 ; @module std/json
 ; @stable
 import std/float as Float
+import std/int as Int
 import std/list as List
 import std/map as Map
 import std/string as String
@@ -25,54 +26,6 @@ pub type JsonError =
   | TrailingJunk
   | Expected(Str)
   | UnsupportedFloat
-
-; Overflow ceiling for JsonInt accumulation (fits Menard Int literals).
-let int-max() -> Int =
-  1000000000000000000
-
-; ---------------------------------------------------------------------------
-; Float from decimal digits (no float-from-str intrinsic)
-
-; digit-float.
-let digit-float(d: Int) -> Float =
-  if (d == 0) -> 0.0 | if (d == 1) -> 1.0 | if (d == 2) -> 2.0 | if (d == 3) -> 3.0 | if (d == 4) -> 4.0 | if (d == 5) -> 5.0 | if (d == 6) -> 6.0 | if (d == 7) -> 7.0 | if (d == 8) -> 8.0 | if (d == 9) -> 9.0 | 0.0
-
-; mul10.
-let mul10(f: Float) -> Float =
-  f*(f, 10.0)
-
-; div10.
-let div10(f: Float) -> Float =
-  f/(f, 10.0)
-
-; add-digit.
-let add-digit(acc: Float, d: Int) -> Float =
-  f+(mul10(acc), digit-float(d))
-
-; negate-f.
-let negate-f(f: Float, neg: Bool) -> Float =
-  if (neg) -> f-(0.0, f) | f
-
-; int-digits.
-let int-digits(n: Int, acc: List Int) -> List Int =
-  if (n == 0) ->
-    match (acc)
-      | [] -> [0]
-      | _ -> acc | int-digits(n / 10, n % 10 :: acc)
-
-; float-from-digits.
-let float-from-digits(ds: List Int, acc: Float) -> Float =
-  match (ds)
-    | [] -> acc
-    | d :: rest -> float-from-digits(rest, add-digit(acc, d))
-
-; float-from-int.
-let float-from-int(n: Int) -> Float =
-  if (n < 0) -> negate-f(float-from-digits(int-digits(0 - n, []), 0.0), true) | float-from-digits(int-digits(n, []), 0.0)
-
-; apply-exp.
-let apply-exp(f: Float, exp: Int, neg-exp: Bool) -> Float =
-  if (exp <= 0) -> f | if (neg-exp) -> apply-exp(div10(f), exp - 1, true) | apply-exp(mul10(f), exp - 1, false)
 
 ; ---------------------------------------------------------------------------
 ; Encode
@@ -410,128 +363,69 @@ let parse-string(s: Str, i: Int) -> Result (Str * Int) JsonError =
       | Ok(j) -> Ok((Buf.take-str!(sb), j))
   }
 
-; Number scan state.
-record NumState {
-  neg: Bool
-  as-float: Bool
-  int-val: Int
-  float-val: Float
-  frac-place: Float
-  exp: Int
-  exp-neg: Bool
-  saw-digit: Bool
-  in-frac: Bool
-  in-exp: Bool
-  exp-digits: Bool
+; scan-digits.
+let scan-digits(s: Str, i: Int) -> Int =
+  loop (j = i)
+    if (j < String.length(s) && String.is-digit-byte(String.byte(j, s))) -> recur(j + 1) | j
+
+; finish-number.
+let finish-number(s: Str, i0: Int, end: Int, has-frac: Bool, has-exp: Bool) -> Result (Json * Int) JsonError {
+  let lex = String.slice(i0, end - i0, s)
+  if (not(has-frac) && not(has-exp)) ->
+    match (Int.from-str(lex))
+      | Some(v) -> Ok((JsonInt(v), end))
+      | None ->
+        match (Float.from-str(String.concat(lex, ".0")))
+          | Some(f) -> Ok((JsonFloat(f), end))
+          | None -> Err(BadNumber) |
+  match (Float.from-str(lex))
+    | Some(f) -> Ok((JsonFloat(f), end))
+    | None -> Err(BadNumber)
 }
 
-; num-start.
-let num-start(neg: Bool) -> NumState =
-  NumState(neg, false, 0, 0.0, 1.0, 0, false, false, false, false, false)
-
-; num-to-json.
-let num-to-json(st: NumState) -> Result Json JsonError =
-  if (not(st.saw-digit)) -> Err(BadNumber) |
-  if (st.in-exp && not(st.exp-digits)) -> Err(BadNumber) |
-  {
-    let f0 =
-      if (st.as-float) -> st.float-val | float-from-int(st.int-val)
-    let f1 = apply-exp(f0, st.exp, st.exp-neg)
-    let f = negate-f(f1, st.neg)
-    if (st.as-float || st.in-exp) -> Ok(JsonFloat(f)) |
-    Ok(
-      JsonInt(
-        if (st.neg) -> 0 - st.int-val | st.int-val
-      )
-    )
-  }
-
-; num-push-digit.
-let num-push-digit(st: NumState, d: Int) -> Result NumState JsonError =
-  if (st.in-exp) -> Ok(NumState(st.neg, true, st.int-val, st.float-val, st.frac-place, st.exp * 10 + d, st.exp-neg, true, st.in-frac, true, true)) |
-  if (st.in-frac) ->
+; scan-number-after-int.
+let scan-number-after-int(s: Str, i0: Int, int-end: Int) -> Result (Json * Int) JsonError {
+  let n = String.length(s)
+  let has-frac = int-end < n && String.byte(int-end, s) == 46
+  let frac-end =
+    if (not(has-frac)) -> int-end |
     {
-      let place = div10(st.frac-place)
-      let fv = f+(st.float-val, f*(digit-float(d), place))
-      Ok(NumState(st.neg, true, st.int-val, fv, place, st.exp, st.exp-neg, true, true, false, false))
-    } | if (st.as-float) -> Ok(NumState(st.neg, true, st.int-val, add-digit(st.float-val, d), st.frac-place, st.exp, st.exp-neg, true, false, false, false)) | if (st.int-val > (int-max() - d) / 10) -> Ok(NumState(st.neg, true, 0, add-digit(float-from-int(st.int-val), d), st.frac-place, st.exp, st.exp-neg, true, false, false, false)) | Ok(NumState(st.neg, false, st.int-val * 10 + d, st.float-val, st.frac-place, st.exp, st.exp-neg, true, false, false, false))
+      let start = int-end + 1
+      let stop = scan-digits(s, start)
+      if (stop == start) -> -1 | stop
+    }
+  if (frac-end < 0) -> Err(BadNumber) |
+  {
+    let exp-mark =
+      if (frac-end < n) -> String.byte(frac-end, s) | -1
+    if (exp-mark == 101 || exp-mark == 69) ->
+      {
+        let j = frac-end + 1
+        let j2 =
+          if (j < n && (String.byte(j, s) == 43 || String.byte(j, s) == 45)) -> j + 1 | j
+        if (j2 >= n || not(String.is-digit-byte(String.byte(j2, s)))) -> Err(BadNumber) |
+        finish-number(s, i0, scan-digits(s, j2), has-frac, true)
+      } | finish-number(s, i0, frac-end, has-frac, false)
+  }
+}
 
 ; parse-number.
 let parse-number(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let n = String.length(s)
   let neg = i0 < n && String.byte(i0, s) == 45
-  let i1 =
+  let start =
     if (neg) -> i0 + 1 | i0
-  if (i1 >= n) -> Err(BadNumber) |
-  loop (i = i1, st = num-start(neg))
-    if (i >= n) ->
-      match (num-to-json(st))
-        | Err(e) -> Err(e)
-        | Ok(v) -> Ok((v, i)) |
-    if (String.is-digit-byte(String.byte(i, s))) ->
-      match (num-push-digit(st, String.byte(i, s) - 48))
-        | Err(e) -> Err(e)
-        | Ok(st2) -> recur(i + 1, st2) |
-    if (String.byte(i, s) == 46 && not(st.as-float) && not(st.in-frac) && st.saw-digit) -> recur(i + 1, NumState(st.neg, true, st.int-val, float-from-int(st.int-val), 1.0, st.exp, st.exp-neg, true, true, false, false)) |
-    if ((String.byte(i, s) == 101 || String.byte(i, s) == 69) && st.saw-digit && not(st.in-exp)) ->
+  if (start >= n) -> Err(BadNumber) |
+  {
+    let first = String.byte(start, s)
+    if (first == 48) ->
       {
-        let j = i + 1
-        if (j >= n) -> Err(BadNumber) |
-        if (String.byte(j, s) == 45) ->
-          recur(
-            j + 1,
-            NumState(
-              st.neg,
-              true,
-              st.int-val,
-              if (st.as-float) -> st.float-val | float-from-int(st.int-val),
-              st.frac-place,
-              0,
-              true,
-              true,
-              st.in-frac,
-              true,
-              false
-            )
-          ) |
-        if (String.byte(j, s) == 43) ->
-          recur(
-            j + 1,
-            NumState(
-              st.neg,
-              true,
-              st.int-val,
-              if (st.as-float) -> st.float-val | float-from-int(st.int-val),
-              st.frac-place,
-              0,
-              false,
-              true,
-              st.in-frac,
-              true,
-              false
-            )
-          ) |
-        if (String.is-digit-byte(String.byte(j, s))) ->
-          recur(
-            j,
-            NumState(
-              st.neg,
-              true,
-              st.int-val,
-              if (st.as-float) -> st.float-val | float-from-int(st.int-val),
-              st.frac-place,
-              0,
-              false,
-              true,
-              st.in-frac,
-              true,
-              false
-            )
-          ) | Err(BadNumber)
+        let int-end = start + 1
+        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber) |
+        scan-number-after-int(s, i0, int-end)
       } |
-    match (num-to-json(st))
-      | Err(e) -> Err(e)
-      | Ok(v) -> Ok((v, i))
+    if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber)
+  }
 }
 
 ; parse-literal.
@@ -609,6 +503,17 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
 ; @test decode("1.5") => Ok(JsonFloat(1.5))
 ; @test decode("1e2") => Ok(JsonFloat(100.0))
 ; @test decode("1E-1") => Ok(JsonFloat(0.1))
+; @test decode("-0.0") => Ok(JsonFloat(-0.0))
+; @test decode("1e-300") => Ok(JsonFloat(1e-300))
+; @test decode("9223372036854775807") => Ok(JsonInt(9223372036854775807))
+; @test decode("9223372036854775808") => Ok(JsonFloat(9223372036854776000.0))
+; @test decode("-9223372036854775809") => Ok(JsonFloat(-9223372036854776000.0))
+; @test decode("01") => Err(BadNumber)
+; @test decode("1.") => Err(BadNumber)
+; @test decode("1e") => Err(BadNumber)
+; @test decode("1e+") => Err(BadNumber)
+; @test decode("1e999") => Err(BadNumber)
+; @test decode("0.1") => Ok(JsonFloat(0.1))
 ; @test decode("\"hi\"") => Ok(JsonStr("hi"))
 ; @test decode("[]") => Ok(JsonArray([]))
 ; @test decode("[1, 2]") => Ok(JsonArray([JsonInt(1), JsonInt(2)]))
