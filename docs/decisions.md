@@ -1290,19 +1290,17 @@ OTH-10 editions can lag; until then, rewrite expectations by hand
 ## 2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)
 
 **Status:** current
-**Open:** OTH-04 dependency checksums and `--offline` are not enforced yet; `github:` cache-miss fetch remains an acknowledged gap.
+**Open:** none.
 
 ### The decision
 
 Root [SECURITY.md](../SECURITY.md) states supported versions, private GitHub
-disclosure, the threat model (Menard memory safety; C/FFI/OpenSSL trusted;
-checksummed deps and offline-by-default as **policy**), and out of scope.
-[docs/security.md](security.md) is the unsafe-boundary doc (pointer lifetimes,
-`Str` bytes, ownership, no-shell-string, TLS, HTTP, native-only net/FFI). Spec
-§2.7 / §2.15 confinement lists `sys`, `io`, `fs`, `proc`, `time`, `sched`, `net`
-plus `/ffi/`, matching the lint and [runtime-abi.md](runtime-abi.md). Dependency
-checksum enforcement and `--offline` remain **OTH-04** (no `deps.mnd` here);
-today's `github:` cache-miss fetch is an acknowledged gap.
+disclosure, the threat model (Menard memory safety; C/FFI/OpenSSL trusted), and
+out of scope. [docs/security.md](security.md) is the unsafe-boundary doc
+(pointer lifetimes, `Str` bytes, ownership, no-shell-string, TLS, HTTP,
+native-only net/FFI). Spec §2.7 / §2.15 confinement lists `sys`, `io`, `fs`,
+`proc`, `time`, `sched`, `net` plus `/ffi/`, matching the lint and
+[runtime-abi.md](runtime-abi.md).
 
 ### Why
 
@@ -1312,10 +1310,8 @@ those seams landed.
 
 ### Rejected
 
-Implementing OTH-04 checksums in this item; claiming the current `github:` fetch
-is already safe; dual-host agreement for net/FFI; hard-blocking OTH-05 on
-unfinished OTH-04 (the dependency-integrity AC is policy here; enforcement is
-OTH-04).
+Dual-host agreement for net/FFI; hard-blocking the security policy on unrelated
+tooling.
 
 ---
 

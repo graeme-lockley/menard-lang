@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -65,21 +58,6 @@ describe("CLI --version / --print-toolchain", () => {
     expect(r.stdout).not.toMatch(/^project /m);
   });
 
-  test("menard --version prints project line when project.mnd is present", () => {
-    mkdirSync(join(ROOT, "build"), { recursive: true });
-    const dir = mkdtempSync(join(ROOT, "build", "ver-proj-"));
-    try {
-      writeFileSync(join(dir, "project.mnd"), 'package "acme" @ "9.8.7"\n');
-      const r = run("bun", [HOST, "--version"], dir);
-      expect(r.status).toBe(0);
-      expect(r.stderr).toBe("");
-      assertVersionShape(r.stdout);
-      expect(r.stdout).toMatch(/^project acme 9.8.7$/m);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
   test("menard --print-toolchain prints labels and exits 0", () => {
     const r = run("bun", [HOST, "--print-toolchain"]);
     expect(r.status).toBe(0);
@@ -95,21 +73,6 @@ describe("CLI --version / --print-toolchain", () => {
       assertVersionShape(r.stdout);
       expect(r.stdout).toContain(`menard ${MENARD_VERSION} (`);
       expect(r.stdout).not.toMatch(/^project /m);
-    });
-
-    test("mn --version prints project line when project.mnd is present", () => {
-      mkdirSync(join(ROOT, "build"), { recursive: true });
-      const dir = mkdtempSync(join(ROOT, "build", "ver-proj-mn-"));
-      try {
-        writeFileSync(join(dir, "project.mnd"), 'package "acme" @ "9.8.7"\n');
-        const r = run(MN, ["--version"], dir);
-        expect(r.status).toBe(0);
-        expect(r.stderr).toBe("");
-        assertVersionShape(r.stdout);
-        expect(r.stdout).toMatch(/^project acme 9.8.7$/m);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
     });
 
     test("mn --print-toolchain prints labels and exits 0", () => {

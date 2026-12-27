@@ -856,10 +856,9 @@ prints a unified diff and exits 1 when the file is not formatted. See
 [tooling.md](tooling.md).
 
 `--version` prints the Menard semver (from the root `VERSION` file), the git
-commit (and `, dirty` when the tree is dirty), optional project name/version
-when a walk-up finds `project.mnd`, the git commit date (`built YYYY-MM-DD`),
-then Bun, clang, OpenSSL, LLVM (via `llvm-config` when available), and the
-target triple. `--print-toolchain` prints the exact `cc` path, runtime
+commit (and `, dirty` when the tree is dirty), the git commit date
+(`built YYYY-MM-DD`), then Bun, clang, OpenSSL, LLVM (via `llvm-config` when
+available), and the target triple. `--print-toolchain` prints the exact `cc` path, runtime
 include/lib directories, Bun path, LLVM version, and OpenSSL include/lib paths
 and version — the same discovery `build`/`run` use. `--help` lists commands;
 `mn <command> --help` lists that command's flags.

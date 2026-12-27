@@ -209,7 +209,7 @@ without them; that is outside this buildout’s default path.
 
 ### Out of scope
 
-- General package manager / lockfile
+- General package manager
 - Making SQLite part of `stdlib/`
 - Full FFI specification for all C types
 - **New Menard numeric / byte types** (see above)

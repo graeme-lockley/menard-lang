@@ -320,8 +320,6 @@ No second linker path for “local only.”
 
 - C sources and `native.json` are part of the **versioned package artifact**.
 - Changing the bridge ⇒ bump the package version (same as changing `.mnd` API).
-- Lockfile / content hashes remain an open libraries-design item; when they
-  land, they cover native files too — not a separate FFI hash scheme.
 
 ### 7.5 System libraries vs vendored objects
 
@@ -352,7 +350,7 @@ bridge sources into the **app** binary, or a separate helper process.
 ## 9. Explicit non-goals (this design epoch)
 
 - Baking SQLite (or any optional foreign lib) into the `./mn` driver binary
-- General package manager / registry / lockfile (libraries design owns delivery)
+- General package manager / registry (libraries design owns delivery)
 - Full C type system mapping / libffi reflection
 - New Menard integer/float/byte widths “for FFI”
 - C→Menard callbacks on foreign threads
@@ -387,7 +385,7 @@ Defer start until concurrency work is not contending for `src/mn.mnd` / emit.
 | F0 | This document reviewed; no silent drift from Build B ADRs | — |
 | F1 | `mn build` accepts extra link inputs (flags) | Stable `clang-argv` |
 | F2 | `native.json` + collect from local import graph; sqlite demo via `mn build` | F1 |
-| F3 | Collection from `github:` resolved dirs | F2 + deps fetch as today |
+| F3 | Collection from `github:` resolved dirs | F2 + `github:` fetch as today |
 | F4 | Document package author guide; optional Make alias only | F3 |
 | F5 | (Later) callbacks / richer types only if concurrency + ADR allow | C/D |
 

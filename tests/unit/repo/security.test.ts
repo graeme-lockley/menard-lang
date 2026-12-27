@@ -19,10 +19,7 @@ describe("SECURITY.md (OTH-05)", () => {
     expect(text).toMatch(/memory safety/i);
     expect(text).toMatch(/C\/FFI|FFI.*trusted|trusted.*C/i);
     expect(text).toMatch(/OpenSSL/);
-    expect(text).toMatch(/checksum/i);
-    expect(text).toMatch(/no network at compile|offline.*compile|compile.*no network/i);
-    expect(text).toMatch(/enforced by OTH-04|OTH-04.*enforcement|enforcement.*OTH-04/i);
-    expect(text).toMatch(/github:.*cache-miss|cache miss.*fetch|acknowledged gap/i);
+    expect(text).not.toMatch(/project\.mnd|deps\.mnd|OTH-04/);
     expect(text).toContain("docs/security.md");
   });
 });

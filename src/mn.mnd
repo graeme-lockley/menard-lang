@@ -803,44 +803,6 @@ let menard-version-line() -> Str {
   if (git-dirty()) -> String.concat(base, ", dirty)") | String.concat(base, ")")
 }
 
-let find-project-mnd(dir: Str) -> Str {
-  let marker = Path.join("project.mnd", dir)
-  if (exists(marker)) -> marker |
-  if (dir == "/") -> "" |
-  {
-    let up = Path.dirname(dir)
-    if (up == dir) -> "" | find-project-mnd(up)
-  }
-}
-
-; Minimal TOOL-09 preview: `package "name" @ "version"`. Absent or unparsed → no line.
-let quoted-after(prefix: Str, s: Str) -> Str {
-  let i = String.index-of(prefix, s)
-  match (i)
-    | None -> ""
-    | Some(n) ->
-      {
-        let rest = String.drop(n + String.length(prefix), s)
-        match (String.index-of("\"", rest))
-          | None -> ""
-          | Some(end) -> String.slice(0, end, rest)
-      }
-}
-
-let project-line-from(src: Str) -> Str {
-  let name = quoted-after("package \"", src)
-  let ver = quoted-after("@ \"", src)
-  if (String.length(name) == 0 || String.length(ver) == 0) -> "" | String.concat("project ", String.concat(name, String.concat(" ", ver)))
-}
-
-let maybe-project-line() -> Str {
-  let path = find-project-mnd(cwd())
-  if (String.length(path) == 0) -> "" |
-  match (read-file(path))
-    | Ok(src) -> project-line-from(src)
-    | Err(_) -> ""
-}
-
 let probe-bun-version(bun: Str) -> Str =
   if (String.length(bun) == 0) -> "unknown" | extract-version(capture-out([bun, "--version"]))
 
@@ -911,16 +873,8 @@ let openssl-include-path() -> Str =
 let openssl-lib-path() -> Str =
   flag-path-prefix("-L", openssl-libs())
 
-let maybe-write-line(line: Str) -> Unit =
-  if (String.length(line) == 0) -> () |
-  {
-    write-line(stdout, line)
-    ()
-  }
-
 let print-version() -> Unit {
   write-line(stdout, menard-version-line())
-  maybe-write-line(maybe-project-line())
   write-line(stdout, String.concat("built ", build-date()))
   let cc = chosen-cc(opt("--cc"))
   let bun = chosen-bun()

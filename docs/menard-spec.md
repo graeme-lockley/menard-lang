@@ -67,8 +67,7 @@ is a non-goal:
 - **`defer`** — block-scoped LIFO cleanup on structured exits (LANG-15).
 - **Local explicit-parameter functions** — `let f[a](x: a) -> a = x` generalizes;
   ordinary local `let`s remain monomorphic (LANG-11).
-- **Project metadata and evaluation** — `project.mnd` and `deps.mnd` are project
-  metadata, not a package registry; `mn eval` is a Menard-driven evaluation mode.
+- **Evaluation** — `mn eval` is a Menard-driven evaluation mode.
 - **Foreign FFI at a named boundary** — non-`mn_*` `extern` declarations live
   only in modules under `/ffi/` (for example OpenSSL wrappers and the SQLite
   proving ground), and ambient `mn_*` calls live only in the seam modules
@@ -81,8 +80,8 @@ language is better for having declined:
 - **Macros** and user-defined syntax (§2.9).
 - **OS threads and multicore execution** — the compiler and collector are
   single-threaded by design; concurrency is cooperative.
-- **A package manager or package registry** — `project.mnd`/`deps.mnd` describe
-  a project; there is no registry client or version solver.
+- **A package manager or package registry** — dependencies are plain source
+  imports; there is no registry client or version solver.
 - **Inferred generics** — Hindley–Milner inference and implicit
   let-generalization; type parameters are declared, never inferred (§2.3).
 - **Higher-kinded type parameters**, **type classes**, ad-hoc overloading,

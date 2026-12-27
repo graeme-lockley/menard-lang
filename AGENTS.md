@@ -98,13 +98,12 @@ in the same change.
    matching `tests/` area.
 7. Run `make check-fixed-point` when `src/` changes, before handing off.
 
-## Source and project model
+## Source model
 
 All compiler, stdlib, runtime, and test code is Menard source. The host
 TypeScript under `host/` is only the reference interpreter and oracle for
-running that source; it is not a compiler. The project model is Menard source
-(`project.mnd`/`deps.mnd`, TOOL-09), with no TOML, JSON, or YAML manifest. There
-is no TypeScript REPL: `mn eval` and the REPL are Menard (TOOL-13).
+running that source; it is not a compiler. There is no TypeScript REPL:
+`mn eval` and the REPL are Menard (TOOL-13).
 
 ## Delivery with ai-harness
 

@@ -66,31 +66,13 @@ export function buildDate(): string {
   return d.length > 0 ? d : "unknown";
 }
 
-/** Optional `project name version` line when a walk-up finds project.mnd. */
-export function projectLine(cwd = process.cwd()): string | null {
-  const path = findUp("project.mnd", cwd);
-  if (!path) return null;
-  let src = "";
-  try {
-    src = readFileSync(path, "utf-8");
-  } catch {
-    return null;
-  }
-  const m = /package\s+"([^"]+)"\s+@\s+"([^"]+)"/.exec(src);
-  if (!m) return null;
-  return `project ${m[1]} ${m[2]}`;
-}
-
 export function formatVersionReport(cwd = process.cwd()): string {
   const semver = readMenardVersion(cwd);
   const { sha, dirty } = gitShaAndDirty();
   const menard = dirty
     ? `menard ${semver} (${sha}, dirty)`
     : `menard ${semver} (${sha})`;
-  const lines = [menard];
-  const project = projectLine(cwd);
-  if (project) lines.push(project);
-  lines.push(`built ${buildDate()}`);
+  const lines = [menard, `built ${buildDate()}`];
   const cc = chosenCc();
   const bun = chosenBun();
   lines.push(`bun ${bunVersion(bun)}`);

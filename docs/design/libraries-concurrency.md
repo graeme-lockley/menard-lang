@@ -124,8 +124,8 @@ OPERATING SYSTEM
 **Applications** — user programs; the compiler in `src/` is the prime one today.
 
 **Menard libraries** — external packages. The import form is already specified
-(`github:…` → `~/.menard/deps`). Integrity/lockfile/registry remain open; a full
-package manager is not required for the layering to be right.
+(`github:…` → `~/.menard/deps`). A full package manager is not required for the
+layering to be right.
 
 **Standard library** — ordinary Menard under `stdlib/`. The **Platform API**:
 what Menard programs are entitled to depend on. One version story with the
@@ -941,7 +941,7 @@ public concurrency APIs.
 ### Implementation questions (answer with experiments / code)
 
 1. Exact `std/` membership as packages grow (JSON/HTTP/TCP) — evolve in tree.
-2. Menard libraries delivery (hashes / lockfile) — later.
+2. Menard libraries delivery — later.
 3. Suspension representation that works in **both** LLVM and the TS interpreter
    (§3.5) — Phase 4.
 4. Atomic-wait **mechanism** (not the guarantee) — Phase 5.

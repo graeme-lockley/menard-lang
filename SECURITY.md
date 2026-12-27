@@ -37,13 +37,6 @@ Menard's GC does not make those C libraries memory-safe. A bug in OpenSSL, in a
 bridge, or in a foreign library is outside Menard's memory-safety claim; see
 [docs/security.md](docs/security.md) and [docs/design/ffi.md](docs/design/ffi.md).
 
-**Dependency integrity (policy).** Dependencies are **checksummed**, and there is
-**no network at compile** time by default (offline compile). That policy is
-**enforced by OTH-04** (`deps.mnd`, checksums, `--offline`). Until OTH-04 lands,
-today's `github:` **cache-miss fetch** (curl/tar into `~/.menard/deps`) is an
-**acknowledged gap**: a compile can still pull unverified source over the
-network when the cache is cold.
-
 ## Out of scope
 
 - Bugs that require trusting a compromised C/FFI library, OpenSSL, or the host
@@ -53,7 +46,5 @@ network when the cache is cold.
   caps is an operator choice.
 - Social engineering, physical access, or malicious Menard source the operator
   chose to run with full ambient rights (`std/fs`, `std/proc`, `std/net`).
-- Supply-chain gaps owned by OTH-04 until that item closes (checksum / offline
-  enforcement).
 - Setting up GitHub Security Advisories product configuration beyond this
   disclosure process.

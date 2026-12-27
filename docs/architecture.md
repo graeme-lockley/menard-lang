@@ -271,7 +271,6 @@ exist in the tree.
 | `defer` | `src/reader/read.mnd` parses `defer`; `src/type/check.mnd` checks `infer-defer`; `src/emit/lower.mnd` emits `mn_task_defer_enter`, `mn_task_defer_push`, and `mn_task_defer_leave`; `stdlib/sched.mnd` wraps it; `runtime/src/task.c` implements the leaves. Host mirror: `host/src/type/check.ts`, `host/src/interp/task.ts`. Proof: `tests/defer/`, `tests/semantic/return.mnd`, `tests/negative/defer-top-level.mnd`. | live (Build F) |
 | net/TLS | `runtime/src/net.c` and `runtime/src/tls.c` back `stdlib/net.mnd`; `stdlib/http.mnd` and `stdlib/rest.mnd` build on it. Native-only: under `mn inter`, Result operations return typed `Err(Net.Unsupported)`. Proof: `tests/net/`, `tests/http/` (native-only, excluded from the oracle). | live (Build F) |
 | supervisor | `stdlib/supervisor.mnd` over `stdlib/actor.mnd` and `stdlib/task.mnd`; proof in `tests/supervisor/`. The review's hardening item is CONC-06. | live (Build F), hardening tracked as CONC-06 |
-| Project model | `src/project/` will hold `project.mnd` and `deps.mnd` (TOOL-09). | **planned, not present yet** |
 | Documentation tool | `src/doc/` will implement `mn doc` (TOOL-05). | **planned, not present yet** |
 | REPL/eval | `src/repl/` will implement `mn eval` and the REPL (TOOL-13). | **planned, not present yet** |
 

@@ -131,19 +131,14 @@ describe("AGENTS.md commands, sync and links", () => {
     }
   });
 
-  test("AGENTS.md states the source and project model", () => {
-    const model = section(agents, "## Source and project model").replace(
-      /\s+/g,
-      " ",
-    );
+  test("AGENTS.md states the source model", () => {
+    const model = section(agents, "## Source model").replace(/\s+/g, " ");
     expect(model).toContain("Menard source");
-    expect(model).toContain("project.mnd");
-    expect(model).toContain("deps.mnd");
-    expect(model).toContain("TOOL-09");
-    expect(model).toContain("no TOML, JSON, or YAML manifest");
     expect(model).toContain("no TypeScript REPL");
     expect(model).toContain("TOOL-13");
     expect(model).toContain("`mn eval`");
+    expect(model).not.toContain("project.mnd");
+    expect(model).not.toContain("deps.mnd");
   });
 
   test("repo map and checklist names resolve", () => {

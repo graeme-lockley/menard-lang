@@ -19,7 +19,7 @@ const runtimeAbiPath = join(root, "docs/runtime-abi.md");
 const runtimeAbi = readFileSync(runtimeAbiPath, "utf8");
 const makefile = readFileSync(join(root, "Makefile"), "utf8");
 
-const plannedPrefixes = ["src/project/", "src/doc/", "src/repl/"];
+const plannedPrefixes = ["src/doc/", "src/repl/"];
 
 function isPlanned(path: string): boolean {
   return plannedPrefixes.some(
@@ -192,9 +192,6 @@ describe("architecture map", () => {
       "stdlib/task.mnd",
       "tests/supervisor/",
       "CONC-06",
-      "src/project/",
-      "project.mnd",
-      "deps.mnd",
       "src/doc/",
       "mn doc",
       "src/repl/",
@@ -203,7 +200,7 @@ describe("architecture map", () => {
       expect(buildF).toContain(token);
     }
 
-    for (const planned of ["src/project/", "src/doc/", "src/repl/"]) {
+    for (const planned of ["src/doc/", "src/repl/"]) {
       const row = buildF
         .split("\n")
         .find((line) => line.includes(planned));
