@@ -1,5 +1,100 @@
 # Agent notes
 
+Start with [docs/reference.md](docs/reference.md): the one-page reference for
+lexical rules, special forms, types, patterns, conventions, the top 40 stdlib
+functions and the `E_`/`W_` diagnostic prefixes.
+
+## Build and test
+
+Bootstrap host dependencies once with `(cd host && bun install --frozen-lockfile)`.
+
+| Command | What it does |
+|---|---|
+| `make` | Bootstrap `./mn` with the interpreter and link it with clang |
+| `make test` | Host unit, corpus, fuzz, semantic, negative and language tests |
+| `make check-fixed-point` | Stage0/stage1/stage2 bootstrap, `bc0 == bc1`, corpus agreement |
+| `make memory-checks` | Collector bound and `StringBuffer` reclaim |
+| `make native-test` | Run `./mn test` over the colocated `*.test.mnd` suite |
+| `mn test` | Run `@test` lines in the named file or the current directory (needs `./mn`) |
+| `mn fmt --check` | Fail with a diff when a `.mnd` file is not canonical |
+| `make docs-check` | Run every docs sync and snippet test via the host CLI, with no `./mn` |
+| `mn doc --check` | **Pending TOOL-05** (`mn doc`, card 6c309bcb); not in `mn --help` today |
+
+## Top traps
+
+- **Operators need spaces.** `1+2` is one identifier (an unbound variable);
+  write `1 + 2`. `?` needs a space before it and a delimiter after it; `??`
+  needs whitespace on both sides.
+- **`;` is a comment.** It runs to the end of the line, not a statement
+  separator.
+- **Nullary constructors are values, no `()`.** Write `None` and `Red`, not a
+  call with empty parentheses; the call form is `E_TYPE_NULLARY_CALL`.
+- **`?` propagates and `??` defaults.** `?` early-returns `None`/`Err` from a
+  matching `Maybe`/`Result` function (otherwise `E_TYPE_QUESTION_RETURN`); `??`
+  supplies a fallback and discards the `Err` payload.
+- **No currying.** A function takes its arguments in one call;
+  `List.map(f)` is not a partially applied function.
+- **Projections may need annotations.** `fn (p: Str * Int) -> Int = p.2`
+  works; an unannotated lambda passed to a generic can lose the product type
+  before its body is checked.
+- **`while` exists.** It tests a condition, yields `Unit`, and carries state in
+  a `Ref`.
+- **`defer` is LIFO and does not run on `panic`/`exit`.** It is block-scoped
+  and runs on normal exit, `return`, `recur`, and cancellation.
+- **`Int.from-str` is the only integer parser.** The removed `Int` `parse` is
+  gone; `from-str` returns `Maybe Int` and `None` for invalid or out-of-range
+  input.
+- **Float is orderable and `show` is constructor-call text.** Float has one
+  total order (including `nan`), and `show` prints `Some(1)`, `Point(1, 2)`,
+  and `None` in constructor-call form.
+- **Network (`std/net`, TLS, `std/http`) is native-only.** Under `mn inter`
+  Result operations return typed `Err(Net.Unsupported)` and close operations
+  are documented no-ops.
+
+## Repo map
+
+| Path | What it is |
+|---|---|
+| `src/` | Menard compiler pipeline |
+| `host/` | TypeScript reference interpreter and CLI |
+| `runtime/` | C runtime and GC |
+| `stdlib/` | Standard library, in Menard |
+| `docs/` | Specification, guide, syntax, library and decisions |
+| `examples/` | Short runnable programs |
+| `tests/` | Host tests, corpus, negative fixtures and semantic tests |
+| `tools/` | Repository and documentation checks |
+| `Makefile` | Build, test, bootstrap and check recipes |
+| `VERSION` | The single Menard semver string |
+| `.ai-harness/` | The card board, prompts and gates ([README](.ai-harness/README.md)) |
+| `.pi/` | Agent skills ([skills](.pi/skills/)) |
+
+## Changing the language
+
+Walk this checklist in order; keep both front ends and both back ends moving
+in the same change.
+
+1. Update both typers: `host/src/type/check.ts` and `src/type/check.mnd`.
+2. Update the surface stages: `src/reader`, `src/desugar`, and
+   `src/emit/lower.mnd` (plus emit/writer stages when lowering changes).
+3. Change the runtime/ABI (`runtime/src`, `docs/runtime-abi.md`) when the
+   value model changes.
+4. Keep both evaluators in step: `host/src/interp/eval.ts` and the native
+   emitted path.
+5. Move the docs: `docs/menard-spec.md`, `docs/decisions.md`,
+   `docs/guide.md`, `docs/syntax.md`, `docs/stdlib.md`, and
+   `docs/errors.md`/`docs/diagnostics.md` as applicable.
+6. Add proof: a corpus oracle program, negative fixtures exercised through both
+   typers, and unit tests in the matching `tests/` area.
+7. Run `make check-fixed-point` when `src/` changes, before handing off.
+
+## Source and project model
+
+All compiler, stdlib, runtime, and test code is Menard source. The host
+TypeScript under `host/` is only the reference interpreter and oracle for
+running that source; it is not a compiler. The project model is Menard source
+(`project.mnd`/`deps.mnd`, TOOL-09), with no TOML, JSON, or YAML manifest. There
+is no TypeScript REPL: `mn eval` and the REPL are Menard (TOOL-13).
+
 ## Delivery with ai-harness
 
 Cards on the ai-harness `build` board (`.ai-harness/`, see its
