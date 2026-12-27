@@ -53,9 +53,56 @@ All eight hold, and each is testable.
 
 ### 1.3 Non-goals
 
-Macros (**permanently — see §2.9**), **inferred** generics (Hindley–Milner inference, let-generalization), higher-kinded type parameters, type classes, **effect systems**, subtyping, row polymorphism, structural union types, classes or inheritance, exceptions, concurrency/threads, FFI beyond libc, finalizers, weak references, incremental compilation, a package manager, a REPL, self-hosting the runtime, **additional integer types**, **a `Byte` type**, **unboxed fields**, **general mutable arrays**, **debug text as a value** (§2.16), **`null`** (§2.10), **a second compiler** in any other language (§3.5), and **shell-string command execution, `fork`, signal handling, child timeouts, per-spawn environment or working directory, and streaming child I/O** (§2.15).
+Menard separates what it deliberately admits from what it refuses permanently. The
+following capabilities are **admitted and part of the language or library**; none
+is a non-goal:
 
-For everything except macros, integer types, byte types, unboxing, mutable arrays, debug-as-value, null, a second compiler and that last group, these are later conversations. Each is listed because it is an attractive detour, and the language is better for having declined it.
+- **Cooperative concurrency** — tasks, structured cancellation, parking,
+  bounded mailboxes, actors, and supervisors (`std/task`, `std/actor`,
+  `std/sched`, `std/supervisor`). The concurrency model is single-threaded
+  cooperative scheduling, not OS threads.
+- **Network and TLS** — `std/net` and `std/http`, with **OpenSSL** linkage
+  (`-lssl -lcrypto`), certificate verification by default and SNI. The seam is
+  native-only; the interpreter returns `Err(Unsupported)` (CONC-03, CONC-10).
+- **`defer`** — block-scoped LIFO cleanup on structured exits (LANG-15).
+- **Local explicit-parameter functions** — `let f[a](x: a) -> a = x` generalizes;
+  ordinary local `let`s remain monomorphic (LANG-11).
+- **Project metadata and evaluation** — `project.mnd` and `deps.mnd` are project
+  metadata, not a package registry; `mn eval` is a Menard-driven evaluation mode.
+- **Foreign FFI at a named boundary** — non-`mn_*` `extern` declarations live
+  only in modules under `/ffi/` (for example OpenSSL wrappers and the SQLite
+  proving ground), and ambient `mn_*` calls live only in the seam modules
+  `sys`, `io`, `fs`, `proc`, `time`, `sched`, and `net` (§2.7). There is no
+  general-purpose FFI outside those two boundaries.
+
+**Refused permanently.** These are closed; each is an attractive detour that the
+language is better for having declined:
+
+- **Macros** and user-defined syntax (§2.9).
+- **OS threads and multicore execution** — the compiler and collector are
+  single-threaded by design; concurrency is cooperative.
+- **A package manager or package registry** — `project.mnd`/`deps.mnd` describe
+  a project; there is no registry client or version solver.
+- **Inferred generics** — Hindley–Milner inference and implicit
+  let-generalization; type parameters are declared, never inferred (§2.3).
+- **Higher-kinded type parameters**, **type classes**, ad-hoc overloading,
+  **effect systems**, subtyping, row polymorphism, structural union types, and
+  classes or inheritance.
+- **Exceptions**, finalizers, and weak references.
+- **`null`** (§2.10), **additional integer types**, **a `Byte` type**,
+  **unboxed fields**, **general mutable arrays**, and **debug text as a value**
+  (§2.16).
+- **`self-hosting the runtime`** and **a second compiler** in any other language
+  (§3.5).
+- **Shell-string command execution, `fork`, signal handling, child timeouts,
+  per-spawn environment or working directory, and streaming child I/O** (§2.15).
+  Process execution is argv-vector only.
+- **A general FFI beyond the seam modules and `/ffi/`** — the closed list above
+  is the whole foreign boundary.
+
+Every refusal in the second list is a boundary, not a promise about future
+releases; the accepted capabilities in the first list are implemented and
+covered by the conformance map ([spec-conformance.md](spec-conformance.md)).
 
 ### 1.4 Guiding principle
 
