@@ -1147,13 +1147,18 @@ Any other duplicate `pub` name is an error. A name in the list that the
 imported module does not publish is an import error.
 
 **And `extern` is confined** (§2.15): either to the seam's modules
-(`stdlib/sys.mnd`, `io.mnd`, `fs.mnd`, `proc.mnd`, `time.mnd`, `sched.mnd`,
-`net.mnd`) declaring **`mn_*` only** (Runtime ABI), or to **FFI modules** whose
-path contains `/ffi/` and is not under `stdlib/`, declaring **non-`mn_*` only**
-(foreign link symbols). The runtime's own headers stay internal. That
-confinement is the marker of the ambient vs foreign boundary (§2.11.B), and it
-is *checkable*, where a naming convention would not be. Foreign calls convert
-at an explicit bridge; they are not the Runtime ABI calling convention.
+(`stdlib/sys.mnd`, `stdlib/io.mnd`, `stdlib/fs.mnd`, `stdlib/proc.mnd`,
+`stdlib/time.mnd`, `stdlib/sched.mnd`, `stdlib/net.mnd`) declaring **`mn_*` only**
+(Runtime ABI), or to **FFI modules** whose path contains `/ffi/` and is
+not under `stdlib/`, declaring **non-`mn_*` only** (foreign link symbols). The
+runtime's own headers stay internal. That confinement is the marker of the
+ambient vs foreign boundary (§2.11.B), and it is *checkable*, where a naming
+convention would not be. Foreign calls convert at an explicit bridge; they are
+not the Runtime ABI calling convention. `stdlib/net.mnd` is the network seam
+module: it declares only `mn_*` (`mn_tcp_*`, `mn_udp_*`, `mn_tls_*`) and links
+**OpenSSL** (`-lssl -lcrypto`) for its TLS operations; `std/net` and `std/http`
+are native-only, and the interpreter returns the typed `Err(Unsupported)`
+(§2.15, CONC-10).
 
 ### 2.8 The surface: four tiers
 
@@ -2141,13 +2146,57 @@ rename(from: Str, to: Str) -> Result Unit IoError
 **Tier 1½ — process spawning.** Two functions, specified in the next
 subsection.
 
-**Tier 2 — v2, not in this language.** Streaming *child* I/O, child timeouts,
-`kill`, signal handling, per-spawn working directory or environment, sockets,
-time, threads, a general `chdir!`. And two things refused **permanently**, not
+**Tier 2 — outside the surface.** Streaming *child* I/O, child timeouts,
+`kill`, signal handling, per-spawn working directory or environment, OS
+threads, a general `chdir!`. And two things refused **permanently**, not
 deferred:
 
 - **Shell-string execution** (`system`-style, "run this string"). Never.
 - **`fork`.** Never, for the reason in the next subsection.
+
+#### Network and TLS
+
+`std/net` (TCP, UDP, and TLS) and `std/http` are the native network surface.
+They are **native-only**: the interpreter has no virtual network, so every
+`Result`-returning `Net.*` operation returns `Err(Unsupported)` (`IoError` tag
+36), the `Unit`-returning close operations are documented no-ops, and
+`Http.request` / `Http.serve` surface `Err(NetErr(Unsupported))` (CONC-10).
+The hermetic oracle corpus excludes network and HTTP programs for that reason.
+
+- **Seam and linkage.** The seam lives in `stdlib/net.mnd`, which declares only
+  `mn_*` externs and is the only module that may reach sockets or TLS; a
+  program cannot use the network without importing `std/net` (or a library that
+  wraps it). `mn_tcp_*`, `mn_udp_*`, and `mn_tls_*` are backed by the C runtime
+  and **OpenSSL**, linked with `-lssl -lcrypto` (platform include/lib paths are
+  printed by `mn --print-toolchain` and `mn --version`). There is no separate
+  platform TLS stub and no general-purpose FFI path through this seam.
+- **TLS verifies by default (CONC-03).** `Net.tls-client(fd, host)` takes the
+  expected hostname and requires a peer certificate (`SSL_VERIFY_PEER`), verifies
+  the chain against the **system trust store**
+  (`SSL_CTX_set_default_verify_paths`), checks the hostname
+  (`X509_VERIFY_PARAM_set1_host`), and sends **SNI**
+  (`SSL_set_tlsext_host_name`). Failures are typed through the existing
+  `IoError` cases, never a new `TlsError`: chain, hostname, or missing peer
+  certificate is `TlsVerifyFailed`; a TLS protocol failure during the handshake
+  (`SSL_ERROR_SSL`, non-verify, not unexpected EOF) is `TlsHandshakeFailed`;
+  transport during the handshake is `Other(errno)` (else `EIO`); a clean TLS
+  shutdown on read (`SSL_ERROR_ZERO_RETURN`) is `Ok("")`; an abrupt close,
+  reset, or truncated TLS record on read is `Other(errno)` / `Other(EIO)`,
+  never `Ok("")` (CONC-19). OpenSSL error queue text is drained and never
+  printed to stdout or stderr.
+- **Insecure opt-out is development-only.** `Net.tls-client-insecure` skips
+  peer verification and hostname checking; it is never the default, and it
+  still sends SNI so local SNI-aware servers work. `MENARD_TLS_CA_FILE` adds
+  extra PEM trust roots for tests and operations, and `MENARD_TLS_SNI_NAME` /
+  `MENARD_TLS_SNI_CERT` / `MENARD_TLS_SNI_KEY` select an alternate server
+  certificate by SNI; these hooks are environment variables, not public Menard
+  API.
+- **Parkable, with deadlines (CONC-02).** Network waits and TLS handshakes park
+  through the task seam (`mn_net_poll` / `mn_park_fd`) rather than blocking the
+  mutator; public timeout variants take a relative millisecond deadline and
+  surface `IoError.Timeout`. A stalled peer cannot hold the single mutator
+  forever. `tls-server` loads its certificate and key from paths; a missing
+  path is `NotFound`.
 
 #### Process spawning: argv, not a shell
 
@@ -2676,6 +2725,12 @@ implementation on every bootstrap, and the compiler then checks itself.
 - Opaque pointers (`ptr`). Assume LLVM 17+ and **pin the exact version in the
   build**; record it in `--version` output (alongside Bun, clang, OpenSSL, and
   the target triple).
+- **Link the TLS seam against OpenSSL.** The native link step adds `-lssl
+  -lcrypto` (plus platform include/lib paths from the toolchain probe) so the
+  runtime's `mn_tls_*` wrappers implement §2.15's verify-by-default, hostname
+  check, SNI, typed failures, and parkable waits. The interpreter returns typed
+  `Err(Unsupported)` for the network surface; that is a dual-host agreement
+  boundary, not a fourth TLS implementation.
 
 ### 3.5 Bootstrap chain
 
@@ -2792,6 +2847,8 @@ These are mandatory from day one, and each maps to an obligation in §2.11:
 | `IoError` and `SpawnError` cases are identical in the interpreter and the runtime; no `strerror`, no errno text, no locale. | **B** |
 | No environment value, cwd, timestamp, hostname or absolute path reaches emitted bytes. | **B**, **I** |
 | The audit for the two rows above is over **`extern` and module imports**, not over a name (§2.15). | **B** |
+| **Network and TLS are native-only and native-typed**: the interpreter returns `Err(Unsupported)`, OpenSSL error text never reaches stdout/stderr, and `std/net` / `std/http` are excluded from the hermetic oracle corpus (§2.15). | **B** |
+| **A child never inherits a descriptor carrying the artifact**, and network/TLS hides no ambient input into emitted bytes — bitcode emission never opens a socket. | **I**, **B** |
 | `list-dir` and `Map.keys` hand out the canonical order, never the OS's or the hash's. | **O** |
 | Hash seeds are fixed constants; no RNG, clock, pid, environment, or locale in output. | O, I |
 | Symbol and definition emission order is **stable and explicit**. | **O** |
@@ -3006,9 +3063,14 @@ menard/
   src/             THE compiler, written in Menard — the only one
   src/driver/      mn: emit / check / build / run  (§2.15)
   stdlib/          standard library in Menard (§2.8.3). std/basics is implicit.
-                   std/io, std/fs, std/proc, and std/sys are the only modules
-                   permitted to declare an extern (§2.15)
-  runtime/         C11 runtime: alloc, GC, shadow stack, strings, maps, buffers, posix_spawn
+                   The seam modules stdlib/sys.mnd, stdlib/io.mnd, stdlib/fs.mnd,
+                   stdlib/proc.mnd, stdlib/time.mnd, stdlib/sched.mnd and
+                   stdlib/net.mnd are the only modules permitted to declare an
+                   extern, and they declare mn_* only; FFI modules under
+                   /ffi/ (not under stdlib/) declare non-mn_* only (§2.7, §2.15).
+                   std/net and std/http (OpenSSL -lssl -lcrypto) are native-only.
+  runtime/         C11 runtime: alloc, GC, shadow stack, strings, maps, buffers,
+                   posix_spawn, OpenSSL TLS seam
   tests/
     unit/
     golden-ir/     incl. the static pool's layout and order

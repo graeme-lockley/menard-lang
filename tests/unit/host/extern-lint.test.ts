@@ -62,6 +62,35 @@ describe("extern seam", () => {
     expect(offenders).toEqual([]);
   });
 
+
+  test("spec §2.7 and §3.10 match the lint seam list and /ffi/ boundary", () => {
+    const spec = readFileSync(join(ROOT, "docs/menard-spec.md"), "utf8");
+    const s27 = spec.slice(spec.indexOf("### 2.7 "), spec.indexOf("### 2.8 "));
+    const s310 = spec.slice(spec.indexOf("### 3.10 "), spec.indexOf("## 4. The runtime"));
+    const expected = [...seam]
+      .map((f) => f.slice(ROOT.length + 1).replaceAll("\\", "/"))
+      .sort();
+    expect(expected).toEqual([
+      "stdlib/fs.mnd",
+      "stdlib/io.mnd",
+      "stdlib/net.mnd",
+      "stdlib/proc.mnd",
+      "stdlib/sched.mnd",
+      "stdlib/sys.mnd",
+      "stdlib/time.mnd",
+    ]);
+    for (const rel of expected) {
+      expect(s27).toContain(rel);
+      expect(s310).toContain(rel);
+    }
+    expect(s27).toContain("`/ffi/`");
+    expect(s27).toContain("declaring **`mn_*` only**");
+    expect(s27).toContain("declaring **non-`mn_*` only**");
+    expect(s310).toContain("/ffi/");
+    expect(s310).toContain("declare mn_* only");
+    expect(s310).toContain("declare non-mn_* only");
+  });
+
   test("seam modules declare only mn_*; /ffi/ modules never declare mn_*", () => {
     const files: string[] = [];
     mndFiles(ROOT, files);
