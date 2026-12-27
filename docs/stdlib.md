@@ -633,3 +633,10 @@ Used by `./mn test`. A `*.test.mnd` file is a test file, and so is any other `.m
 | `count-lines(lines)` | Pass and fail totals from a test process's stdout. |
 | `summary-text(c, ms)` | The summary sentence. |
 | `summary(c, ms, on)` | Write that sentence. Failures are red and passes green when `on` is true. |
+
+## Sched
+
+`import std/sched` is `@internal`: there is no stability promise, and user code
+may not import it. Use [`std/task`](#task) for scheduling. The compiler, stdlib
+and tests may import it; `make stability-lint` refuses imports from every other
+file.
