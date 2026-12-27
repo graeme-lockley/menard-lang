@@ -54,7 +54,7 @@ Cross-cutting pieces sit beside the nine stages: `src/cache/cache.mnd` and
 `src/cache/sep.mnd` manage the `~/.menard` compile cache; `src/diag/` formats
 diagnostics; `src/fmt/` implements the formatter; `src/test/run.mnd`,
 `src/test/doctest.mnd`, and `src/test/paths.mnd` run `mn test` and `@test`
-lines; `src/tools/` holds development helpers; `src/mn.mnd` is the CLI driver.
+lines; `src/tools/` holds development helpers; `src/repl/` implements `mn eval` and `mn repl`; `src/mn.mnd` is the CLI driver.
 
 Debugging tools at the stage boundaries:
 
@@ -78,7 +78,7 @@ marked omitted are included in this map because the README table is shorter.
 
 | Path | Role | In `src/README.md` |
 | --- | --- | --- |
-| `src/mn.mnd` | CLI driver: `check`, `emit`, `build`, `run`, `test`, `inter`, `fmt` | yes |
+| `src/mn.mnd` | CLI driver: `check`, `emit`, `build`, `run`, `test`, `inter`, `fmt`, `eval`, `repl` | yes |
 | `src/cache/cache.mnd` | `~/.menard` cache interfaces and objects | yes |
 | `src/cache/cache.test.mnd` | Colocated cache tests | no — omitted from the Modules table |
 | `src/cache/sep.mnd` | `~/.menard` cache separator/toolchain keys | yes |
@@ -107,6 +107,11 @@ marked omitted are included in this map because the README table is shorter.
 | `src/pool/float-bits.test.mnd` | Colocated float-bits tests | no — omitted from the Modules table |
 | `src/pool/pool.mnd` | Static pool: dedup by bytes, sort by bytes | yes |
 | `src/pool/pool.test.mnd` | Colocated pool tests | no — omitted from the Modules table |
+| `src/repl/commands.mnd` | `mn eval` and `mn repl` command drivers | yes |
+| `src/repl/eval.mnd` | Menard core-form evaluator | yes |
+| `src/repl/eval.test.mnd` | Colocated evaluator tests | yes |
+| `src/repl/load.mnd` | Module loader over the compiler front end | yes |
+| `src/repl/value.mnd` | Evaluator values, constructors, show and compare | yes |
 | `src/reader/ast.mnd` | `Ast` and `Span` | yes |
 | `src/reader/casing.mnd` | Upper for types and constructors, lower for values | yes |
 | `src/reader/print.mnd` | Forms back to source text | yes |
@@ -122,6 +127,7 @@ marked omitted are included in this map because the README table is shorter.
 | `src/tools/read-roundtrip.mnd` | Reader/print round-trip helper | no — omitted from the Modules table |
 | `src/type/check.mnd` | Typechecker | yes |
 | `src/type/check.test.mnd` | Colocated typechecker tests | no — omitted from the Modules table |
+| `src/type/repl-session.test.mnd` | Colocated incremental typing-session tests | yes |
 | `src/type/types.mnd` | `Type`, `Scheme`, equality, `show`, orderability | yes |
 
 ### Host mirror
@@ -272,7 +278,7 @@ exist in the tree.
 | net/TLS | `runtime/src/net.c` and `runtime/src/tls.c` back `stdlib/net.mnd`; `stdlib/http.mnd` and `stdlib/rest.mnd` build on it. Native-only: under `mn inter`, Result operations return typed `Err(Net.Unsupported)`. Proof: `tests/net/`, `tests/http/` (native-only, excluded from the oracle). | live (Build F) |
 | supervisor | `stdlib/supervisor.mnd` over `stdlib/actor.mnd` and `stdlib/task.mnd`; proof in `tests/supervisor/`. The review's hardening item is CONC-06. | live (Build F), hardening tracked as CONC-06 |
 | Documentation tool | `src/doc/` will implement `mn doc` (TOOL-05). | **planned, not present yet** |
-| REPL/eval | `src/repl/` will implement `mn eval` and the REPL (TOOL-13). | **planned, not present yet** |
+| REPL/eval | `src/repl/` implements `mn eval` and the Menard-native REPL (TOOL-13); the previously planned row is now live. | live (TOOL-13) |
 
 ## Changing the language
 

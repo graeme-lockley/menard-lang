@@ -31,7 +31,7 @@ bun run host/src/cli/menard.ts run src/mn.mnd -- emit  <file.mnd> [out.bc]
 
 | Path | Role |
 | --- | --- |
-| `mn.mnd` | CLI: `check`, `emit`, `build`, `run`, `test`, `inter` |
+| `mn.mnd` | CLI: `check`, `emit`, `build`, `run`, `test`, `inter`, `fmt`, `eval`, `repl` |
 | `reader/ast.mnd` | `Ast` and `Span` |
 | `reader/read.mnd` | Source bytes to forms |
 | `reader/print.mnd` | Forms back to source text |
@@ -41,11 +41,17 @@ bun run host/src/cli/menard.ts run src/mn.mnd -- emit  <file.mnd> [out.bc]
 | `modules/graph.mnd` | Import graph, flattening, runtime-module names |
 | `type/types.mnd` | `Type`, `Scheme`, equality, `show`, orderability |
 | `type/check.mnd` | Typechecker |
+| `type/repl-session.test.mnd` | Colocated incremental typing-session tests |
 | `close/close.mnd` | Closure conversion |
 | `root/root.mnd` | Rooting analysis |
 | `derive/plan.mnd` | Which user types need `show`, `=`, `compare`, `dump` |
 | `derive/derive.mnd` | The generated functions |
 | `pool/pool.mnd` | Static pool: dedup by bytes, sort by bytes |
+| `repl/commands.mnd` | `mn eval` and `mn repl` command drivers |
+| `repl/eval.mnd` | Menard core-form evaluator |
+| `repl/eval.test.mnd` | Colocated evaluator tests |
+| `repl/load.mnd` | Module loader over the compiler front end |
+| `repl/value.mnd` | Evaluator values, constructors, show and compare |
 | `emit/llvm-ir.mnd` | The instruction set the lowerer and the writer share |
 | `emit/lower.mnd` | Menard to that instruction set, including shadow-stack rooting |
 | `emit/bc-writer.mnd` | LLVM bitcode encoding |
