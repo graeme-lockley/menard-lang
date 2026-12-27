@@ -1,104 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  checkLinks,
+  expectCompiles,
+  fences,
+  headingSlugs,
+  runMain,
+  section,
+  stripFences,
+} from "./harness.ts";
 
 const root = join(import.meta.dir, "..", "..");
 const guidePath = join(root, "docs/guide.md");
 const examplesReadmePath = join(root, "examples/README.md");
 const guide = readFileSync(guidePath, "utf8");
 const examplesReadme = readFileSync(examplesReadmePath, "utf8");
-
-type Fence = { lang: string; body: string };
-
-function fences(md: string): Fence[] {
-  return [...md.matchAll(/^```([^\n`]*)\n([\s\S]*?)^```$/gm)].map((m) => ({
-    lang: m[1]!.trim(),
-    body: m[2]!,
-  }));
-}
-
-function stripFences(md: string): string {
-  return md.replace(/^```[^\n`]*\n[\s\S]*?^```$/gm, "");
-}
-
-function section(md: string, heading: string): string {
-  const start = md.indexOf(heading);
-  expect(start).toBeGreaterThanOrEqual(0);
-  const bodyStart = start + heading.length;
-  const rest = md.slice(bodyStart);
-  const next = rest.search(/\n#{1,6} /);
-  return md.slice(start, next >= 0 ? bodyStart + next : md.length);
-}
-
-function headingSlugs(md: string): string[] {
-  const slugs: string[] = [];
-  for (const line of md.split("\n")) {
-    const m = line.match(/^#{1,6}\s+(.*)$/);
-    if (!m) continue;
-    slugs.push(
-      m[1]!
-        .toLowerCase()
-        .replace(/[`*_~]/g, "")
-        .replace(/[^a-z0-9 -]/g, "")
-        .trim()
-        .replace(/\s+/g, "-"),
-    );
-  }
-  return slugs;
-}
-
-function explicitAnchors(md: string): string[] {
-  return [...md.matchAll(/<a\b[^>]*\b(?:id|name)="([^"]+)"/g)].map((m) => m[1]!);
-}
-
-function markdownLinks(md: string): string[] {
-  const prose = stripFences(md);
-  return [...prose.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)].map((m) => m[1]!.trim());
-}
-
-function withTempSource<T>(source: string, fn: (file: string) => T): T {
-  const dir = mkdtempSync(join(tmpdir(), "menard-docs-"));
-  const file = join(dir, "snippet.mnd");
-  try {
-    writeFileSync(file, source);
-    return fn(file);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-type RunResult = { status: number | null; stdout: string; stderr: string };
-
-function runCheck(source: string): RunResult {
-  return withTempSource(source, (file) => {
-    const r = spawnSync(
-      process.execPath,
-      ["run", "host/src/cli/menard.ts", "check", file],
-      { cwd: root, encoding: "utf8", timeout: 30_000 },
-    );
-    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  });
-}
-
-function runMain(source: string): RunResult {
-  return withTempSource(source, (file) => {
-    const r = spawnSync(
-      process.execPath,
-      ["run", "host/src/cli/menard.ts", "run", file],
-      { cwd: root, encoding: "utf8", timeout: 30_000 },
-    );
-    return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "" };
-  });
-}
-
-function expectCompiles(source: string): void {
-  const r = runCheck(source);
-  expect(r.status).toBe(0);
-  expect(r.stdout).toBe("");
-  expect(r.stderr).toBe("");
-}
 
 describe("guide snippets and truth", () => {
   test("the guide's Color declaration is positional and compiles", () => {
@@ -271,32 +188,8 @@ describe("guide snippets and truth", () => {
   });
 
   test("guide and examples README links resolve and listed files exist", () => {
-    for (const [file, text] of [
-      [guidePath, guide],
-      [examplesReadmePath, examplesReadme],
-    ] as const) {
-      for (const raw of markdownLinks(text)) {
-        const target = raw.split(/\s+/)[0]!;
-        if (/^[a-z][a-z0-9+.-]*:/i.test(target) || target.startsWith("//")) continue;
-        const hash = target.indexOf("#");
-        const pathPart = hash >= 0 ? target.slice(0, hash) : target;
-        const anchor =
-          hash >= 0 ? decodeURIComponent(target.slice(hash + 1)) : "";
-        const targetPath =
-          pathPart === ""
-            ? file
-            : resolve(dirname(file), decodeURIComponent(pathPart));
-        expect(existsSync(targetPath)).toBe(true);
-        if (anchor && targetPath.endsWith(".md")) {
-          const targetMd = readFileSync(targetPath, "utf8");
-          const anchors = new Set([
-            ...headingSlugs(targetMd),
-            ...explicitAnchors(targetMd),
-          ]);
-          expect(anchors.has(anchor)).toBe(true);
-        }
-      }
-    }
+    checkLinks(guidePath, guide);
+    checkLinks(examplesReadmePath, examplesReadme);
 
     const nextSteps = section(guide, "## Next steps");
     const nextRefs = [...nextSteps.matchAll(/`([^`]+)`/g)]
