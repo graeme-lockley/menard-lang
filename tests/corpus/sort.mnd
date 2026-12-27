@@ -1,7 +1,8 @@
 ; LIB-04: List.sort / List.sort-by edge cases, stability, and LANG-03 Float order.
 import std/list as List
 
-let sort-ints(xs: List Int) -> List Int = List.sort(xs)
+let sort-ints(xs: List Int) -> List Int =
+  List.sort(xs)
 
 let sort-desc(xs: List Int) -> List Int =
   List.sort-by(fn (n: Int) -> Int = 0 - n, xs)

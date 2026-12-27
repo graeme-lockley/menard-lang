@@ -89,6 +89,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### tooling
 
+- [2026-12-27 — Stable merge sort for `List` and the static pool (LIB-04)](#d-2026-12-27-lib-04)
 - [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode)
 - [2026-09-25 — v0.5.5: `exec` is admitted, in argv form](#d-2026-09-25-v0-5-5)
 - [2026-09-25 — v0.5.3: `dump!`, and a gap the spec had been hiding](#d-2026-09-25-v0-5-3)
@@ -299,6 +300,76 @@ conversion; adding the edition switch now (OTH-10 is out of scope).
 - Spec §2.4/§2.5, `docs/syntax.md` §5.3, the guide, stdlib docs, README,
   `examples/sc.mnd`, `docs/migration.md`, `docs/errors.md` and
   `docs/diagnostics.md` are updated in the same series.
+
+---
+
+<a id="d-2026-12-27-lib-04" name="d-2026-12-27-lib-04"></a>
+
+## 2026-12-27 — Stable merge sort for `List` and the static pool (LIB-04)
+
+**Status:** current
+
+### The decision
+
+`List.sort` and `List.sort-by` are a stable top-down merge sort in
+`stdlib/list.mnd`, and `src/pool/pool.mnd` deletes `str-insert-sorted` and
+`sort-strs` and calls `List.sort` at its three pool collection sites. The public
+signatures are unchanged. Merge takes the left element on `compare(l, r) <= 0`,
+so equal elements and equal keys keep their earlier position; `sort-by`
+decorates each element once with `(key(x), x)`, merges comparing keys only, and
+extracts the original values. The linear sort helpers use `loop`/`recur` and a
+private accumulator reverse so a 100,000-element native build stays within the
+C stack; public `List.reverse` is unchanged. `src/derive/plan.mnd` and
+`src/fmt/attach.mnd` keep their own private insertion sorts because LIB-04 names
+only the static pool, not those copies.
+
+### Why
+
+Insertion sort is O(n²) in comparisons and list traversal, and both
+`List.sort`/`List.sort-by` and every compile's pool collection paid it. A
+stable O(n log n) merge sort is shared Menard source executed by both hosts, so
+interpreter and native agreement is structural rather than two hand-kept
+implementations. Measured before/after timings and thresholds are in
+[lib04-sort.md](notes/lib04-sort.md).
+
+The compiler's emitted bitcode changes because both `stdlib/list.mnd` and
+`src/pool/pool.mnd` are compiled into `src/mn.mnd`. The bitcode fixed point
+still holds: both stages compile the same source and the fixed-point gate checks
+`bc0 == bc1` and `stage1 == stage2`. There is no runtime ABI or C change, and
+`docs/menard-spec.md` §2.11.O is untouched: the static pool is still
+deduplicated by byte content and emitted sorted by byte content, and the
+derived canonical order is unchanged. Nor is there a spec change to §2.8.3's
+List surface.
+
+### Rejected
+
+- Heapsort/introsort/quicksort in `runtime/src/*.c` behind a new `mn_*` ABI
+  call: unstable, splits the hosts, and adds an ABI entry.
+- Bottom-up merge, natural merge, or timsort: more code and cases than the
+  review asks for; top-down stable merge sort is the simplest proof of
+  O(n log n) and stability.
+- Tie-breaking equal keys by original index or value: changes the derived
+  order that §2.11.O and `compare` own, and is unnecessary — taking the left
+  element on equality gives stability with no comparator change.
+- Recomputing `key` on every merge comparison: O(n log n) key calls instead of
+  O(n), while the comparison order is identical.
+- Changing only `stdlib/list.mnd` or only `src/pool/pool.mnd`: both O(n²) sites
+  are named by LIB-04, and leaving either still pays insertion sort.
+
+### Consequences
+
+- `docs/stdlib.md` rows for `sort` and `sort-by` state “stable, O(n log n)”;
+  both live doc comments state the same and the equal-key guarantee.
+- Pool output order is byte-for-byte unchanged (the new sort uses the same
+  `compare` byte order), verified against `src/pool/pool.test.mnd`,
+  `tests/phase2/goldens/pool-basic.txt`, `tests/phase2/static-pool.test.ts`,
+  and the synthetic pool dump.
+- `sort-by` now evaluates `key` once per element rather than O(n²) times; this
+  is inherent in the algorithm and not a guaranteed evaluation-count contract.
+- `tests/bench/sort.test.ts` pins interpreter/native 100k and synthetic-pool
+  thresholds; `tests/corpus/sort.mnd`, `tests/phase2/sort.test.ts`,
+  `stdlib/list.test.mnd`, and `tests/unit/repo/lib04-docs.test.ts` lock the
+  edge cases, stability, exact Float order, and docs sync.
 
 ---
 

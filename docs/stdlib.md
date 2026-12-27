@@ -83,8 +83,8 @@ In scope without an import.
 | `zip(xs, ys)` | Pairs, until either list ends. |
 | `unzip(pairs)` | The firsts and the seconds. |
 | `member(x, xs)` | Whether `x` occurs, compared with `==`. |
-| `sort(xs)` | The derived order of `compare`. |
-| `sort-by(key, xs)` | Ordered by `key`. Equal keys keep the earlier element first. |
+| `sort(xs)` | The derived order of `compare`; stable, O(n log n). |
+| `sort-by(key, xs)` | Ordered by `key`; stable, O(n log n). Equal keys keep the earlier element first. |
 | `find(f, xs)` | The first element for which `f` is true, or `None`. |
 | `any(f, xs)` | Whether `f` is true for any element. |
 | `all(f, xs)` | Whether `f` is true for every element. |
