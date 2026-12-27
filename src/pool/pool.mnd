@@ -286,17 +286,6 @@ let walk-top-forms(forms: List Ast, arities: Map Str Int, entries: Ref (List Str
 ; ---------------------------------------------------------------------------
 ; Dedup by byte content, sort by byte content (ADR 38/§2.2.1's own two
 ; rules), then join one entry per line.
-let str-insert-sorted(x: Str, xs: List Str) -> List Str =
-  match (xs)
-    | [] -> [x]
-    | h :: rest ->
-      if (compare(x, h) <= 0) -> x :: h :: rest | h :: str-insert-sorted(x, rest)
-
-let sort-strs(xs: List Str) -> List Str =
-  match (xs)
-    | [] -> []
-    | h :: rest -> str-insert-sorted(h, sort-strs(rest))
-
 let insert-distinct(x: Str, xs: List Str) -> List Str =
   if (member(x, xs)) -> xs | x :: xs
 
@@ -409,13 +398,13 @@ let collect-str-tops(forms: List Ast, acc: Ref (List Str)) -> Unit =
 pub let pool-str-literals(forms: List Ast) -> List Str {
   let acc = ref([])
   collect-str-tops(forms, acc)
-  sort-strs(dedup-list(deref(acc)))
+  sort(dedup-list(deref(acc)))
 }
 
 pub let pool-string-literals(forms: List Ast) -> List Str {
   let acc = ref([])
   collect-raw-tops(forms, acc)
-  sort-strs(dedup-list(deref(acc)))
+  sort(dedup-list(deref(acc)))
 }
 
 ; `rawf <source>` is a float literal still spelled the way the source
@@ -442,7 +431,7 @@ let entry-lines(forms: List Ast, arities: Map Str Int) -> Result (List Str) Str 
   walk-top-forms(forms, arities, entries)
   match (resolve-lines(deref(entries), []))
     | Err(msg) -> Err(msg)
-    | Ok(lines) -> Ok(sort-strs(dedup-list(lines)))
+    | Ok(lines) -> Ok(sort(dedup-list(lines)))
 }
 
 pub let pool-entry-lines(forms: List Ast) -> Result (List Str) Str =
