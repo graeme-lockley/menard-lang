@@ -7,12 +7,23 @@ import std/fs
 import std/io
 import std/list
 import std/path as Path
+import std/random as Rng
+pub import std/random (Random)
 import std/string as String
 
 ; How many pass and fail lines a test process printed.
 pub record Counts {
   passed: Int
   failed: Int
+}
+
+; The outcome of a generative `for-all` run.
+pub record TestResult {
+  passed: Bool
+  iterations: Int
+  seed: Int
+  failing: Maybe Str
+  message: Str
 }
 
 ; Hidden names, dependencies, and build output are not test roots.
@@ -96,3 +107,44 @@ pub let summary(c: Counts, ms: Int, on: Bool) -> Unit =
         write(stdout, "\n")
         ()
       }
+
+; Run the generator and property for 1..iterations; stop at the first failure.
+; The generator draws from a handle created from seed; prop sees each value.
+; Negative iterations panics; zero iterations passes. The value type must be
+; showable because a failure records `show(value)`.
+; @test for-all(7, 5, fn (r) = Rng.int-between(0, 9, r), fn (n) = n >= 0 && n <= 9).passed => true
+; @test for-all(7, 0, fn (_) = 3, fn (_) = false).passed => true
+; @test for-all(7, 0, fn (_) = 3, fn (_) = false).iterations => 0
+; @test for-all(7, 5, fn (_) = 3, fn (v) = v >= 5) => TestResult(false, 1, 7, Some("3"), "for-all failed at iteration 1/5 (seed 7): 3")
+; @test for-all(7, 5, fn (_) = 3, fn (v) = v >= 5).iterations => 1
+pub let for-all[a](seed: Int, iterations: Int, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
+  if (iterations < 0) -> panic("Test.for-all: negative iterations") |
+  {
+    let rng = Rng.seed(seed)
+    for-all-loop(1, iterations, seed, rng, gen, prop)
+  }
+
+; The loop for for-all: i runs from 1 to total inclusive.
+let for-all-loop[a](i: Int, total: Int, seed: Int, rng: Random, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
+  if (i > total) ->
+    TestResult(
+      true,
+      total,
+      seed,
+      None,
+      String.concat("for-all passed ", show(total), " iterations (seed ", show(seed), ")")
+    ) |
+  {
+    let value = gen(rng)
+    if (prop(value)) -> for-all-loop(i + 1, total, seed, rng, gen, prop) |
+    {
+      let shown = show(value)
+      TestResult(
+        false,
+        i,
+        seed,
+        Some(shown),
+        String.concat("for-all failed at iteration ", show(i), "/", show(total), " (seed ", show(seed), "): ", shown)
+      )
+    }
+  }
