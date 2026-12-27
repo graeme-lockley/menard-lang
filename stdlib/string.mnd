@@ -219,7 +219,7 @@ pub let char-count(s: Str) -> Result Int Utf8Error =
   count-strict-from(s, 0, length(s), 0)
 
 ; Append the UTF-8 encoding of scalar c to sb.
-let append-char-utf8!(sb: StringBuffer, c: Char) -> Unit {
+let encode-char-utf8(sb: StringBuffer, c: Char) -> Unit {
   let cp = Char.to-code(c)
   if (cp < 128) -> Buf.append-byte!(sb, cp) |
   if (cp < 2048) ->
@@ -242,13 +242,13 @@ let append-char-utf8!(sb: StringBuffer, c: Char) -> Unit {
 }
 
 ; Append each char of cs in order to sb.
-let append-chars!(sb: StringBuffer, cs: List Char) -> Unit =
+let encode-chars(sb: StringBuffer, cs: List Char) -> Unit =
   loop (rest = cs)
     match (rest)
       | [] -> ()
       | c :: tail ->
         {
-          append-char-utf8!(sb, c)
+          encode-char-utf8(sb, c)
           recur(tail)
         }
 
@@ -267,7 +267,7 @@ let append-chars!(sb: StringBuffer, cs: List Char) -> Unit =
 ; @test from-chars(['e', '\u{301}']) => "e\u{301}"
 pub let from-chars(cs: List Char) -> Str {
   let sb = Buf.new()
-  append-chars!(sb, cs)
+  encode-chars(sb, cs)
   Buf.to-str(sb)
 }
 
