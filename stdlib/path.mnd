@@ -340,9 +340,10 @@ pub let with-query(params: List (Str * Str), url: Str) -> Str {
 }
 
 ; ---------------------------------------------------------------------------
-; URL-shaped strings: scheme://host/path?query#fragment (host only; no userinfo)
+; URL-shaped strings: scheme://[userinfo@]host/path?query#fragment
 pub record Url {
   scheme: Str
+  userinfo: Str
   host: Str
   path: Str
   query: Str
@@ -352,6 +353,10 @@ pub record Url {
 ; Index of byte b at or after i, or -1.
 let index-of-byte(s: Str, b: Int, i: Int) -> Int =
   if (i >= String.length(s)) -> -1 | if (String.byte(i, s) == b) -> i | index-of-byte(s, b, i + 1)
+
+; Last index of byte b at or after i, or acc when absent.
+let last-index-of-byte(s: Str, b: Int, i: Int, acc: Int) -> Int =
+  if (i >= String.length(s)) -> acc | if (String.byte(i, s) == b) -> last-index-of-byte(s, b, i + 1, i) | last-index-of-byte(s, b, i + 1, acc)
 
 ; First index of `://`, or -1.
 let index-of-scheme-sep(s: Str) -> Int {
@@ -373,15 +378,17 @@ let auth-end(s: Str, i: Int, n: Int) -> Int {
   if (m < 0) -> n | m
 }
 
-; Parse a URL-shaped string. Requires `scheme://`. Missing query/fragment are `""`.
+; Parse a URL-shaped string. Requires `scheme://`. The authority splits at its
+; last `@` into userinfo and host; host keeps `[IPv6]` brackets and any `:port`.
+; Missing path/query/fragment are `""`.
 ; @test {
 ;   match (parse-url("https://example.com/a/b?x=1#f"))
-;     | Some(u) -> u.scheme == "https" && u.host == "example.com" && u.path == "/a/b" && u.query == "x=1" && u.fragment == "f"
+;     | Some(u) -> u.scheme == "https" && u.userinfo == "" && u.host == "example.com" && u.path == "/a/b" && u.query == "x=1" && u.fragment == "f"
 ;     | None -> false
 ; } => true
 ; @test {
 ;   match (parse-url("http://localhost"))
-;     | Some(u) -> u.host == "localhost" && u.path == "" && u.query == "" && u.fragment == ""
+;     | Some(u) -> u.userinfo == "" && u.host == "localhost" && u.path == "" && u.query == "" && u.fragment == ""
 ;     | None -> false
 ; } => true
 ; @test {
@@ -399,6 +406,26 @@ let auth-end(s: Str, i: Int, n: Int) -> Int {
 ;     | Some(u) -> u.path == "/path" && u.query == "" && u.fragment == "frag"
 ;     | None -> false
 ; } => true
+; @test {
+;   match (parse-url("https://user:pass@example.com/a"))
+;     | Some(u) -> u.userinfo == "user:pass" && u.host == "example.com" && u.path == "/a"
+;     | None -> false
+; } => true
+; @test {
+;   match (parse-url("https://a@b@example.com/x"))
+;     | Some(u) -> u.userinfo == "a@b" && u.host == "example.com"
+;     | None -> false
+; } => true
+; @test {
+;   match (parse-url("http://[2001:db8::1]:8080/p?q=1#f"))
+;     | Some(u) -> u.userinfo == "" && u.host == "[2001:db8::1]:8080" && u.path == "/p" && u.query == "q=1" && u.fragment == "f"
+;     | None -> false
+; } => true
+; @test {
+;   match (parse-url("https://user@[::1]/"))
+;     | Some(u) -> u.userinfo == "user" && u.host == "[::1]" && u.path == "/"
+;     | None -> false
+; } => true
 ; @test parse-url("nope") => None
 ; @test parse-url("http:/x") => None
 ; @test parse-url("") => None
@@ -410,7 +437,12 @@ pub let parse-url(s: Str) -> Maybe Url {
     let after = sep + 3
     let n = String.length(s)
     let end-auth = auth-end(s, after, n)
-    let host = String.slice(after, end-auth - after, s)
+    let authority = String.slice(after, end-auth - after, s)
+    let at = last-index-of-byte(authority, 64, 0, -1)
+    let userinfo =
+      if (at < 0) -> "" | String.slice(0, at, authority)
+    let host =
+      if (at < 0) -> authority | String.slice(at + 1, String.length(authority) - at - 1, authority)
     let rest =
       if (end-auth >= n) -> "" | String.slice(end-auth, n - end-auth, s)
     let hash = index-of-byte(rest, 35, 0)
@@ -421,7 +453,7 @@ pub let parse-url(s: Str) -> Maybe Url {
     let q = index-of-byte(before-frag, 63, 0)
     let path-query =
       if (q < 0) -> (before-frag, "") | (String.slice(0, q, before-frag), String.slice(q + 1, String.length(before-frag) - q - 1, before-frag))
-    Some(Url(scheme, host, path-query.1, path-query.2, fragment))
+    Some(Url(scheme, userinfo, host, path-query.1, path-query.2, fragment))
   }
 }
 
@@ -441,20 +473,33 @@ let append-fragment(sb: StringBuffer, f: Str) -> Unit =
     Buf.append!(sb, f)
   }
 
-; Build a URL-shaped string from parts. Empty query/fragment omit `?` / `#`.
-; @test build-url(Url("https", "ex.com", "/a", "q=1", "f")) => "https://ex.com/a?q=1#f"
-; @test build-url(Url("http", "localhost", "", "", "")) => "http://localhost"
-; @test build-url(Url("https", "ex.com", "", "only=q", "")) => "https://ex.com?only=q"
-; @test build-url(Url("https", "ex.com", "/p", "", "frag")) => "https://ex.com/p#frag"
+; Build a URL-shaped string from parts. Empty userinfo omits `@`; empty
+; query/fragment omit `?` / `#`.
+; @test build-url(Url("https", "", "ex.com", "/a", "q=1", "f")) => "https://ex.com/a?q=1#f"
+; @test build-url(Url("http", "", "localhost", "", "", "")) => "http://localhost"
+; @test build-url(Url("https", "", "ex.com", "", "only=q", "")) => "https://ex.com?only=q"
+; @test build-url(Url("https", "", "ex.com", "/p", "", "frag")) => "https://ex.com/p#frag"
+; @test build-url(Url("https", "user:pass", "ex.com", "/a", "", "")) => "https://user:pass@ex.com/a"
+; @test build-url(Url("https", "", "[::1]:8080", "/p", "q=1", "")) => "https://[::1]:8080/p?q=1"
 ; @test {
 ;   match (parse-url("https://ex.com/a?b=1#z"))
 ;     | Some(u) -> build-url(u) == "https://ex.com/a?b=1#z"
+;     | None -> false
+; } => true
+; @test {
+;   match (parse-url("https://u:p@[2001:db8::1]:443/p?q=1#f"))
+;     | Some(u) -> build-url(u) == "https://u:p@[2001:db8::1]:443/p?q=1#f"
 ;     | None -> false
 ; } => true
 pub let build-url(u: Url) -> Str {
   let sb = Buf.new()
   Buf.append!(sb, u.scheme)
   Buf.append!(sb, "://")
+  if (u.userinfo == "") -> () |
+  {
+    Buf.append!(sb, u.userinfo)
+    Buf.append!(sb, "@")
+  }
   Buf.append!(sb, u.host)
   Buf.append!(sb, u.path)
   append-query(sb, u.query)
