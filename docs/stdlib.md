@@ -356,7 +356,7 @@ Paths come first. These are questions and actions on the filesystem, not values 
 | --- | --- |
 | `exists(path)` | Whether a file or directory is there. |
 | `is-dir(path)` | Whether `path` is a directory. |
-| `list-dir(path)` | The names in a directory, as one string of lines. |
+| `list-dir(path)` | The names in a directory sorted by byte order, excluding `.` and `..`, with no trailing separator. `Result (List Str) IoError`. |
 | `rename(from, to)` | Rename a path. `Result Unit IoError`. |
 | `remove(path)` | Remove a file. |
 | `ensure-dir(path)` | Create a directory, including parents. |

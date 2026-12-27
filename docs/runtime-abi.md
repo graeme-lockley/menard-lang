@@ -183,7 +183,7 @@ Unit closes are no-ops. The hermetic oracle excludes `tests/net` and
 | `mn_mtime` | `Fs.mtime` | Epoch ms, or `0` if missing |
 | `mn_cwd` | `Fs.cwd` | |
 | `mn_ensure_dir` | `Fs.ensure-dir` | `mkdir -p` |
-| `mn_list_dir` | `Fs.list-dir` | Newline-separated names |
+| `mn_list_dir` | `Fs.list-dir` | `Result Str IoError`; newline-separated names (`Fs.list-dir` splits and sorts) |
 | `mn_realpath` | `Fs.realpath` | Empty string on failure |
 | `mn_remove` | `Fs.remove` | |
 | `mn_is_dir` | `Fs.is-dir` | |

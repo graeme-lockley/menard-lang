@@ -157,6 +157,11 @@ describe("guide snippets and truth", () => {
         output: "hello from echo-file fixture\n",
       },
       {
+        name: "list-dir",
+        marker: 'list-dir("examples/fixtures")',
+        output: "echo-input.txt\n",
+      },
+      {
         name: "mutation",
         marker: 'println("sum is ", total)',
         output: "sum is 55\n",

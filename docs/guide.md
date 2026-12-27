@@ -572,6 +572,27 @@ let main() -> Int =
       }
 ```
 
+`std/fs`'s `list-dir` returns `Result (List Str) IoError` with names sorted
+by byte order, excluding `.` and `..` and with no trailing separator:
+
+```menard
+import std/fs
+import std/string as String
+
+let main() -> Int =
+  match (list-dir("examples/fixtures"))
+    | Ok(names) ->
+      {
+        println(String.join(", ", names))
+        0
+      }
+    | Err(_) ->
+      {
+        println("could not list directory")
+        1
+      }
+```
+
 Arguments after `--` are the program's. A file path in place of `run` does
 the same thing, and every word after that path is an argument:
 
