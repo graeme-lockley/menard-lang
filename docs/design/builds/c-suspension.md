@@ -11,12 +11,25 @@ design wording means “prove suspend/resume before public Task APIs.”
 
 | Host | Control state | Menard heap roots |
 |---|---|---|
-| Native | Task-local fiber stacks (`ucontext` swap) | Per-task shadow stacks (`runtime/src/shadow.c`) |
-| Interpreter | Explicit `Cont[]` trampoline (`host/src/interp/eval.ts`) | JS heap; park saves Cont stack on the task |
+| Native | Task-local fiber stacks (`ucontext` swap) | Per-task shadow stacks (`runtime/src/shadow.c`); `mn_task_visit_roots` visits live execution state plus the retained result |
+| Interpreter | Explicit `Cont[]` trampoline (`host/src/interp/eval.ts`) | JS heap; park saves Cont stack on the task; `releaseExec` clears `thunk`/`stack`/`resumeValue`/`defers` while keeping the result |
 
 Observables must agree ([design §3.11](../libraries-concurrency.md)); internals need not.
 Menard locals that survive a park live in GC-visible slots (native: shadow stack /
 `mn_root_keep`), not in dead LLVM temporaries.
+
+### Lifetime and root visitation (CONC-15)
+
+Task execution resources are freed only at a scheduler safe point: after
+`run_one` swaps back from a terminal fiber (or a never-started task is
+cancelled), `release_exec` frees the fiber stack, unregisters and frees the
+shadow stack, and drops the closure and defers. `mn_task_visit_roots` therefore
+roots only live execution state plus the retained result of a task record; a
+completed released record stops rooting its captured closure, shadow stack and
+defers while its result stays joinable until retirement. The interpreter
+mirrors this in `releaseExec` and its task traversal. Wait cells have their own
+explicit waiter/timer/I/O/owner lifetime and are not Menard heap roots; see
+[build-d-tasks.md](d-tasks.md).
 
 **Why fibers on native (not full state-machine lowering yet):** nested Menard calls
 must park without rewriting every call site in the emitter. Dedicated stacks +

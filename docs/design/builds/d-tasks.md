@@ -53,6 +53,16 @@ live children. `Task.scope` exit cancels and joins its children, then releases
 them and clears the scope. Cancel and `join-timeout` preserve the handle: a
 timed-out child keeps running and can be joined or released later.
 
+| Resource | Owner | Release point | GC-root treatment |
+| --- | --- | --- | --- |
+| Task record (`MnTask` / `InterpTask`) | Handle holder until `mn_task_release`, `Task.prune` or scope exit | `maybe_retire_task` at a scheduler safe point once terminal, released and no active joiners | Removed from the global list; its result is no longer visited |
+| Fiber stack | Owning task while running or parked | `release_exec` after `run_one` swaps back to the scheduler, or on cancel-before-start | Runtime C allocation, not a Menard heap root |
+| Shadow stack | Owning task while running or parked | `release_exec` after swap-back (unregister then free) | Unregistered at release; not visited after release |
+| Captured closure / thunk | Owning task until terminal | `release_exec` clears `closure`/`defers`; interpreter `releaseExec` clears `thunk`/`stack`/`resumeValue`/`defers` | Root visitation covers live execution state plus the retained result only |
+| Result | Retained task record | Removed when `maybe_retire_task` retires the record; may be released only on release/prune/scope exit after terminal and no active joiner | Rooted in the record until retirement |
+| Wait cell | `Sched.wait-new` owner or internal sleep/park operation | `cell_release_internal` / `maybe_free_cell` once owner released and `waiters`, `timers`, `io_refs` and `wait_refs` are zero | External C/JS struct, not a Menard heap root |
+| Scope child entry | `Scope` list in `stdlib/task.mnd` | `Task.prune` drops terminal entries; `Task.scope` exit cancels/joins then releases and clears the list | Menard list value; dropped entries are unreachable |
+
 The seam exposes `mn_task_release`, `mn_task_status`,
 `mn_task_cell_release` and `mn_task_count` for this lifecycle. Reclamation
 happens only at scheduler safe points:
@@ -86,13 +96,31 @@ releases its park cell via `defer`.
 
 ## Steady-state bound
 
-After repeated batches of spawn/join/release and scope prune, the scheduler
-counters `Sched.count-live-tasks`, `Sched.count-exec`, `Sched.count-cells` and
-`Sched.count-timers` return to their baseline. A completed task retained only
-by an unspent handle keeps its record and result, but not captured closures or
+After release/prune/scope cleanup and a scheduler turn, the scheduler counters
+`Sched.count-live-tasks`, `Sched.count-exec`, `Sched.count-cells` and
+`Sched.count-timers` return to the baseline of main plus still-live tasks,
+still-parked operations and active timers. A completed task retained only by
+an unspent handle keeps its record and result, but not captured closures or
 fiber stacks. Long-lived loops call `Task.prune(scope)` on every iteration:
 `Http.serve-on` prunes the serve scope at the top of each accept-loop iteration
 so handler records and scope entries do not accumulate across requests.
+
+The retained Menard heap and resident memory are bounded by the live workload
+rather than by cumulative batches or connections. The documented caps are the
+measured high water with headroom, in the style of `tests/gc-stress/bound.test.ts`:
+
+- `tests/gc-stress/reclaim.test.ts` caps retained old-space bytes on every
+  `MENARD_GC_TRACE` major collection at **256 KiB**; the measured high water
+  is 98960 bytes. Retaining one 32 KiB captured closure per finished handle
+  would exceed the cap.
+- `tests/http/serve-lifetime.test.ts` samples child RSS at every ready/phase
+  marker, parses `MENARD_GC_TRACE` major retained sets and reads
+  `MENARD_GC_STATS` (confirming the major collection count matches the trace).
+  Peak RSS is capped at **48 MiB** (measured high water ~36 MiB under GC
+  stress) and retained old-space on a major collection at **128 KiB** (measured
+  high water below 10 KiB); leaking one 256 KiB fiber stack or one 8 KiB
+  response body per request would exceed these caps.
+
 Lifetime suites pin these bounds under `MENARD_GC_STRESS=1` and
 `MENARD_HEAP_VERIFY=1`: `tests/task/lifetime.test.ts`,
 `tests/gc-stress/reclaim.test.ts`, `tests/actor/lifetime.test.ts` and

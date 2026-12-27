@@ -13,7 +13,9 @@ const taskSource = read("stdlib/task.mnd");
 const schedSource = read("stdlib/sched.mnd");
 const nativeTask = read("runtime/src/task.c");
 const interpTask = read("host/src/interp/task.ts");
+const httpSource = read("stdlib/http.mnd");
 const tasksDoc = read("docs/design/builds/d-tasks.md");
+const suspensionDoc = read("docs/design/builds/c-suspension.md");
 const runtimeAbi = read("docs/runtime-abi.md");
 const stdlib = read("docs/stdlib.md");
 const decisions = read("docs/decisions.md");
@@ -43,7 +45,7 @@ const releasePoints = [
 ];
 
 describe("CONC-15 task lifetime documentation sync", () => {
-  test("runtime seam and release points exist in both hosts", () => {
+  test("task lifetime docs match runtime symbols and release points", () => {
     expect(seamExports).toEqual([
       "mn_task_release",
       "mn_task_status",
@@ -81,6 +83,18 @@ describe("CONC-15 task lifetime documentation sync", () => {
     expect(ownership).toContain("never reused");
     expect(ownership).toContain("active joiners");
     expect(ownership).toContain("safe point");
+    expect(ownership).toContain("| Resource | Owner | Release point | GC-root treatment |");
+    for (const resource of [
+      "Task record",
+      "Fiber stack",
+      "Shadow stack",
+      "Captured closure",
+      "Result",
+      "Wait cell",
+      "Scope child entry",
+    ]) {
+      expect(ownership).toContain(`| ${resource}`);
+    }
     expect(waitCells).toContain("notify-all");
     expect(waitCells).toContain("waiters");
     expect(waitCells).toContain("timers");
@@ -95,6 +109,29 @@ describe("CONC-15 task lifetime documentation sync", () => {
     expect(steady).toContain("Http.serve-on");
     expect(steady).toContain("MENARD_GC_STRESS=1");
     expect(steady).toContain("MENARD_HEAP_VERIFY=1");
+    expect(steady).toContain("retained Menard heap");
+    expect(steady).toContain("resident memory");
+    expect(steady).toContain("measured high water with headroom");
+    expect(steady).toContain("256 KiB");
+    expect(steady).toContain("48 MiB");
+    expect(steady).toContain("128 KiB");
+    expect(steady).toContain("MENARD_GC_STATS");
+    expect(steady).toContain("MENARD_GC_TRACE");
+    expect(tasksDoc).not.toContain("for the life of the process");
+  });
+
+  test("suspension doc and Http.serve-on reflect root visitation and scope prune", () => {
+    const suspension = section(suspensionDoc, "### Lifetime and root visitation (CONC-15)");
+    for (const text of [
+      "mn_task_visit_roots",
+      "release_exec",
+      "releaseExec",
+      "retained result",
+      "shadow stack",
+    ]) {
+      expect(suspension).toContain(text);
+    }
+    expect(httpSource).toContain("Task.prune(scope)");
   });
 
   test("runtime ABI and decisions repeat the live seam and safe-point rules", () => {
