@@ -1,0 +1,20 @@
+; LANG-08 corpus: the permanent eight-argument closure limit boundary.
+; Exactly eight closure parameters and arguments stay valid, including a
+; captured local and a closure stored in a record field; a direct call to a
+; top-level defn with more than eight parameters stays exempt.
+pub record Box {
+  f: (Int, Int, Int, Int, Int, Int, Int, Int) -> Int
+}
+
+let sum9(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int) -> Int =
+  a + b + c + d + e + f + g + h + i
+
+let main() -> Int {
+  let extra = 1
+  let f = fn (a, b, c, d, e, f2, g, h) = a + b + c + d + e + f2 + g + h + extra
+  let eight = f(1, 1, 1, 1, 1, 1, 1, 1)
+  let box = Box(fn (a, b, c, d, e, f2, g, h) = a + b + c + d + e + f2 + g + h)
+  let boxed = box.f(1, 1, 1, 1, 1, 1, 1, 1)
+  let direct = sum9(1, 1, 1, 1, 1, 1, 1, 1, 1)
+  if (eight == 9 && boxed == 8 && direct == 9) -> 0 | panic("closure arity boundary failed")
+}

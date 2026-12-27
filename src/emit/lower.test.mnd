@@ -1,0 +1,27 @@
+; Lowerer backstop for the permanent eight-argument closure limit (LANG-08).
+; The front end rejects these programs first; these tests call lower-program
+; directly on desugared and closure-converted forms that bypass the typer so
+; both existing lowerer errors remain reachable.
+import "../reader/read.mnd"
+import "../desugar/desugar.mnd"
+import "../close/close.mnd"
+import "./lower.mnd"
+import std/string as String
+
+let lower-err(src: Str, needle: Str) -> Bool =
+  match (read-all(src))
+    | Err(_) -> false
+    | Ok(forms) ->
+      match (desugar-all(forms))
+        | Err(_) -> false
+        | Ok(desugared) ->
+          {
+            let closed = closure-convert(desugared)
+            match (lower-program(closed, "arm64-apple-macosx", ["<lower-test>"]))
+              | Ok(_) -> false
+              | Err(msg) -> String.contains(needle, msg)
+          }
+
+test "LANG-08 lowerer keeps the local closure backstop above eight arguments" = lower-err("let main() -> Int {\n  let n = 1\n  let f = fn (a) = a + n\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "closure application supports at most 8 arguments (calling local `f`)")
+
+test "LANG-08 lowerer keeps the value-application backstop above eight arguments" = lower-err("let main() -> Int {\n  let b = 0\n  (slot(b, 0))(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "closure application supports at most 8 arguments")
