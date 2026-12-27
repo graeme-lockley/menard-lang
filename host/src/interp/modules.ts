@@ -517,8 +517,13 @@ export function loadModuleGraph(
     const imported = new Map<string, number>();
     const blocked = new Set<string>();
     for (const imp of m.imports) {
-      if (imp.alias) continue;
       const sigs = restExports.get(imp.path);
+      if (imp.alias) {
+        if (sigs) {
+          for (const [name, fixed] of sigs) imported.set(`${imp.alias}.${name}`, fixed);
+        }
+        continue;
+      }
       if (sigs) {
         for (const [name, fixed] of sigs) imported.set(name, fixed);
       }

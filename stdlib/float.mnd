@@ -1,0 +1,259 @@
+; Float parsing, canonical text, total-order comparisons, IEEE operations,
+; and integer conversions.
+; @module std/float
+import std/string as String
+
+; True when the whole string is a strict finite decimal lexeme, not nan/inf.
+let valid-decimal(s: Str) -> Bool {
+  let n = String.length(s)
+  if (n == 0) -> false |
+  {
+    let start =
+      if (String.byte(0, s) == 45) -> 1 | 0
+    let count = digits-at(s, start)
+    if (count == 0) -> false |
+    {
+      let i = start + count
+      if (i >= n) -> false |
+      {
+        let b = String.byte(i, s)
+        if (b == 46) ->
+          {
+            let frac = digits-at(s, i + 1)
+            if (frac == 0) -> false | valid-after-fraction(s, i + 1 + frac)
+          } | if (b == 101 || b == 69) -> valid-exponent(s, i + 1) | false
+      }
+    }
+  }
+}
+
+; Number of consecutive ASCII digits in s starting at i.
+let digits-at(s: Str, i: Int) -> Int {
+  let n = String.length(s)
+  loop (j = i)
+    if (j >= n) -> j - i | if (String.is-digit-byte(String.byte(j, s))) -> recur(j + 1) | j - i
+}
+
+; True when s from i is either the end or a valid exponent and then the end.
+let valid-after-fraction(s: Str, i: Int) -> Bool {
+  let n = String.length(s)
+  if (i == n) -> true |
+  if (i > n) -> false |
+  {
+    let b = String.byte(i, s)
+    if (b == 101 || b == 69) -> valid-exponent(s, i + 1) | false
+  }
+}
+
+; True when s from i starts with an exponent digits run that reaches the end.
+let valid-exponent(s: Str, i: Int) -> Bool {
+  let n = String.length(s)
+  if (i >= n) -> false |
+  {
+    let b = String.byte(i, s)
+    let start =
+      if (b == 43 || b == 45) -> i + 1 | i
+    if (start >= n) -> false |
+    {
+      let count = digits-at(s, start)
+      count > 0 && start + count == n
+    }
+  }
+}
+
+; Runtime decimal conversion after from-str has accepted the lexeme.
+; @test parse-decimal("1.5") => 1.5
+runtime parse-decimal(s: Str) -> Float
+
+; Reject an infinite result from a finite lexeme; underflow stays a signed zero.
+let finite-or-none(s: Str) -> Maybe Float {
+  let f = parse-decimal(s)
+  if (is-infinite(f)) -> None | Some(f)
+}
+
+; The Float spelled by s: a strict decimal lexeme, or exactly nan, inf, -inf.
+; Rejects empty strings, whitespace, a leading plus, trailing junk, `.5`, `1.`,
+; `1e`, `infinity`, and `nan(payload)`. Overflow is None and underflow keeps its
+; signed zero; -0.0 and 0.0 stay distinct.
+; @test from-str("1.5") => Some(1.5)
+; @test from-str("-0.0") => Some(-0.0)
+; @test from-str("1e-2") => Some(0.01)
+; @test from-str("nan") => Some(nan)
+; @test from-str("inf") => Some(inf)
+; @test from-str("-inf") => Some(-inf)
+; @test from-str("") => None
+; @test from-str(" 1.0") => None
+; @test from-str("+1.0") => None
+; @test from-str("1.0x") => None
+; @test from-str(".5") => None
+; @test from-str("1.") => None
+; @test from-str("1e") => None
+; @test from-str("infinity") => None
+; @test from-str("nan(0)") => None
+; @test from-str("1e999") => None
+; @test show(from-str("-1e-999")) => "Some(-0.0)"
+pub let from-str(s: Str) -> Maybe Float =
+  if (s == "nan" || s == "inf" || s == "-inf") -> Some(parse-decimal(s)) | if (valid-decimal(s)) -> finite-or-none(s) | None
+
+; The canonical LANG-02 text of f, the same function as show(f).
+; @test to-str(1.5) => "1.5"
+; @test to-str(-0.0) => "-0.0"
+; @test to-str(nan) => "nan"
+; @test to-str(inf) => "inf"
+pub let to-str(f: Float) -> Str =
+  show(f)
+
+; Whether f is NaN.
+; @test is-nan(nan) => true
+; @test is-nan(1.0) => false
+pub runtime is-nan(f: Float) -> Bool
+
+; Whether f is positive or negative infinity.
+; @test is-infinite(inf) => true
+; @test is-infinite(-inf) => true
+; @test is-infinite(1.0) => false
+pub runtime is-infinite(f: Float) -> Bool
+
+; Whether f is neither NaN nor an infinity.
+; @test is-finite(1.0) => true
+; @test is-finite(nan) => false
+; @test is-finite(inf) => false
+pub let is-finite(f: Float) -> Bool =
+  not(is-nan(f) || is-infinite(f))
+
+; The canonical NaN value.
+; @test is-nan(nan()) => true
+; @test show(nan()) => "nan"
+pub let nan() -> Float =
+  nan
+
+; Positive infinity.
+; @test infinity() => inf
+; @test is-infinite(infinity()) => true
+pub let infinity() -> Float =
+  inf
+
+; Machine epsilon, 2^-52.
+; @test epsilon() => 2.220446049250313e-16
+; @test show(epsilon()) => "2.220446049250313e-16"
+pub let epsilon() -> Float =
+  2.220446049250313e-16
+
+; True when a should come before b in the total order.
+; @test f<(1.0, 2.0) => true
+; @test f<(2.0, 2.0) => false
+pub let f<(a: Float, b: Float) -> Bool =
+  compare(a, b) < 0
+
+; True when a should come before or equal b in the total order.
+; @test f<=(2.0, 2.0) => true
+; @test f<=(3.0, 2.0) => false
+pub let f<=(a: Float, b: Float) -> Bool =
+  compare(a, b) <= 0
+
+; True when a should come after b in the total order.
+; @test f>(nan, inf) => true
+; @test f>(2.0, 2.0) => false
+pub let f>(a: Float, b: Float) -> Bool =
+  compare(a, b) > 0
+
+; True when a should come after or equal b in the total order.
+; @test f>=(nan, nan) => true
+; @test f>=(-0.0, 0.0) => false
+pub let f>=(a: Float, b: Float) -> Bool =
+  compare(a, b) >= 0
+
+; The absolute value of f; abs(-0.0) is 0.0 and abs(nan) is nan.
+; @test abs(-2.5) => 2.5
+; @test abs(-0.0) => 0.0
+; @test abs(-inf) => inf
+; @test is-nan(abs(nan)) => true
+pub let abs(f: Float) -> Float =
+  if (compare(f, 0.0) < 0) -> f-(0.0, f) | f
+
+; The lower value in the total order, folding left across xs; with no
+; arguments returns DBL_MIN, the smallest positive normal double.
+; @test min() => 2.2250738585072014e-308
+; @test min(4.0) => 4.0
+; @test min(4.0, 2.0, 3.0) => 2.0
+; @test min(nan, 1.0) => 1.0
+; @test min(-0.0, 0.0) => -0.0
+pub let min(...xs: List Float) -> Float =
+  match (xs)
+    | [] -> 2.2250738585072014e-308
+    | h :: rest -> min-fold(h, rest)
+
+; Fold the running lower value of xs in the total order.
+let min-fold(acc: Float, xs: List Float) -> Float =
+  match (xs)
+    | [] -> acc
+    | h :: t ->
+      if (compare(h, acc) < 0) -> min-fold(h, t) | min-fold(acc, t)
+
+; The higher value in the total order, folding left across xs; with no
+; arguments returns DBL_MAX, the largest finite double.
+; @test max() => 1.7976931348623157e+308
+; @test max(4.0) => 4.0
+; @test max(4.0, 2.0, 3.0) => 4.0
+; @test max(nan, 1.0) => nan
+; @test max(0.0, -0.0) => 0.0
+pub let max(...xs: List Float) -> Float =
+  match (xs)
+    | [] -> 1.7976931348623157e+308
+    | h :: rest -> max-fold(h, rest)
+
+; Fold the running higher value of xs in the total order.
+let max-fold(acc: Float, xs: List Float) -> Float =
+  match (xs)
+    | [] -> acc
+    | h :: t ->
+      if (compare(h, acc) > 0) -> max-fold(h, t) | max-fold(acc, t)
+
+; The square root of f; negative values yield the canonical NaN.
+; @test sqrt(9.0) => 3.0
+; @test sqrt(-0.0) => -0.0
+; @test is-nan(sqrt(-1.0)) => true
+pub runtime sqrt(f: Float) -> Float
+
+; The greatest integer not greater than f, as a Float.
+; @test floor(2.9) => 2.0
+; @test floor(-2.1) => -3.0
+; @test floor(-0.0) => -0.0
+pub runtime floor(f: Float) -> Float
+
+; The least integer not less than f, as a Float.
+; @test ceil(2.1) => 3.0
+; @test ceil(-2.9) => -2.0
+; @test ceil(-0.0) => -0.0
+pub runtime ceil(f: Float) -> Float
+
+; The nearest integer to f, rounding half away from zero.
+; @test round(2.5) => 3.0
+; @test round(-2.5) => -3.0
+; @test round(2.4) => 2.0
+pub runtime round(f: Float) -> Float
+
+; The integer part of f, truncating toward zero.
+; @test trunc(2.9) => 2.0
+; @test trunc(-2.9) => -2.0
+; @test trunc(-0.0) => -0.0
+pub runtime trunc(f: Float) -> Float
+
+; Runtime cast after to-int has checked finiteness and the 63-bit range.
+; @test to-int-trunc(2.9) => 2
+runtime to-int-trunc(f: Float) -> Int
+
+; f truncated toward zero as an Int, or None for nan, either infinity, or
+; values outside [-2^62, 2^62). -2^62 itself is Some(-4611686018427387904);
+; -0.0 is Some(0).
+; @test to-int(2.9) => Some(2)
+; @test to-int(-2.9) => Some(-2)
+; @test to-int(-0.0) => Some(0)
+; @test to-int(-4611686018427387904.0) => Some(-4611686018427387904)
+; @test to-int(4611686018427387904.0) => None
+; @test to-int(-4611686018427387905.0) => None
+; @test to-int(nan) => None
+; @test to-int(inf) => None
+; @test to-int(-inf) => None
+pub let to-int(f: Float) -> Maybe Int =
+  if (is-nan(f) || is-infinite(f)) -> None | if (compare(f, -4611686018427388000.0) < 0) -> None | if (compare(f, 4611686018427388000.0) >= 0) -> None | Some(to-int-trunc(f))

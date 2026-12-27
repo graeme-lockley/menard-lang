@@ -39,6 +39,16 @@ function symText(ast: Ast | undefined): string | null {
   return dec.decode(ast.name);
 }
 
+/** Qualified `(project Alias field)` as `Alias.field`, or null. */
+function qualifiedName(ast: Ast): string | null {
+  if (ast.tag !== "list" || ast.kind !== "paren" || ast.elems.length < 3) return null;
+  if (!isSym(ast.elems[0]!, "project")) return null;
+  const obj = symText(ast.elems[1]);
+  const field = symText(ast.elems[2]);
+  if (obj === null || field === null) return null;
+  return `${obj}.${field}`;
+}
+
 function isSym(ast: Ast, name: string): boolean {
   return ast.tag === "sym" && nameEquals(ast.name, name);
 }
@@ -322,6 +332,8 @@ function rewriteParen(elems: Ast[], span: Span, ctx: Ctx): Ast {
   const h = rewriteValue(head, ctx);
   const hn = symText(h);
   if (hn !== null) return finishCall(h, hn, args, span, ctx);
+  const qn = qualifiedName(h);
+  if (qn !== null) return finishCall(h, qn, args, span, ctx);
   const split = splitPieces(args, ctx);
   if (split.bad) return list("paren", [h, ...split.pieces.map(pieceExpr)], span);
   return finishPlain(h, split, span, ctx);

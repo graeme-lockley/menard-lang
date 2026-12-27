@@ -70,6 +70,27 @@ describe("rest parameters", () => {
     if (r.ok) expect(r.value).toEqual({ tag: "bool", value: true });
   });
 
+  test("an aliased imported rest function packs in the caller", () => {
+    const fs = createVirtualFs({
+      "/lib.mnd": `pub let sum(...xs: List Int) -> Int =
+  match (xs)
+    | [] -> 0
+    | Cons(h, t) -> h + sum(...t)
+`,
+    });
+    const host = createHost({ fs });
+    const r = run(
+      `import "/lib.mnd" as Lib
+{
+  let xs = [1]
+  Lib.sum(2, ...xs, 3) == 6
+}`,
+      { path: "/main.mnd", host },
+    );
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.value).toEqual({ tag: "bool", value: true });
+  });
+
   test("negative fixtures report the rest and spread codes", () => {
     const dir = join(import.meta.dir, "../../negative");
     const cases: [string, string, string][] = [
