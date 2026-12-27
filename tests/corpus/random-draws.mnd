@@ -1,0 +1,17 @@
+; LIB-13: SplitMix64 ordering checksum over 10,000 fixed-seed draws.
+; Hermetic (no spawn, no OS entropy); interpreter and native must agree.
+import std/random as Random
+
+let main() -> Int {
+  let rng = Random.seed(42)
+  let checksum = ref(0)
+  loop (i = 0)
+    if (i >= 10000) -> () |
+    {
+      let v = Random.int(rng)
+      set!(checksum, deref(checksum) * 31 + v)
+      recur(i + 1)
+    }
+  println(deref(checksum))
+  0
+}
