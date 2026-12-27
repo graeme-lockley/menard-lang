@@ -426,3 +426,239 @@ let extract-values[a, b](pairs: List (b * a), acc: List a) -> List a =
 ; @test sort-by(fn (n) = 0 - n, [1, 3, 2]) => [3, 2, 1]
 pub let sort-by[a, b](key: (a) -> b, xs: List a) -> List a =
   extract-values(sort-keyed(decorate-onto(key, xs, [])), [])
+
+; f folded from the right, starting at acc.
+; f receives the element then the accumulator, so foldr(f, acc, [a, b]) is f(a, f(b, acc)).
+; @test foldr(fn (n, a) = n - a, 0, []) => 0
+; @test foldr(fn (n, a) = n - a, 0, [5]) => 5
+; @test foldr(fn (n, a) = n - a, 0, [1, 2, 3]) => 2
+pub let foldr[a, b](f: (a, b) -> b, acc: b, xs: List a) -> b =
+  foldr-onto(f, reverse(xs), acc)
+
+; Fold reversed xs from the left into acc.
+let foldr-onto[a, b](f: (a, b) -> b, xs: List a, acc: b) -> b =
+  loop (rest = xs, out = acc)
+    match (rest)
+      | [] -> out
+      | h :: t -> recur(t, f(h, out))
+
+; Apply f to corresponding elements until either list ends.
+; xs is the first callback argument and the last parameter, so xs |> map2(f, ys) works.
+; @test map2(fn (a, b) = a * 10 + b, [], []) => []
+; @test map2(fn (a, b) = a * 10 + b, [3], [1]) => [13]
+; @test map2(fn (a, b) = a * 10 + b, [3, 4], [1, 2, 5]) => [13, 24]
+; @test map2(fn (a, b) = a * 10 + b, [3, 4, 6], [1, 2]) => [13, 24]
+; @test ([1, 2] |> map2(fn (a, b) = a * 10 + b, [3, 4])) => [13, 24]
+pub let map2[a, b, c](f: (a, b) -> c, ys: List b, xs: List a) -> List c =
+  loop (xs0 = xs, ys0 = ys, out = [])
+    match (xs0)
+      | [] -> reverse-loop-onto(out, [])
+      | x :: xt ->
+        match (ys0)
+          | [] -> reverse-loop-onto(out, [])
+          | y :: yt -> recur(xt, yt, f(x, y) :: out)
+
+; Apply f to corresponding elements of three lists until the shortest ends.
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, [], [], []) => []
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, [2], [3], [1]) => [123]
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, [2, 4], [3, 6], [1, 5, 9]) => [123, 546]
+; @test map3(fn (a, b, c) = a * 100 + b * 10 + c, [2, 4, 7], [3, 6], [1, 5]) => [123, 546]
+pub let map3[a, b, c, d](f: (a, b, c) -> d, ys: List b, zs: List c, xs: List a) -> List d =
+  loop (xs0 = xs, ys0 = ys, zs0 = zs, out = [])
+    match (xs0)
+      | [] -> reverse-loop-onto(out, [])
+      | x :: xt ->
+        match (ys0)
+          | [] -> reverse-loop-onto(out, [])
+          | y :: yt ->
+            match (zs0)
+              | [] -> reverse-loop-onto(out, [])
+              | z :: zt -> recur(xt, yt, zt, f(x, y, z) :: out)
+
+; Apply f to corresponding elements of four lists until the shortest ends.
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, [], [], [], []) => []
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, [2], [3], [4], [1]) => [1234]
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, [2, 5], [3, 6], [4, 7], [1, 9, 8]) => [1234, 9567]
+; @test map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, [2, 5, 8], [3, 6], [4, 7], [1, 9]) => [1234, 9567]
+pub let map4[a, b, c, d, e](f: (a, b, c, d) -> e, ys: List b, zs: List c, ws: List d, xs: List a) -> List e =
+  loop (xs0 = xs, ys0 = ys, zs0 = zs, ws0 = ws, out = [])
+    match (xs0)
+      | [] -> reverse-loop-onto(out, [])
+      | x :: xt ->
+        match (ys0)
+          | [] -> reverse-loop-onto(out, [])
+          | y :: yt ->
+            match (zs0)
+              | [] -> reverse-loop-onto(out, [])
+              | z :: zt ->
+                match (ws0)
+                  | [] -> reverse-loop-onto(out, [])
+                  | w :: wt -> recur(xt, yt, zt, wt, f(x, y, z, w) :: out)
+
+; Apply f to corresponding elements of five lists until the shortest ends.
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, [], [], [], [], []) => []
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, [2], [3], [4], [5], [1]) => [12345]
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, [2, 6], [3, 7], [4, 8], [5, 9], [1, 9, 8]) => [12345, 96789]
+; @test map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, [2, 6, 1], [3, 7], [4, 8], [5, 9], [1, 9]) => [12345, 96789]
+pub let map5[a, b, c, d, e, r](f: (a, b, c, d, e) -> r, ys: List b, zs: List c, ws: List d, vs: List e, xs: List a) -> List r =
+  loop (xs0 = xs, ys0 = ys, zs0 = zs, ws0 = ws, vs0 = vs, out = [])
+    match (xs0)
+      | [] -> reverse-loop-onto(out, [])
+      | x :: xt ->
+        match (ys0)
+          | [] -> reverse-loop-onto(out, [])
+          | y :: yt ->
+            match (zs0)
+              | [] -> reverse-loop-onto(out, [])
+              | z :: zt ->
+                match (ws0)
+                  | [] -> reverse-loop-onto(out, [])
+                  | w :: wt ->
+                    match (vs0)
+                      | [] -> reverse-loop-onto(out, [])
+                      | v :: vt -> recur(xt, yt, zt, wt, vt, f(x, y, z, w, v) :: out)
+
+; The initial elements for which f is true, stopping at the first false.
+; @test take-while(fn (n) = n < 3, []) => []
+; @test take-while(fn (n) = n < 3, [1]) => [1]
+; @test take-while(fn (n) = n < 3, [1, 2, 3, 1]) => [1, 2]
+pub let take-while[a](f: (a) -> Bool, xs: List a) -> List a =
+  loop (rest = xs, out = [])
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | h :: t ->
+        if (f(h)) -> recur(t, h :: out) | reverse-loop-onto(out, [])
+
+; xs without the initial elements for which f is true.
+; @test drop-while(fn (n) = n < 3, []) => []
+; @test drop-while(fn (n) = n < 3, [1]) => []
+; @test drop-while(fn (n) = n < 3, [1, 2, 3, 1]) => [3, 1]
+pub let drop-while[a](f: (a) -> Bool, xs: List a) -> List a =
+  loop (rest = xs)
+    match (rest)
+      | [] -> []
+      | h :: t ->
+        if (f(h)) -> recur(t) | rest
+
+; Successive left folds, including the initial acc.
+; @test scanl(fn (a, n) = a + n, 0, []) => [0]
+; @test scanl(fn (a, n) = a + n, 0, [1]) => [0, 1]
+; @test scanl(fn (a, n) = a + n, 0, [1, 2, 3]) => [0, 1, 3, 6]
+pub let scanl[a, b](f: (b, a) -> b, acc: b, xs: List a) -> List b =
+  loop (rest = xs, total = acc, out = [acc])
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | h :: t ->
+        {
+          let next = f(total, h)
+          recur(t, next, next :: out)
+        }
+
+; Consecutive groups of at most n elements. A non-positive n gives [].
+; @test chunks(2, []) => []
+; @test chunks(2, [1]) => [[1]]
+; @test chunks(2, [1, 2, 3, 4, 5]) => [[1, 2], [3, 4], [5]]
+; @test chunks(1, [1, 2]) => [[1], [2]]
+; @test chunks(0, [1, 2]) => []
+; @test chunks(-1, [1, 2]) => []
+pub let chunks[a](n: Int, xs: List a) -> List (List a) =
+  if (n <= 0) -> [] | chunks-from(n, xs)
+
+; Split xs into consecutive groups of at most n elements.
+let chunks-from[a](n: Int, xs: List a) -> List (List a) =
+  loop (rest = xs, out = [])
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | _ ->
+        match (split-at(rest, n, []))
+          | (head, tail) -> recur(tail, head :: out)
+
+; Whether x equals an element of xs.
+let contains-eq[a](x: a, xs: List a) -> Bool =
+  loop (rest = xs)
+    match (rest)
+      | [] -> false
+      | h :: t ->
+        if (h == x) -> true | recur(t)
+
+; The elements of xs with duplicates removed, keeping first occurrences in order.
+; Elements are compared with ==.
+; @test unique([]) => []
+; @test unique([7]) => [7]
+; @test unique([3, 1, 3, 2, 1]) => [3, 1, 2]
+pub let unique[a](xs: List a) -> List a =
+  loop (rest = xs, out = [])
+    match (rest)
+      | [] -> reverse-loop-onto(out, [])
+      | h :: t ->
+        if (contains-eq(h, out)) -> recur(t, out) | recur(t, h :: out)
+
+; Add x to the matching key's group in groups, preserving order.
+; Groups hold keys in reverse first-appearance order and reversed elements.
+let add-group-rev[b, a](key: b, x: a, groups: List (b * List a)) -> List (b * List a) =
+  loop (rest = groups, out = [])
+    match (rest)
+      | [] -> (key, [x]) :: reverse-loop-onto(out, [])
+      | (k, elems) :: t ->
+        if (k == key) -> reverse-loop-onto(out, (k, x :: elems) :: t) | recur(t, (k, elems) :: out)
+
+; The elements grouped by f(x), in first-key-appearance order.
+; Keys are compared with ==; elements keep their order within each group.
+; @test group-by(fn (n) = n % 2, []) => []
+; @test group-by(fn (n) = n % 2, [4]) => [(0, [4])]
+; @test group-by(fn (n) = n % 2, [1, 2, 3, 4, 5]) => [(1, [1, 3, 5]), (0, [2, 4])]
+; @test group-by(fn (s: Str) -> Str = s, ["b", "a", "b"]) => [("b", ["b", "b"]), ("a", ["a"])]
+pub let group-by[a, b](f: (a) -> b, xs: List a) -> List (b * List a) {
+  let groups =
+    loop (rest = xs, out = [])
+      match (rest)
+        | [] -> out
+        | x :: t ->
+          {
+            let key = f(x)
+            recur(t, add-group-rev(key, x, out))
+          }
+  loop (rest = groups, out = [])
+    match (rest)
+      | [] -> out
+      | (k, elems) :: t -> recur(t, (k, reverse-loop-onto(elems, [])) :: out)
+}
+
+; How many elements of xs satisfy f.
+; @test count(fn (n) = n > 2, []) => 0
+; @test count(fn (n) = n > 2, [3]) => 1
+; @test count(fn (n) = n > 2, [1, 3, 4, 2]) => 2
+pub let count[a](f: (a) -> Bool, xs: List a) -> Int =
+  loop (rest = xs, total = 0)
+    match (rest)
+      | [] -> total
+      | h :: t ->
+        if (f(h)) -> recur(t, total + 1) | recur(t, total)
+
+; The zero-based index of the first element for which f is true, or None.
+; @test find-index(fn (n) = n > 2, []) => None
+; @test find-index(fn (n) = n > 2, [3]) => Some(0)
+; @test find-index(fn (n) = n > 2, [1, 2, 3, 4]) => Some(2)
+; @test find-index(fn (n) = n > 9, [1, 2]) => None
+pub let find-index[a](f: (a) -> Bool, xs: List a) -> Maybe Int =
+  loop (rest = xs, i = 0)
+    match (rest)
+      | [] -> None
+      | h :: t ->
+        if (f(h)) -> Some(i) | recur(t, i + 1)
+
+; Combine corresponding elements with f(x, y) until either list ends.
+; xs is the first callback argument and the last parameter.
+; @test zip-with(fn (a, b) = a * 10 + b, [], []) => []
+; @test zip-with(fn (a, b) = a * 10 + b, [3], [1]) => [13]
+; @test zip-with(fn (a, b) = a * 10 + b, [3, 4], [1, 2, 5]) => [13, 24]
+; @test zip-with(fn (a, b) = a * 10 + b, [3, 4, 6], [1, 2]) => [13, 24]
+; @test ([1, 2] |> zip-with(fn (a, b) = a * 10 + b, [3, 4])) => [13, 24]
+pub let zip-with[a, b, c](f: (a, b) -> c, ys: List b, xs: List a) -> List c =
+  loop (xs0 = xs, ys0 = ys, out = [])
+    match (xs0)
+      | [] -> reverse-loop-onto(out, [])
+      | x :: xt ->
+        match (ys0)
+          | [] -> reverse-loop-onto(out, [])
+          | y :: yt -> recur(xt, yt, f(x, y) :: out)
