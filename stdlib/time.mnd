@@ -229,6 +229,99 @@ pub let from-datetime(dt: DateTime) -> Instant {
 }
 
 ; ---------------------------------------------------------------------------
+; Calendar helpers
+
+; Whether y is a leap year in the proleptic Gregorian calendar.
+let leap-year(y: Int) -> Bool =
+  floor-mod(y, 4) == 0 && floor-mod(y, 100) != 0 || floor-mod(y, 400) == 0
+
+; Number of days in month m of year y.
+let days-in-month(y: Int, m: Int) -> Int =
+  if (m == 2) ->
+    if (leap-year(y)) -> 29 | 28 | if (m == 4 || m == 6 || m == 9 || m == 11) -> 30 | 31
+
+; Add n civil days, preserving the time fields and fixed offset.
+; @test {
+;   let r = add-days(to-datetime(from-posix-ms(0), utc()), 1)
+;   r.year == 1970 && r.month == 1 && r.day == 2 && r.hour == 0 && r.offset.minutes == 0
+; } => true
+; @test {
+;   let r = add-days(to-datetime(from-posix-ms(0), fixed-offset(120)), -1)
+;   r.year == 1969 && r.month == 12 && r.day == 31 && r.hour == 2 && r.offset.minutes == 120
+; } => true
+; @test {
+;   let r = add-days(DateTime(2024, 2, 28, 12, 34, 56, 789, utc()), 1)
+;   r.year == 2024 && r.month == 2 && r.day == 29 && r.hour == 12 && r.minute == 34 && r.second == 56 && r.millis == 789
+; } => true
+pub let add-days(dt: DateTime, n: Int) -> DateTime {
+  let ymd = civil-from-days(days-from-civil(dt.year, dt.month, dt.day) + n)
+  DateTime(ymd.1, ymd.2, ymd.3, dt.hour, dt.minute, dt.second, dt.millis, dt.offset)
+}
+
+; Add n hours (may roll the date), preserving the fixed offset.
+; @test {
+;   let r = add-hours(to-datetime(from-posix-ms(0), utc()), 25)
+;   r.year == 1970 && r.month == 1 && r.day == 2 && r.hour == 1 && r.offset.minutes == 0
+; } => true
+; @test {
+;   let r = add-hours(DateTime(1970, 1, 1, 2, 0, 0, 0, fixed-offset(120)), 24)
+;   r.year == 1970 && r.month == 1 && r.day == 2 && r.hour == 2 && r.offset.minutes == 120
+; } => true
+; @test {
+;   let r = add-hours(to-datetime(from-posix-ms(0), utc()), -1)
+;   r.year == 1969 && r.month == 12 && r.day == 31 && r.hour == 23
+; } => true
+pub let add-hours(dt: DateTime, n: Int) -> DateTime =
+  to-datetime(add(from-datetime(dt), of-hours(n)), dt.offset)
+
+; Add n calendar months, clamping the day to the target month's length.
+; @test {
+;   let r = add-months(DateTime(2024, 1, 31, 12, 0, 0, 0, utc()), 1)
+;   r.year == 2024 && r.month == 2 && r.day == 29 && r.hour == 12
+; } => true
+; @test {
+;   let r = add-months(DateTime(2021, 1, 31, 12, 0, 0, 0, utc()), 1)
+;   r.year == 2021 && r.month == 2 && r.day == 28
+; } => true
+; @test {
+;   let r = add-months(DateTime(2021, 3, 31, 0, 0, 0, 0, utc()), -1)
+;   r.year == 2021 && r.month == 2 && r.day == 28
+; } => true
+; @test {
+;   let r = add-months(DateTime(2021, 1, 31, 0, 0, 0, 0, utc()), -13)
+;   r.year == 2019 && r.month == 12 && r.day == 31
+; } => true
+pub let add-months(dt: DateTime, n: Int) -> DateTime {
+  let total = dt.year * 12 + (dt.month - 1) + n
+  let year = floor-div(total, 12)
+  let month = floor-mod(total, 12) + 1
+  let limit = days-in-month(year, month)
+  let day =
+    if (dt.day > limit) -> limit | dt.day
+  DateTime(year, month, day, dt.hour, dt.minute, dt.second, dt.millis, dt.offset)
+}
+
+; ISO-8601 weekday: 1 = Monday … 7 = Sunday.
+; @test day-of-week(DateTime(1970, 1, 1, 0, 0, 0, 0, utc())) => 4
+; @test day-of-week(DateTime(1970, 1, 5, 0, 0, 0, 0, utc())) => 1
+; @test day-of-week(DateTime(1970, 1, 4, 0, 0, 0, 0, utc())) => 7
+; @test day-of-week(DateTime(2024, 2, 29, 0, 0, 0, 0, utc())) => 4
+pub let day-of-week(dt: DateTime) -> Int =
+  floor-mod(days-from-civil(dt.year, dt.month, dt.day) + 3, 7) + 1
+
+; Same date and fixed offset with the time fields zeroed.
+; @test {
+;   let r = start-of-day(to-datetime(from-posix-ms(1234567890123), utc()))
+;   r.year == 2009 && r.month == 2 && r.day == 13 && r.hour == 0 && r.minute == 0 && r.second == 0 && r.millis == 0 && r.offset.minutes == 0
+; } => true
+; @test {
+;   let r = start-of-day(DateTime(2024, 2, 29, 23, 59, 59, 999, fixed-offset(-330)))
+;   r.year == 2024 && r.month == 2 && r.day == 29 && r.hour == 0 && r.millis == 0 && r.offset.minutes == -330
+; } => true
+pub let start-of-day(dt: DateTime) -> DateTime =
+  DateTime(dt.year, dt.month, dt.day, 0, 0, 0, 0, dt.offset)
+
+; ---------------------------------------------------------------------------
 ; Format / parse (minimal ISO-8601 with offset or Z)
 
 ; pad2.
