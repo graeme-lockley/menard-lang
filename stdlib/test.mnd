@@ -1,6 +1,7 @@
 ; Discovery and the summary line for `(test …)` files.
 ; The compiler's runner stays in src/test: this module does not import it.
 ; @module std/test
+; @stable
 import std/console
 import std/fs
 import std/io

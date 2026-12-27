@@ -1,6 +1,7 @@
 ; Float parsing, canonical text, total-order comparisons, IEEE operations,
 ; and integer conversions.
 ; @module std/float
+; @stable
 import std/string as String
 
 ; True when the whole string is a strict finite decimal lexeme, not nan/inf.

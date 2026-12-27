@@ -1,5 +1,6 @@
 ; Small REST helpers over std/http (Build F).
 ; @module std/rest
+; @experimental
 pub import std/http (Request, Response, Method)
 
 import std/json as Json

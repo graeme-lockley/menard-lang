@@ -2,6 +2,7 @@
 ; Suspend points: join, yield, and scope exit (cancel+join children).
 ; Seam calls go through internal std/sched (this module is not a seam).
 ; @module std/task
+; @experimental
 import std/list as List
 import std/sched as Sched
 

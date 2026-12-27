@@ -1,6 +1,7 @@
 ; POSIX filesystem paths and URL-shaped strings. Pure Menard; no Windows rules.
 ; Path is last so pipes work: `"/usr" |> join("bin")`.
 ; @module std/path
+; @stable
 import std/list
 import std/string as String
 import std/string-buffer as Buf

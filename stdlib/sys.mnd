@@ -1,5 +1,6 @@
 ; Process arguments, the environment, and exit.
 ; @module std/sys
+; @stable
 extern mn_exit(code: Int) -> Unit
 
 extern mn_arg_count() -> Int

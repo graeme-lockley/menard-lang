@@ -1,6 +1,7 @@
 ; Mailbox + Actor (Build E). Pure Menard on std/task + std/sched wait cells.
 ; Not an isolation boundary — shared Ref across tasks is allowed.
 ; @module std/actor
+; @experimental
 import std/sched as Sched
 import std/task as Tsk
 

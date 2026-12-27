@@ -1,5 +1,6 @@
 ; Parkable TCP/UDP + TLS (Build F). Native seam; interpreter returns Err(Unsupported) (CONC-10).
 ; @module std/net
+; @experimental
 pub import std/io (IoError)
 
 extern mn_tcp_listen(port: Int) -> Result Int IoError

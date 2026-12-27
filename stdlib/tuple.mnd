@@ -1,5 +1,6 @@
 ; Helpers over a * b. Projection and patterns open the product.
 ; @module std/tuple
+; @stable
 
 ; f applied to the first component. The second stays.
 ; @test map-fst(fn (n) = n + 1, (1, "a")) => (2, "a")

@@ -2,6 +2,7 @@
 ; The map is the last parameter. set, lookup, and has call the intrinsics
 ; map-set, map-get, and map-has, which still take the map first.
 ; @module std/map
+; @stable
 
 ; A map with no entries.
 ; @test size(empty()) => 0

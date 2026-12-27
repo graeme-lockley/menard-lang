@@ -1,5 +1,6 @@
 ; Helpers over Str bytes.
 ; @module std/string
+; @stable
 ; @test-import std/string-buffer as Buf
 
 ; Byte length of s.

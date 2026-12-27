@@ -1,6 +1,7 @@
 ; Wall clock, durations, civil time with fixed offsets, and minimal ISO-8601.
 ; IANA zone names are out of scope. “Clock” apps are examples on this API.
 ; @module std/time
+; @stable
 import std/string as String
 import std/string-buffer as Buf
 

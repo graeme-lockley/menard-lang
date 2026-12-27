@@ -1,5 +1,6 @@
 ; ANSI color for a terminal, and plain text everywhere else.
 ; @module std/console
+; @stable
 import std/fs
 import std/sys
 import std/string as String

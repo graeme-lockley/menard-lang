@@ -1,6 +1,7 @@
 ; Operations on a set of orderable elements, backed by a Map a Unit.
 ; The set is the last parameter, so a pipe can fill it.
 ; @module std/set
+; @stable
 import std/map as Map
 import std/list as List
 

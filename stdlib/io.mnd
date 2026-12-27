@@ -1,5 +1,6 @@
 ; Standard streams and file reads and writes.
 ; @module std/io
+; @stable
 import std/result as Result
 
 ; Standard input, the file descriptor `write` takes as 0.

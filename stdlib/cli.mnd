@@ -1,6 +1,7 @@
 ; Flag and positional parsing over an argument list.
 ; A valued flag consumes the following word. `--` ends flag parsing.
 ; @module std/cli
+; @stable
 import std/list
 
 ; One known flag. valued is true when the next word is its value.

@@ -2,6 +2,7 @@
 ; `r ?? d` unwraps Ok like Maybe's `??` (the Err payload is dropped on the
 ; default path). Use `to-maybe` when a real Maybe is needed downstream.
 ; @module std/result
+; @stable
 
 ; Apply f to an Ok value and leave Err in place.
 ; @test map(fn (n) = n + 1, Ok(1)) => Ok(2)

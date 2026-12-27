@@ -1,6 +1,7 @@
 ; Predicates and ASCII case on Char.
 ; Comparisons use character literals. There is no code-point conversion.
 ; @module std/char
+; @stable
 
 ; Whether c is an ASCII digit.
 ; @test is-digit('0') => true

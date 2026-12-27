@@ -1,6 +1,7 @@
 ; Operations on the language List type.
 ; The list is the last parameter, so a pipe can fill it.
 ; @module std/list
+; @stable
 
 
 ; Number of elements in xs.

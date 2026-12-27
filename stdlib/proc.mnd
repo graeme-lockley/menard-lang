@@ -1,5 +1,6 @@
 ; Spawn a process and read its status.
 ; @module std/proc
+; @stable
 
 ; SpawnStatus tags are the C values 30 and 31. NotFound, Permission, and
 ; Unsupported are the IoError singletons; they are listed here so a

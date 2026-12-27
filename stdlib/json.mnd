@@ -1,6 +1,7 @@
 ; JSON encode/decode in Menard. Numbers: integer tokens that fit Int → JsonInt;
 ; otherwise JsonFloat (fraction, exponent, or out-of-range integer).
 ; @module std/json
+; @stable
 import std/list
 import std/map as Map
 import std/string as String

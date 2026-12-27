@@ -1,5 +1,6 @@
 ; OTP-lite one-for-one supervisor helpers (Build F).
 ; @module std/supervisor
+; @experimental
 import std/actor as Actor
 
 pub import std/actor (Pid)

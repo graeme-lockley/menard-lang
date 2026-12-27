@@ -1,5 +1,6 @@
 ; Decimal integer parsing from a byte string.
 ; @module std/int
+; @stable
 import std/string as String
 import std/float as Float
 

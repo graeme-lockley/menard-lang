@@ -1,5 +1,6 @@
 ; The functions every file has without an import.
 ; @module std/basics
+; @stable
 
 ; Returns its argument unchanged.
 ; @test id(1) => 1

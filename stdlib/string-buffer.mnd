@@ -1,5 +1,6 @@
 ; Helpers over StringBuffer.
 ; @module std/string-buffer
+; @stable
 
 ; A fresh empty buffer.
 ; @test length(new()) => 0

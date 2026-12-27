@@ -5,6 +5,7 @@
 ; 100 headers, body 8 MiB. One-shot connections — leftover body bytes are
 ; discarded by closing the fd (no keep-alive / no request smuggling).
 ; @module std/http
+; @experimental
 import std/net as Net
 
 pub import std/io (IoError)
