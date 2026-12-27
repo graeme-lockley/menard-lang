@@ -158,3 +158,120 @@ let pairs-then[k, v](xs: List (k * v), extra: List (k * v)) -> List (k * v) =
 ; @test (from-list([("a", 1)]) |> merge(from-list([("a", 2)])) |> lookup("a")) => Some(2)
 pub let merge[k, v](overlay: Map k v, base: Map k v) -> Map k v =
   from-list(pairs-then(to-list(base), to-list(overlay)))
+
+; Apply f to the current Maybe value at k2. A Some result sets the key; None removes it.
+; @test (empty() |> update("a", fn (_) = Some(1)) |> lookup("a")) => Some(1)
+; @test (singleton("a", 1) |> update("a", fn (_) = None) |> lookup("a")) => None
+; @test (from-list([("a", 1), ("b", 2)]) |> update("a", fn (_) = Some(9)) |> to-list()) => [("a", 9), ("b", 2)]
+; @test (from-list([("b", 2)]) |> update("a", fn (_) = None) |> to-list()) => [("b", 2)]
+; @test (singleton("a", 1) |> update("a", fn (v) = if (v == Some(1)) -> Some(2) | None) |> lookup("a")) => Some(2)
+pub let update[k, v](k2: k, f: (Maybe v) -> Maybe v, m: Map k v) -> Map k v =
+  match (f(lookup(k2, m)))
+    | Some(v2) -> set(k2, v2, m)
+    | None -> remove(k2, m)
+
+; Add each entry passing f to yes and each failing entry to no.
+let partition-onto[k, v](f: (k, v) -> Bool, m: Map k v, ks: List k, yes: Map k v, no: Map k v) -> Map k v * Map k v =
+  loop (rest = ks, pass = yes, fail = no)
+    match (rest)
+      | [] -> (pass, fail)
+      | key :: t ->
+        match (lookup(key, m))
+          | Some(val) ->
+            if (f(key, val)) -> recur(t, set(key, val, pass), fail) | recur(t, pass, set(key, val, fail))
+          | None -> recur(t, pass, fail)
+
+; The entries that pass f and the entries that do not, both in key order.
+; @test {
+;   match (partition(fn (_, v) = v > 1, empty()))
+;     | (yes, no) -> (keys(yes), keys(no))
+; } => ([], [])
+; @test {
+;   match (partition(fn (_, v) = v > 1, singleton("a", 2)))
+;     | (yes, no) -> (keys(yes), keys(no))
+; } => (["a"], [])
+; @test {
+;   match (partition(fn (_, v) = v > 1, singleton("a", 0)))
+;     | (yes, no) -> (keys(yes), keys(no))
+; } => ([], ["a"])
+; @test {
+;   match (partition(fn (_, v) = v > 1, from-list([("c", 3), ("a", 1), ("b", 2)])))
+;     | (yes, no) -> (to-list(yes), to-list(no))
+; } => ([("b", 2), ("c", 3)], [("a", 1)])
+pub let partition[k, v](f: (k, v) -> Bool, m: Map k v) -> Map k v * Map k v =
+  partition-onto(f, m, keys(m), empty(), empty())
+
+; The entries of m and other. On overlap the primary map m keeps its value.
+; Key order is compare order, so the result is deterministic.
+; @test to-list(union(empty(), empty())) => []
+; @test (singleton("a", 1) |> union(empty()) |> to-list()) => [("a", 1)]
+; @test (singleton("a", 1) |> union(singleton("a", 2)) |> to-list()) => [("a", 1)]
+; @test (from-list([("c", 1), ("a", 9)]) |> union(from-list([("a", 2), ("b", 3)])) |> to-list()) => [("a", 9), ("b", 3), ("c", 1)]
+pub let union[k, v](other: Map k v, m: Map k v) -> Map k v =
+  merge(m, other)
+
+; Add the entries of m whose keys are also in other to out.
+let intersect-onto[k, v](other: Map k v, m: Map k v, ks: List k, acc: Map k v) -> Map k v =
+  loop (rest = ks, out = acc)
+    match (rest)
+      | [] -> out
+      | key :: t ->
+        match (lookup(key, m))
+          | Some(val) ->
+            if (has(key, other)) -> recur(t, set(key, val, out)) | recur(t, out)
+          | None -> recur(t, out)
+
+; The entries whose keys are in both m and other, with values from m.
+; Key order is compare order, so the result is deterministic.
+; @test to-list(intersect(empty(), empty())) => []
+; @test (singleton("a", 1) |> intersect(singleton("a", 2)) |> to-list()) => [("a", 1)]
+; @test (singleton("a", 1) |> intersect(singleton("b", 2)) |> to-list()) => []
+; @test (from-list([("b", 2), ("a", 1), ("c", 3)]) |> intersect(from-list([("c", 9), ("a", 8), ("d", 4)])) |> to-list()) => [("a", 1), ("c", 3)]
+pub let intersect[k, v](other: Map k v, m: Map k v) -> Map k v =
+  intersect-onto(other, m, keys(m), empty())
+
+; Add the entries of m whose keys are not in other to out.
+let diff-onto[k, v](other: Map k v, m: Map k v, ks: List k, acc: Map k v) -> Map k v =
+  loop (rest = ks, out = acc)
+    match (rest)
+      | [] -> out
+      | key :: t ->
+        match (lookup(key, m))
+          | Some(val) ->
+            if (has(key, other)) -> recur(t, out) | recur(t, set(key, val, out))
+          | None -> recur(t, out)
+
+; The entries of m whose keys are not in other, with values from m.
+; Key order is compare order, so the result is deterministic.
+; @test to-list(diff(empty(), empty())) => []
+; @test (singleton("a", 1) |> diff(empty()) |> to-list()) => [("a", 1)]
+; @test (singleton("a", 1) |> diff(singleton("a", 2)) |> to-list()) => []
+; @test (from-list([("c", 3), ("a", 1), ("b", 2)]) |> diff(from-list([("b", 9)])) |> to-list()) => [("a", 1), ("c", 3)]
+pub let diff[k, v](other: Map k v, m: Map k v) -> Map k v =
+  diff-onto(other, m, keys(m), empty())
+
+; Reverse ks onto acc.
+let reverse-keys[k](ks: List k, acc: List k) -> List k =
+  loop (rest = ks, out = acc)
+    match (rest)
+      | [] -> out
+      | key :: t -> recur(t, key :: out)
+
+; Fold reversed keys into acc.
+let foldr-onto[k, v, b](f: (b, k * v) -> b, m: Map k v, ks: List k, acc: b) -> b =
+  loop (rest = ks, out = acc)
+    match (rest)
+      | [] -> out
+      | key :: t ->
+        match (lookup(key, m))
+          | Some(val) -> recur(t, f(out, (key, val)))
+          | None -> recur(t, out)
+
+; f folded over entries from the right, starting at acc.
+; Entries are visited from the last key to the first while f(acc, entry) receives
+; the accumulator then the entry, matching fold's callback shape.
+; @test foldr(fn (acc, (_, v)) = acc * 10 + v, 0, empty()) => 0
+; @test foldr(fn (acc, (_, v)) = acc * 10 + v, 0, singleton("a", 5)) => 5
+; @test foldr(fn (acc, (_, v)) = acc * 10 + v, 0, from-list([("c", 3), ("a", 1), ("b", 2)])) => 321
+pub let foldr[k, v, b](f: (b, k * v) -> b, acc: b, m: Map k v) -> b =
+  foldr-onto(f, m, reverse-keys(keys(m), []), acc)
