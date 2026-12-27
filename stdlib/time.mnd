@@ -39,6 +39,13 @@ pub record DateTime {
   offset: Offset
 }
 
+; Why `parse` rejected a string.
+pub type TimeError =
+  | InvalidFormat
+  | InvalidDate
+  | InvalidTime
+  | InvalidOffset
+
 ; ---------------------------------------------------------------------------
 ; Instant / Duration
 
@@ -398,12 +405,12 @@ let parse-digits-acc(s: Str, i: Int, n: Int, acc: Int) -> Maybe Int =
 let expect-byte(s: Str, i: Int, b: Int) -> Bool =
   i < String.length(s) && String.byte(i, s) == b
 
-; Parse `±HH:MM` or `Z` at index i → (Offset * next-index) or None.
-let parse-offset-at(s: Str, i: Int) -> Maybe (Offset * Int) =
-  if (expect-byte(s, i, 90)) -> Some((utc(), i + 1)) | if (expect-byte(s, i, 43) || expect-byte(s, i, 45)) -> parse-offset-hm(s, i) | None
+; Parse `Z` or `±HH:MM` at index i as (sign, hh, mm, next-index), or None on syntax failure.
+let parse-offset-at(s: Str, i: Int) -> Maybe (Int * Int * Int * Int) =
+  if (expect-byte(s, i, 90)) -> Some((1, 0, 0, i + 1)) | if (expect-byte(s, i, 43) || expect-byte(s, i, 45)) -> parse-offset-hm(s, i) | None
 
 ; parse-offset-hm.
-let parse-offset-hm(s: Str, i: Int) -> Maybe (Offset * Int) {
+let parse-offset-hm(s: Str, i: Int) -> Maybe (Int * Int * Int * Int) {
   let sign =
     if (expect-byte(s, i, 45)) -> -1 | 1
   match (parse-digits(s, i + 1, 2))
@@ -412,11 +419,11 @@ let parse-offset-hm(s: Str, i: Int) -> Maybe (Offset * Int) {
 }
 
 ; parse-offset-mm.
-let parse-offset-mm(s: Str, i: Int, sign: Int, hh: Int) -> Maybe (Offset * Int) =
+let parse-offset-mm(s: Str, i: Int, sign: Int, hh: Int) -> Maybe (Int * Int * Int * Int) =
   if (not(expect-byte(s, i + 3, 58))) -> None |
   match (parse-digits(s, i + 4, 2))
     | None -> None
-    | Some(mm) -> Some((fixed-offset(sign * (hh * 60 + mm)), i + 6))
+    | Some(mm) -> Some((sign, hh, mm, i + 6))
 
 ; Require fixed digits at i, then continue.
 let need-digits(s: Str, i: Int, n: Int) -> Maybe Int =
@@ -426,80 +433,142 @@ let need-digits(s: Str, i: Int, n: Int) -> Maybe Int =
 let need-byte(s: Str, i: Int, b: Int) -> Bool =
   expect-byte(s, i, b)
 
-; Parse an ISO-8601 instant as produced by `format`, or None.
+; Parse the exact ISO-8601 subset `YYYY-MM-DDTHH:MM:SS.mmmZ` or `±HH:MM`.
 ; @test {
 ;   match (parse("1970-01-01T00:00:00.000Z"))
-;     | Some(t) -> to-posix-ms(t) == 0
-;     | None -> false
+;     | Ok(t) -> to-posix-ms(t) == 0
+;     | Err(_) -> false
 ; } => true
 ; @test {
-;   match (parse("1970-01-01T01:00:00.000+01:00"))
-;     | Some(t) -> to-posix-ms(t) == 0
-;     | None -> false
+;   match (parse("1970-01-01T02:00:00.000+02:00"))
+;     | Ok(t) -> to-posix-ms(t) == 0
+;     | Err(_) -> false
 ; } => true
 ; @test {
-;   match (parse("1969-12-31T23:00:00.000-01:00"))
-;     | Some(t) -> to-posix-ms(t) == 0
-;     | None -> false
+;   match (parse("1969-12-31T18:30:00.000-05:30"))
+;     | Ok(t) -> to-posix-ms(t) == 0
+;     | Err(_) -> false
+; } => true
+; @test {
+;   match (parse("1970-01-01T00:00:00.000+00:00"))
+;     | Ok(t) -> to-posix-ms(t) == 0 && format(t, utc()) == "1970-01-01T00:00:00.000Z"
+;     | Err(_) -> false
+; } => true
+; @test {
+;   match (parse("2024-02-29T12:34:56.789Z"))
+;     | Ok(t) -> format(t, utc()) == "2024-02-29T12:34:56.789Z"
+;     | Err(_) -> false
 ; } => true
 ; @test {
 ;   match (parse(format(from-posix-ms(1234567890123), utc())))
-;     | Some(t) -> to-posix-ms(t) == 1234567890123
-;     | None -> false
+;     | Ok(t) -> to-posix-ms(t) == 1234567890123
+;     | Err(_) -> false
 ; } => true
-; @test parse("nope") => None
-; @test parse("1970-01-01T00:00:00.000") => None
-; @test parse("1970-01-01T00:00:00.000Zx") => None
-pub let parse(s: Str) -> Maybe Instant =
+; @test {
+;   match (parse("nope"))
+;     | Err(InvalidFormat) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("1970-01-01T00:00:00.000"))
+;     | Err(InvalidFormat) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("1970-01-01T00:00:00.000Zx"))
+;     | Err(InvalidFormat) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-02-29T00:00:00.000Z"))
+;     | Err(InvalidDate) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-13-01T00:00:00.000Z"))
+;     | Err(InvalidDate) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-32T00:00:00.000Z"))
+;     | Err(InvalidDate) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-01T24:00:00.000Z"))
+;     | Err(InvalidTime) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-01T00:60:00.000Z"))
+;     | Err(InvalidTime) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-01T00:00:60.000Z"))
+;     | Err(InvalidTime) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-01T00:00:00.000+24:00"))
+;     | Err(InvalidOffset) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   match (parse("2021-01-01T00:00:00.000-00:60"))
+;     | Err(InvalidOffset) -> true
+;     | _ -> false
+; } => true
+pub let parse(s: Str) -> Result Instant TimeError =
   match (need-digits(s, 0, 4))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(year) ->
-      if (need-byte(s, 4, 45)) -> parse-after-year(s, year) | None
+      if (need-byte(s, 4, 45)) -> parse-after-year(s, year) | Err(InvalidFormat)
 
 ; parse-after-year.
-let parse-after-year(s: Str, year: Int) -> Maybe Instant =
+let parse-after-year(s: Str, year: Int) -> Result Instant TimeError =
   match (need-digits(s, 5, 2))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(month) ->
-      if (need-byte(s, 7, 45)) -> parse-after-month(s, year, month) | None
+      if (need-byte(s, 7, 45)) -> parse-after-month(s, year, month) | Err(InvalidFormat)
 
 ; parse-after-month.
-let parse-after-month(s: Str, year: Int, month: Int) -> Maybe Instant =
+let parse-after-month(s: Str, year: Int, month: Int) -> Result Instant TimeError =
   match (need-digits(s, 8, 2))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(day) ->
-      if (need-byte(s, 10, 84)) -> parse-after-day(s, year, month, day) | None
+      if (need-byte(s, 10, 84)) -> parse-after-day(s, year, month, day) | Err(InvalidFormat)
 
 ; parse-after-day.
-let parse-after-day(s: Str, year: Int, month: Int, day: Int) -> Maybe Instant =
+let parse-after-day(s: Str, year: Int, month: Int, day: Int) -> Result Instant TimeError =
   match (need-digits(s, 11, 2))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(hour) ->
-      if (need-byte(s, 13, 58)) -> parse-after-hour(s, year, month, day, hour) | None
+      if (need-byte(s, 13, 58)) -> parse-after-hour(s, year, month, day, hour) | Err(InvalidFormat)
 
 ; parse-after-hour.
-let parse-after-hour(s: Str, year: Int, month: Int, day: Int, hour: Int) -> Maybe Instant =
+let parse-after-hour(s: Str, year: Int, month: Int, day: Int, hour: Int) -> Result Instant TimeError =
   match (need-digits(s, 14, 2))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(minute) ->
-      if (need-byte(s, 16, 58)) -> parse-after-minute(s, year, month, day, hour, minute) | None
+      if (need-byte(s, 16, 58)) -> parse-after-minute(s, year, month, day, hour, minute) | Err(InvalidFormat)
 
 ; parse-after-minute.
-let parse-after-minute(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Maybe Instant =
+let parse-after-minute(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int) -> Result Instant TimeError =
   match (need-digits(s, 17, 2))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(second) ->
-      if (need-byte(s, 19, 46)) -> parse-after-second(s, year, month, day, hour, minute, second) | None
+      if (need-byte(s, 19, 46)) -> parse-after-second(s, year, month, day, hour, minute, second) | Err(InvalidFormat)
 
 ; parse-after-second.
-let parse-after-second(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Maybe Instant =
+let parse-after-second(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int) -> Result Instant TimeError =
   match (need-digits(s, 20, 3))
-    | None -> None
+    | None -> Err(InvalidFormat)
     | Some(millis) -> finish-parse(s, year, month, day, hour, minute, second, millis)
 
 ; finish-parse.
-let finish-parse(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, millis: Int) -> Maybe Instant =
+let finish-parse(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int, second: Int, millis: Int) -> Result Instant TimeError =
   match (parse-offset-at(s, 23))
-    | None -> None
-    | Some(pair) ->
-      if (pair.2 == String.length(s)) -> Some(from-datetime(DateTime(year, month, day, hour, minute, second, millis, pair.1))) | None
+    | None -> Err(InvalidFormat)
+    | Some(off) ->
+      if (off.4 != String.length(s)) -> Err(InvalidFormat) | if (month < 1 || month > 12) -> Err(InvalidDate) | if (day < 1 || day > days-in-month(year, month)) -> Err(InvalidDate) | if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) -> Err(InvalidTime) | if (off.2 > 23 || off.3 > 59) -> Err(InvalidOffset) | Ok(from-datetime(DateTime(year, month, day, hour, minute, second, millis, fixed-offset(off.1 * (off.2 * 60 + off.3)))))
