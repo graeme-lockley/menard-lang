@@ -1,0 +1,119 @@
+; LIB-03: deterministic Unicode text results across interpreter, stage0, and
+; stage1. Malformed inputs are built from byte lists and never printed raw.
+import std/char as Char
+import std/list as List
+import std/string as String
+import std/string-buffer as Buf
+
+let expect-true(ok: Bool) -> Unit =
+  if (ok) -> () | panic("Unicode corpus assertion failed")
+
+let append-bytes(bs: List Int, sb: StringBuffer) -> Unit =
+  match (bs)
+    | [] -> ()
+    | b :: rest ->
+      {
+        Buf.append-byte!(sb, b)
+        append-bytes(rest, sb)
+      }
+
+let from-bytes(bs: List Int) -> Str {
+  let sb = Buf.new()
+  append-bytes(bs, sb)
+  Buf.to-str(sb)
+}
+
+let bytes-of(s: Str) -> List Int {
+  let n = String.length(s)
+  loop (at = 0, out = [])
+    if (at >= n) -> List.reverse(out) | recur(at + 1, String.byte(at, s) :: out)
+}
+
+let codepoints(cs: List Char) -> List Int =
+  List.map(fn (c) = Char.to-code(c), cs)
+
+let count-text(s: Str) -> Str =
+  match (String.char-count(s))
+    | Ok(n) -> String.concat("ok:", String.from-int(n))
+    | Err(String.InvalidByte(o)) -> String.concat("invalid@", String.from-int(o))
+    | Err(String.Truncated(o)) -> String.concat("truncated@", String.from-int(o))
+
+let chars-error-text(s: Str) -> Str =
+  match (String.chars(s))
+    | Ok(_) -> "ok"
+    | Err(String.InvalidByte(o)) -> String.concat("invalid@", String.from-int(o))
+    | Err(String.Truncated(o)) -> String.concat("truncated@", String.from-int(o))
+
+let nul-char() -> Char =
+  match (Char.from-code(0))
+    | Some(c) -> c
+    | None -> 'A'
+
+let check-malformed(label: Str, bs: List Int) -> Unit {
+  let s = from-bytes(bs)
+  let count-error = count-text(s)
+  let chars-error = chars-error-text(s)
+  expect-true(count-error == chars-error)
+  println(label, " error: ", count-error)
+  println(label, " repl: ", codepoints(String.chars-replacing(s)))
+}
+
+let main() -> Int {
+  println("empty chars: ", String.chars(""))
+  println("empty count: ", String.char-count(""))
+  println("empty repl: ", String.chars-replacing(""))
+  println("ascii: ", String.chars("ABC"))
+  println("utf8: ", String.chars("Aé€😀"))
+  println("utf8 count: ", String.char-count("Aé€😀"))
+  println("utf8 bytes: ", String.length("Aé€😀"))
+  println("combining: ", String.chars("é"))
+  println("combining count: ", String.char-count("é"))
+  println("bom: ", String.chars("﻿"))
+  let nul-str = from-bytes([0])
+  println("nul: ", String.chars(nul-str))
+  check-malformed("lone continuation", [128])
+  check-malformed("c2 41", [194, 65])
+  check-malformed("e2 82 41", [226, 130, 65])
+  check-malformed("e0 80 80", [224, 128, 128])
+  check-malformed("ed a0 80", [237, 160, 128])
+  check-malformed("f0 90 80 41", [240, 144, 128, 65])
+  check-malformed("e2 82", [226, 130])
+  check-malformed("e0 80", [224, 128])
+  check-malformed("c0 af", [192, 175])
+  check-malformed("f4 90 80 80", [244, 144, 128, 128])
+  check-malformed("offset after ascii", [65, 194, 65])
+  let max-scalar = from-bytes([244, 143, 191, 191])
+  expect-true(count-text(max-scalar) == "ok:1")
+  println("max scalar chars: ", String.chars(max-scalar))
+  println("max scalar repl: ", codepoints(String.chars-replacing(max-scalar)))
+  let min-two-byte = from-bytes([194, 128])
+  expect-true(count-text(min-two-byte) == "ok:1")
+  println("min two-byte chars: ", String.chars(min-two-byte))
+  println("min two-byte repl: ", codepoints(String.chars-replacing(min-two-byte)))
+  println("encode empty: ", bytes-of(String.from-chars([])))
+  println("encode ascii: ", bytes-of(String.from-chars(['A', 'B', 'C'])))
+  println("encode nul: ", bytes-of(String.from-chars([nul-char()])))
+  println("encode boundaries: ", bytes-of(String.from-chars(['\u{80}', '\u{800}', '\u{FFFF}', '\u{10000}', '\u{10FFFF}'])))
+  println("encode emoji: ", bytes-of(String.from-chars(['\u{1F600}'])))
+  let mixed = String.from-chars(['e', '\u{301}', nul-char(), '\u{1F600}'])
+  expect-true(bytes-of(mixed) == [101, 204, 129, 0, 240, 159, 152, 128])
+  println("mixed bytes: ", bytes-of(mixed))
+  println("mixed chars: ", String.chars(mixed))
+  let roundtrip =
+    match (String.chars(mixed))
+      | Ok(cs) -> String.from-chars(cs)
+      | Err(_) -> ""
+  expect-true(roundtrip == mixed)
+  println("roundtrip: ", roundtrip == mixed)
+  expect-true(String.from-chars(['\u{E9}']) == String.from-char('\u{E9}'))
+  println("singleton parity: ", true)
+  println("char -1 none: ", Char.from-code(-1) == None)
+  println("char d7ff: ", Char.to-code('\u{D7FF}') == 55295)
+  println("char d800 none: ", Char.from-code(55296) == None)
+  println("char dfff none: ", Char.from-code(57343) == None)
+  println("char e000: ", Char.to-code('\u{E000}') == 57344)
+  println("char 10ffff: ", Char.to-code('\u{10FFFF}') == 1114111)
+  println("char 110000 none: ", Char.from-code(1114112) == None)
+  println("char e9: ", Char.to-code('\u{E9}') == 233)
+  0
+}
