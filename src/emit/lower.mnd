@@ -930,10 +930,11 @@ let emit-cast!(b: Builder, op: Int, val-abs: Int, to-ty: Int) -> Int {
 ; (never cached — see above); its id is absolute, not relative, per
 ; `llvm-ir.mnd`'s `IAlloca` doc comment.
 ;
-; Every function reserves its complete stack-slot pool in the entry block
-; up front (see `prealloc-slot-ids!`): an `alloca` emitted at the current
+; An outermost loop reserves a stack-slot pool in its preheader (see
+; `lower-loop` / `prealloc-slot-ids!`): an `alloca` emitted at the current
 ; insertion point inside a loop would grow the machine stack on every
-; iteration, so `emit-alloca!` only hands out ids from that entry pool.
+; iteration, so `emit-alloca!` hands out ids from that pool while lowering
+; inside it and falls back to a plain alloca everywhere else.
 let emit-prealloc-alloca!(b: Builder) -> Int {
   let size-abs = const-i32!(b, 1)
   emit!(b, IAlloca(size-abs))
@@ -1810,7 +1811,17 @@ let lower-loop(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map Str Func
     | [bindings-ast, body] ->
       match (binding-list-elems(bindings-ast))
         | None -> Err("loop bindings must be a list of (name init) pairs")
-        | Some(pairs) -> lower-loop-with-pairs(pairs, body, env, b, funcs, noop, pool)
+        | Some(pairs) ->
+          match (current-loop-frame(b))
+            | Some(_) -> lower-loop-with-pairs(pairs, body, env, b, funcs, noop, pool)
+            | None ->
+              {
+                let saved = deref(b-allocas(b))
+                set!(b-allocas(b), prealloc-slot-ids!(b, 1 + ast-size-list(rest), []))
+                let r = lower-loop-with-pairs(pairs, body, env, b, funcs, noop, pool)
+                set!(b-allocas(b), saved)
+                r
+              }
     | _ -> Err("loop requires bindings and a body")
 
 let list-reverse-str(xs: List Str) -> List Str =
@@ -2208,81 +2219,21 @@ let is-upper-name(s: Str) -> Bool {
   b >= 65 && b <= 90
 }
 
-; Static upper bound on the stack slots one function's lowering allocates.
-; Every `emit-alloca!` site is counted once here and its slot is emitted in
-; the entry block before lowering starts, so a loop body never runs a
-; dynamic `alloca` per iteration.
-let slot-count-list(xs: List Ast) -> Int =
+; Upper bound on the stack slots lowering a `loop` subtree can allocate:
+; every AST node is charged one slot, which covers the loop's own result
+; slot, each binding, and every nested `if`/`match`/`let`/pattern binding.
+; Pools are preallocated at an outermost loop's preheader, never per
+; iteration, and only for loops (so straight-line functions pay no scan).
+let ast-size-list(xs: List Ast) -> Int =
   match (xs)
     | [] -> 0
-    | x :: rest -> slot-count-ast(x) + slot-count-list(rest)
+    | x :: rest -> ast-size(x) + ast-size-list(rest)
 
-let slot-count-pattern-list(ps: List Ast) -> Int =
-  match (ps)
-    | [] -> 0
-    | p :: rest -> slot-count-pattern(p) + slot-count-pattern-list(rest)
-
-let slot-count-pattern(pat: Ast) -> Int =
-  match (pat)
-    | SymNode(n, _) ->
-      if (n == "_") -> 0 | if (is-upper-name(n)) -> 0 | 1
-    | ParenNode(elems, _) ->
-      match (elems)
-        | [] -> 0
-        | _ :: args -> slot-count-pattern-list(args)
-    | BracketNode(elems, _) -> slot-count-pattern-list(elems)
-    | _ -> 0
-
-let slot-count-match-clauses(cs: List Ast) -> Int =
-  match (cs)
-    | [] -> 0
-    | pat :: body :: rest -> slot-count-pattern(pat) + slot-count-ast(body) + slot-count-match-clauses(rest)
-    | [other] -> slot-count-ast(other)
-
-let slot-count-match(rest: List Ast) -> Int =
-  match (rest)
-    | scrut :: clauses -> 1 + slot-count-ast(scrut) + slot-count-match-clauses(clauses)
-    | [] -> 1
-
-let slot-count-bindings(elems: List Ast) -> Int =
-  match (elems)
-    | [] -> 0
-    | pair :: rest ->
-      match (pair)
-        | ParenNode([_, init], _) -> 1 + slot-count-ast(init) + slot-count-bindings(rest)
-        | BracketNode([_, init], _) -> 1 + slot-count-ast(init) + slot-count-bindings(rest)
-        | _ -> slot-count-ast(pair) + slot-count-bindings(rest)
-
-let slot-count-loop(rest: List Ast) -> Int =
-  match (rest)
-    | [bindings, body] ->
-      match (binding-list-elems(bindings))
-        | Some(pairs) -> 1 + slot-count-bindings(pairs) + slot-count-ast(body)
-        | None -> 1 + slot-count-ast(bindings) + slot-count-ast(body)
-    | _ -> 1 + slot-count-list(rest)
-
-let slot-count-let(rest: List Ast) -> Int =
-  match (rest)
-    | _name :: expr :: body -> 1 + slot-count-ast(expr) + slot-count-list(body)
-    | _ -> 1 + slot-count-list(rest)
-
-let slot-count-paren(elems: List Ast) -> Int =
-  match (elems)
-    | [] -> 0
-    | head :: rest ->
-      match (sym-str(head))
-        | None -> slot-count-ast(head) + slot-count-list(rest)
-        | Some(hn) ->
-          if (hn == "if") -> 1 + slot-count-list(rest) | if (hn == "match") -> slot-count-match(rest) | if (hn == "loop") -> slot-count-loop(rest) | if (hn == "let") -> slot-count-let(rest) | slot-count-list(rest)
-
-let slot-count-ast(ast: Ast) -> Int =
+let ast-size(ast: Ast) -> Int =
   match (ast)
-    | ParenNode(elems, _) -> slot-count-paren(elems)
-    | BracketNode(elems, _) -> slot-count-list(elems)
-    | _ -> 0
-
-let slot-count-defn(ld: LDefn) -> Int =
-  1 + length(ldefn-params(ld)) + slot-count-list(ldefn-body(ld))
+    | ParenNode(elems, _) -> 1 + ast-size-list(elems)
+    | BracketNode(elems, _) -> 1 + ast-size-list(elems)
+    | _ -> 1
 
 let bind-name!(name: Str, val: Int, env: Map Str Int, b: Builder) -> Map Str Int {
   let slot = root-alloca!(b)
@@ -2801,7 +2752,6 @@ let lower-one-func(ld: LDefn, num-globals: Int, funcs: Map Str FuncRef, noop: Ma
   let llvm-nparams =
     if (is-main) -> 2 | param-arity-of(ldefn-params(ld))
   let b = builder-new(num-globals + llvm-nparams)
-  set!(b-allocas(b), prealloc-slot-ids!(b, slot-count-defn(ld), []))
   let flag =
     match (Map.lookup(ldefn-name(ld), mc))
       | Some(f) -> f
