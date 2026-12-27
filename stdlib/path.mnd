@@ -141,6 +141,205 @@ pub let split(path: Str) -> List Str {
 }
 
 ; ---------------------------------------------------------------------------
+; Percent-encoding and query strings
+
+; Percent-encoding policy. `Component` leaves only RFC 3986 unreserved bytes;
+; `FullUrl` also leaves the RFC 3986 reserved delimiters.
+; @test show(Component) => "Component"
+; @test show(FullUrl) => "FullUrl"
+pub type PercentPolicy =
+  | Component
+  | FullUrl
+
+; True when byte b is RFC 3986 unreserved: ALPHA / DIGIT / "-" / "." / "_" / "~".
+let is-unreserved-byte(b: Int) -> Bool =
+  if (b >= 65 && b <= 90) -> true | if (b >= 97 && b <= 122) -> true | if (b >= 48 && b <= 57) -> true | b == 45 || b == 46 || b == 95 || b == 126
+
+; True when byte b is an RFC 3986 reserved delimiter.
+let is-reserved-byte(b: Int) -> Bool =
+  b == 58 || b == 47 || b == 63 || b == 35 || b == 91 || b == 93 || b == 64 || b == 33 || b == 36 || b == 38 || b == 39 || b == 40 || b == 41 || b == 42 || b == 43 || b == 44 || b == 59 || b == 61
+
+; Whether policy is FullUrl.
+let is-full-url(policy: PercentPolicy) -> Bool =
+  match (policy)
+    | FullUrl -> true
+    | Component -> false
+
+; Uppercase hex digit byte for 0..15.
+let upper-hex-byte(n: Int) -> Int =
+  if (n < 10) -> 48 + n | 55 + n
+
+; Encode the bytes of s from i into sb.
+let encode-bytes(sb: StringBuffer, policy: PercentPolicy, s: Str, i: Int, n: Int) -> Unit =
+  if (i >= n) -> () |
+  {
+    let b = String.byte(i, s)
+    if (is-unreserved-byte(b) || is-full-url(policy) && is-reserved-byte(b)) -> Buf.append-byte!(sb, b) |
+    {
+      Buf.append-byte!(sb, 37)
+      Buf.append-byte!(sb, upper-hex-byte(b / 16))
+      Buf.append-byte!(sb, upper-hex-byte(b % 16))
+    }
+    encode-bytes(sb, policy, s, i + 1, n)
+  }
+
+; Percent-encode the bytes of s for policy. `Component` leaves only RFC 3986
+; unreserved bytes; `FullUrl` also leaves the reserved delimiters. Every other
+; byte, including `%` and bytes >= 0x80, becomes uppercase `%XX`.
+; @test percent-encode(Component, "aZ0-._~") => "aZ0-._~"
+; @test percent-encode(Component, "a b/c?d:e%f") => "a%20b%2Fc%3Fd%3Ae%25f"
+; @test percent-encode(FullUrl, ":/?#[]@!$&'()*+,;=") => ":/?#[]@!$&'()*+,;="
+; @test percent-encode(FullUrl, "a b/c?d=e&f=%") => "a%20b/c?d=e&f=%25"
+; @test percent-encode(Component, "é") => "%C3%A9"
+; @test percent-encode(Component, "") => ""
+pub let percent-encode(policy: PercentPolicy, s: Str) -> Str {
+  let sb = Buf.new()
+  encode-bytes(sb, policy, s, 0, String.length(s))
+  Buf.take-str!(sb)
+}
+
+; The 0..15 value of an ASCII hex digit byte, or -1.
+let hex-digit-value(b: Int) -> Int =
+  if (b >= 48 && b <= 57) -> b - 48 | if (b >= 65 && b <= 70) -> b - 55 | if (b >= 97 && b <= 102) -> b - 87 | -1
+
+; Decode percent escapes in s from i into sb.
+let decode-bytes(sb: StringBuffer, policy: PercentPolicy, s: Str, i: Int, n: Int) -> Unit =
+  if (i >= n) -> () |
+  {
+    let b = String.byte(i, s)
+    if (b == 37 && i + 2 < n) ->
+      {
+        let hi = hex-digit-value(String.byte(i + 1, s))
+        let lo = hex-digit-value(String.byte(i + 2, s))
+        if (hi >= 0 && lo >= 0) ->
+          {
+            let decoded = hi * 16 + lo
+            if (is-full-url(policy) && is-reserved-byte(decoded)) ->
+              {
+                Buf.append-byte!(sb, 37)
+                Buf.append-byte!(sb, String.byte(i + 1, s))
+                Buf.append-byte!(sb, String.byte(i + 2, s))
+              } | Buf.append-byte!(sb, decoded)
+            decode-bytes(sb, policy, s, i + 3, n)
+          } |
+        {
+          Buf.append-byte!(sb, b)
+          decode-bytes(sb, policy, s, i + 1, n)
+        }
+      } |
+    {
+      Buf.append-byte!(sb, b)
+      decode-bytes(sb, policy, s, i + 1, n)
+    }
+  }
+
+; Decode percent escapes in s for policy. `Component` decodes every valid
+; `%XX`; `FullUrl` leaves escapes for reserved delimiters as escapes. Lowercase
+; hex is accepted, and malformed or truncated `%` stays literal.
+; @test percent-decode(Component, "a%20b%2Fc%3F") => "a b/c?"
+; @test percent-decode(Component, "%2f") => "/"
+; @test percent-decode(Component, "%C3%A9") => "é"
+; @test percent-decode(Component, "100%") => "100%"
+; @test percent-decode(Component, "%2") => "%2"
+; @test percent-decode(Component, "%GG") => "%GG"
+; @test percent-decode(FullUrl, "%2F%2f") => "%2F%2f"
+; @test percent-decode(FullUrl, "a%20b%3Ac%25") => "a b%3Ac%"
+; @test percent-decode(FullUrl, "%7E") => "~"
+pub let percent-decode(policy: PercentPolicy, s: Str) -> Str {
+  let sb = Buf.new()
+  decode-bytes(sb, policy, s, 0, String.length(s))
+  Buf.take-str!(sb)
+}
+
+; Decode a query key or value: `+` becomes a space, then Component decoding.
+let decode-query-piece(s: Str) -> Str =
+  percent-decode(Component, String.replace("+", " ", s))
+
+; One query piece as a decoded pair, or None when the piece is empty.
+let query-pair(piece: Str) -> Maybe (Str * Str) =
+  if (piece == "") -> None |
+  match (String.index-of("=", piece))
+    | Some(at) -> Some((decode-query-piece(String.slice(0, at, piece)), decode-query-piece(String.slice(at + 1, String.length(piece) - at - 1, piece))))
+    | None -> Some((decode-query-piece(piece), ""))
+
+; Decode query pieces onto acc in reverse order.
+let query-pairs-from(pieces: List Str, acc: List (Str * Str)) -> List (Str * Str) =
+  match (pieces)
+    | [] -> reverse(acc)
+    | piece :: rest ->
+      match (query-pair(piece))
+        | Some(pair) -> query-pairs-from(rest, pair :: acc)
+        | None -> query-pairs-from(rest, acc)
+
+; Parse a query string into ordered decoded `(key, value)` pairs. A leading `?`
+; is allowed, pieces split on `&` with empty pieces skipped, each pair splits at
+; its first `=` (no `=` means `""`), `+` decodes to a space, and keys and values
+; use Component percent-decoding.
+; @test query-params("") => []
+; @test query-params("?") => []
+; @test query-params("?a=1&b=2") => [("a", "1"), ("b", "2")]
+; @test query-params("a=1&a=2&a=1") => [("a", "1"), ("a", "2"), ("a", "1")]
+; @test query-params("a=1&&b=2&") => [("a", "1"), ("b", "2")]
+; @test query-params("flag&x=") => [("flag", ""), ("x", "")]
+; @test query-params("q=a+b&plus=%2B") => [("q", "a b"), ("plus", "+")]
+; @test query-params("k=x=y") => [("k", "x=y")]
+; @test query-params("a%20b=c%2Fd") => [("a b", "c/d")]
+pub let query-params(query: Str) -> List (Str * Str) {
+  let body =
+    if (String.length(query) > 0 && String.byte(0, query) == 63) -> String.slice(1, String.length(query) - 1, query) | query
+  query-pairs-from(String.split("&", body), [])
+}
+
+; Append encoded params to sb, separated by `&`.
+let append-encoded-params(sb: StringBuffer, params: List (Str * Str), first: Bool) -> Unit =
+  match (params)
+    | [] -> ()
+    | h :: rest ->
+      {
+        if (not(first)) -> Buf.append!(sb, "&")
+        Buf.append!(sb, percent-encode(Component, h.1))
+        Buf.append!(sb, "=")
+        Buf.append!(sb, percent-encode(Component, h.2))
+        append-encoded-params(sb, rest, false)
+      }
+
+; Replace the query of a URL- or path-shaped string with encoded params,
+; keeping any `#fragment`. Keys and values use Component encoding, pairs join
+; with `&` and `=`, and an empty list omits `?`.
+; @test with-query([("q", "a b"), ("x", "/")], "https://ex.com/p?old=1#f") => "https://ex.com/p?q=a%20b&x=%2F#f"
+; @test with-query([], "https://ex.com/p?old=1#f") => "https://ex.com/p#f"
+; @test with-query([("a", "1"), ("a", "2")], "/x") => "/x?a=1&a=2"
+; @test with-query([("p", "a+b")], "/x") => "/x?p=a%2Bb"
+; @test with-query([], "/x") => "/x"
+; @test with-query([("u", "é")], "http://[::1]:8080/a#f") => "http://[::1]:8080/a?u=%C3%A9#f"
+pub let with-query(params: List (Str * Str), url: Str) -> Str {
+  let n = String.length(url)
+  let hash =
+    match (String.index-of("#", url))
+      | Some(i) -> i
+      | None -> n
+  let before = String.slice(0, hash, url)
+  let fragment =
+    if (hash < n) -> String.slice(hash, n - hash, url) | ""
+  let q =
+    match (String.index-of("?", before))
+      | Some(i) -> i
+      | None -> String.length(before)
+  let base = String.slice(0, q, before)
+  let sb = Buf.new()
+  Buf.append!(sb, base)
+  match (params)
+    | [] -> ()
+    | _ ->
+      {
+        Buf.append!(sb, "?")
+        append-encoded-params(sb, params, true)
+      }
+  Buf.append!(sb, fragment)
+  Buf.take-str!(sb)
+}
+
+; ---------------------------------------------------------------------------
 ; URL-shaped strings: scheme://host/path?query#fragment (host only; no userinfo)
 pub record Url {
   scheme: Str
