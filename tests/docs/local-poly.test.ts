@@ -57,10 +57,12 @@ describe("LANG-11 docs", () => {
     expect(flat(entry)).toContain("deferred");
     expect(flat(entry)).toContain("Implicit let-generalization");
     expect(flat(entry)).toContain("ref([])");
-    // Navigation layer moves in the same commit.
+    // Navigation layer: LANG-11 stays in the types topic index while the single
+    // Current rules row points at the newest types decision.
     expect(decisions).toMatch(
-      /\| types \| \[2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not \(LANG-11\)\]\(#d-2026-12-29-lang-11\) \|/,
+      /^- \[2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not \(LANG-11\)\]\(#d-2026-12-29-lang-11\)$/m,
     );
+    expect(decisions).toMatch(/\| types \| \[[^\]]+\]\(#d-[^)]+\) \|/);
   });
 
   test("guide and syntax exact sentence", () => {
