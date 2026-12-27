@@ -45,6 +45,9 @@ export type TypeEnv = {
   returnType: Type | null;
 };
 
+/** Local bindings: ordinary ones are monomorphic (`params: []`). */
+type Local = Map<string, Scheme>;
+
 export function emptyEnv(): TypeEnv {
   const env: TypeEnv = {
     values: new Map(),
@@ -708,7 +711,7 @@ export function typecheckForms(
     collectExternScheme(env, f);
     collectRuntimeScheme(env, f);
   }
-  const topLocal = new Map<string, Type>();
+  const topLocal = new Map<string, Scheme>();
   const topSubst: Subst = new Map();
   for (const f of forms) {
     typecheckTop(env, f, topLocal, topSubst);
@@ -1023,7 +1026,7 @@ function parseTypeName(ast: Ast): { name: string | null; params: string[] } {
 function typecheckTop(
   env: TypeEnv,
   ast: Ast,
-  topLocal: Map<string, Type>,
+  topLocal: Local,
   topSubst: Subst,
 ): void {
   if (ast.tag !== "list" || ast.kind !== "paren" || ast.elems.length === 0) {
@@ -1051,7 +1054,7 @@ function typecheckTop(
     const t = infer(env, ast.elems[2]!, topLocal, topSubst);
     const n = symStr(binder);
     if (n) {
-      topLocal.set(n, t);
+      topLocal.set(n, { params: [], type: t });
       // A module-level value, visible to later `defn` bodies and to importers.
       env.values.set(n, { params: [], type: t });
     } else {
@@ -1067,9 +1070,9 @@ function typecheckDefn(env: TypeEnv, ast: Ast & { tag: "list" }): void {
   const parsed = parseDefn(env, ast, true);
   if (!parsed) return;
 
-  const local = new Map<string, Type>();
+  const local: Local = new Map();
   for (let i = 0; i < parsed.paramNames.length; i++) {
-    local.set(parsed.paramNames[i]!, parsed.paramTypes[i]!);
+    local.set(parsed.paramNames[i]!, { params: [], type: parsed.paramTypes[i]! });
   }
   const subst: Subst = new Map();
   const prevRet = env.returnType;
@@ -1197,7 +1200,7 @@ function parseDefn(
 function infer(
   env: TypeEnv,
   ast: Ast,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1213,7 +1216,8 @@ function infer(
     case "sym": {
       const n = symStr(ast)!;
       if (n === "_") return freshVar(env);
-      if (local.has(n)) return applySubst(local.get(n)!, subst);
+      const localScheme = local.get(n);
+      if (localScheme) return applySubst(instantiate(env, localScheme), subst);
       if (env.values.has(n)) return instantiate(env, env.values.get(n)!);
       if (env.ctors.has(n)) {
         const scheme = env.values.get(n);
@@ -1335,7 +1339,7 @@ function questionReturnMismatch(
 function inferQues(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   if (ast.elems.length !== 2 || !ast.elems[1]) {
@@ -1435,7 +1439,7 @@ function inferQues(
 function inferCoalesce(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   if (ast.elems.length !== 3 || !ast.elems[1] || !ast.elems[2]) {
@@ -1468,7 +1472,7 @@ function inferCoalesce(
 function inferTuple(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   if (ast.elems.length < 3) {
@@ -1482,7 +1486,7 @@ function inferTuple(
 function inferProject(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   const obj = ast.elems[1];
@@ -1571,7 +1575,7 @@ function inferQuote(ast: Ast): Type {
 function inferIf(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1591,22 +1595,33 @@ function inferIf(
 function inferLet(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
   // (let x e) or (let x e body…) — sequential; last is result if body present
   // (let (tuple …) e [body…]) binds via the pattern
+  // (let (name [tparams]) (fn …)) binds an explicitly polymorphic local function
   if (ast.elems.length < 3) {
     err(env, "E_TYPE_LET", "let requires name and expression", ast.span);
     return freshVar(env);
   }
   const binder = ast.elems[1]!;
-  const name = symStr(binder);
   const next = new Map(local);
+  const explicit = inferExplicitLocalFn(env, binder, ast.elems[2]!, local, subst);
+  if (explicit) {
+    next.set(explicit.name, explicit.scheme);
+    if (ast.elems.length === 3) return explicit.valueType;
+    let last: Type = explicit.valueType;
+    for (let i = 3; i < ast.elems.length; i++) {
+      last = infer(env, ast.elems[i]!, next, subst, tail && i === ast.elems.length - 1);
+    }
+    return last;
+  }
+  const name = symStr(binder);
   if (name) {
     const t = inferNamedExpr(env, name, ast.elems[2]!, local, subst);
-    next.set(name, t);
+    next.set(name, { params: [], type: t });
     if (ast.elems.length === 3) return t;
     let last: Type = t;
     for (let i = 3; i < ast.elems.length; i++) {
@@ -1627,7 +1642,7 @@ function inferLet(
 function inferDo(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1638,7 +1653,7 @@ function inferDo(
 function inferSequence(
   env: TypeEnv,
   forms: Ast[],
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1654,9 +1669,15 @@ function inferSequence(
       e.elems.length === 3
     ) {
       const binder = e.elems[1]!;
+      const explicit = inferExplicitLocalFn(env, binder, e.elems[2]!, loc, subst);
+      if (explicit) {
+        loc.set(explicit.name, explicit.scheme);
+        last = explicit.valueType;
+        continue;
+      }
       const n = symStr(binder);
       const t = n ? inferNamedExpr(env, n, e.elems[2]!, loc, subst) : infer(env, e.elems[2]!, loc, subst);
-      if (n) loc.set(n, t);
+      if (n) loc.set(n, { params: [], type: t });
       else bindPattern(env, binder, t, loc, subst, new Set());
       last = t;
       continue;
@@ -1669,7 +1690,7 @@ function inferSequence(
 function inferLoop(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   // (loop ((x e)…) body)
@@ -1686,7 +1707,7 @@ function inferLoop(
         const n = symStr(b.elems[0]!);
         const t = infer(env, b.elems[1]!, local, subst);
         bindingTypes.push(t);
-        if (n) loc.set(n, t);
+        if (n) loc.set(n, { params: [], type: t });
       }
     }
   }
@@ -1701,7 +1722,7 @@ function inferLoop(
 function inferRecur(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1734,7 +1755,7 @@ function inferNamedExpr(
   env: TypeEnv,
   name: string,
   expr: Ast,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   if (
@@ -1744,12 +1765,112 @@ function inferNamedExpr(
   ) {
     const tv = freshVar(env, name);
     const loc = new Map(local);
-    loc.set(name, tv);
+    loc.set(name, { params: [], type: tv });
     const t = infer(env, expr, loc, subst);
     unify(env, tv, t, subst, expr.span);
     return applySubst(t, subst);
   }
   return infer(env, expr, local, subst);
+}
+
+/** `(name [tparams])` on a local `let` binder. */
+function explicitLocalBinder(
+  binder: Ast,
+): { name: string; typeParams: string[] } | null {
+  if (
+    binder.tag === "list" &&
+    binder.kind === "paren" &&
+    binder.elems.length === 2 &&
+    binder.elems[0]?.tag === "sym" &&
+    binder.elems[1]?.tag === "list" &&
+    binder.elems[1].kind === "bracket"
+  ) {
+    const name = symStr(binder.elems[0]);
+    if (!name) return null;
+    const typeParams: string[] = [];
+    for (const p of binder.elems[1].elems) {
+      const n = symStr(p);
+      if (n) typeParams.push(n);
+    }
+    return { name, typeParams };
+  }
+  return null;
+}
+
+/**
+ * A local function declared with explicit type parameters:
+ * `(let (id [a]) (fn (x: a) -> a body))`. Its header/body are checked
+ * under the declared parameters, and uses instantiate the scheme.
+ */
+function inferExplicitLocalFn(
+  env: TypeEnv,
+  binder: Ast,
+  expr: Ast,
+  local: Local,
+  subst: Subst,
+): { name: string; scheme: Scheme; valueType: Type } | null {
+  const declared = explicitLocalBinder(binder);
+  if (!declared) return null;
+  const fnHead =
+    expr.tag === "list" && expr.elems.length > 0 ? symStr(expr.elems[0]!) : null;
+  if (
+    expr.tag !== "list" ||
+    (fnHead !== "fn" && fnHead !== "lambda") ||
+    expr.elems.length < 3 ||
+    expr.elems[1]?.tag !== "list" ||
+    expr.elems[1].kind !== "paren"
+  ) {
+    err(env, "E_TYPE_FN", "explicit local function requires an fn header", expr.span);
+    return null;
+  }
+  const paramsAst = expr.elems[1];
+  const arrowIdx = expr.elems.findIndex(
+    (e) => e.tag === "sym" && nameEquals(e.name, "->"),
+  );
+  if (arrowIdx < 0 || !expr.elems[arrowIdx + 1] || !expr.elems[arrowIdx + 2]) {
+    err(env, "E_TYPE_FN", "explicit local function requires a return type", expr.span);
+    return null;
+  }
+  const synthetic: Ast & { tag: "list" } = {
+    tag: "list",
+    kind: "paren",
+    elems: [
+      expr.elems[0]!,
+      binder,
+      ...paramsAst.elems,
+      ...expr.elems.slice(arrowIdx),
+    ],
+    span: expr.span,
+  };
+  const parsed = parseDefn(env, synthetic, true);
+  if (!parsed) return null;
+  const fnType = tFn(parsed.paramTypes, parsed.retType);
+  const scheme: Scheme = { params: parsed.typeParams, type: fnType };
+  const loc = new Map(local);
+  loc.set(declared.name, scheme);
+  // Parameters shadow the function name inside its own body.
+  for (let i = 0; i < parsed.paramNames.length; i++) {
+    loc.set(parsed.paramNames[i]!, { params: [], type: parsed.paramTypes[i]! });
+  }
+  const prevRet = env.returnType;
+  env.returnType = parsed.retType;
+  const bodyType =
+    parsed.body.length === 0
+      ? prim("Unit")
+      : inferSequence(env, parsed.body, loc, subst);
+  env.returnType = prevRet;
+  expectType(
+    env,
+    bodyType,
+    parsed.retType,
+    subst,
+    parsed.body[parsed.body.length - 1]?.span ?? expr.span,
+  );
+  return {
+    name: declared.name,
+    scheme,
+    valueType: applySubst(instantiate(env, scheme), subst),
+  };
 }
 
 /** `(fn params body)` or `(fn params -> ret body)`. */
@@ -1769,14 +1890,14 @@ function lambdaParts(
 function bindLambdaParam(
   env: TypeEnv,
   p: Ast,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   expected: Type | null,
 ): Type {
   if (p.tag === "sym") {
     const n = symStr(p)!;
     const v = expected ?? freshVar(env, n);
-    local.set(n, applySubst(v, subst));
+    local.set(n, { params: [], type: applySubst(v, subst) });
     return applySubst(v, subst);
   }
   if (p.tag === "list" && symStr(p.elems[0]!) === "param" && p.elems[1] && p.elems[2]) {
@@ -1791,7 +1912,7 @@ function bindLambdaParam(
       const bare = raw.slice(0, -1);
       const ty = parseTypeExpr(env, p.elems[1], new Set());
       if (expected) expectType(env, ty, expected, subst, p.span);
-      local.set(bare, applySubst(ty, subst));
+      local.set(bare, { params: [], type: applySubst(ty, subst) });
       return applySubst(ty, subst);
     }
     if (raw === "tuple") {
@@ -1809,7 +1930,7 @@ function checkLambdaAgainst(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
   expected: Type,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   const exp = applySubst(expected, subst);
@@ -1870,7 +1991,7 @@ function checkLambdaAgainst(
 function inferLambda(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   const parts = lambdaParts(ast);
@@ -1917,7 +2038,7 @@ function inferLambda(
 function inferMatch(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   tail = false,
 ): Type {
@@ -1984,7 +2105,7 @@ function bindRecordPat(
   env: TypeEnv,
   pat: Ast & { tag: "list" },
   scrut: Type,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   covered: Set<string>,
 ): void {
@@ -2028,7 +2149,7 @@ function bindPattern(
   env: TypeEnv,
   pat: Ast,
   scrut: Type,
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
   covered: Set<string>,
 ): void {
@@ -2060,7 +2181,7 @@ function bindPattern(
       return;
     }
     if (applySubst(scrut, subst).tag === "product") covered.add("__product__");
-    local.set(n, applySubst(scrut, subst));
+    local.set(n, { params: [], type: applySubst(scrut, subst) });
     return;
   }
   if (pat.tag === "int") {
@@ -2225,7 +2346,7 @@ function isNullaryCtor(env: TypeEnv, name: string | null): boolean {
 function inferApp(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
-  local: Map<string, Type>,
+  local: Local,
   subst: Subst,
 ): Type {
   const hn = callHeadName(ast.elems[0]!) ?? symStr(ast.elems[0]!);

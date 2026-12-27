@@ -267,6 +267,68 @@ let od[a](x: a) -> Bool =
     const diags = diagnose(src);
     expect(diags).toEqual([]);
   });
+
+  test("local explicit-parameter function instantiates per use", () => {
+    const src = `let main() -> Str {
+  let id[a](x: a) -> a = x
+  let n = id(1)
+  let s = id("s")
+  if (n + 1 == 2 && s == "s") -> "ok" | "bad"
+}
+main()`;
+    expect(diagnose(src)).toEqual([]);
+    const r = run(src);
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "str") {
+      expect(new TextDecoder().decode(r.value.bytes)).toBe("ok");
+    }
+  });
+
+  test("nested local polymorphic functions", () => {
+    const src = `let make() -> (Int) -> Int {
+  let id[a](x: a) -> a = x
+  id
+}
+let main() -> Int {
+  let id[a](x: a) -> a = x
+  let twice[b](f: (b) -> b, x: b) -> b = f(f(x))
+  twice(id, make()(40)) + 1
+}
+main()`;
+    expect(diagnose(src)).toEqual([]);
+    const r = run(src);
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "int") expect(r.value.value).toBe(41n);
+  });
+
+  test("ordinary local let stays monomorphic", () => {
+    const src = `let main() -> Unit {
+  let f = fn (x) = x
+  let s = f("s")
+  let n = f(1)
+  ()
+}
+main()`;
+    const diags = diagnose(src);
+    expect(diags).toHaveLength(1);
+    expect(diags[0]!.code).toBe("E_TYPE_MISMATCH");
+    expect(diags[0]!.message).toBe("expected Int, found Str");
+    expect(diags[0]!.span).toEqual({ start: 71, end: 72 });
+    expect(diags[0]!.help).toBe("change the expression to match the expected type");
+  });
+
+  test("ref is never generalized", () => {
+    const src = `let main() -> Unit {
+  let r = ref([])
+  set!(r, [1])
+  set!(r, ["s"])
+}
+main()`;
+    const diags = diagnose(src);
+    expect(diags.length).toBeGreaterThan(0);
+    expect(diags.every((d) => d.code === "E_TYPE_MISMATCH")).toBe(true);
+    expect(diags[0]!.message).toBe("expected Str, found Int");
+  });
 });
 
 describe("pipeline diagnose", () => {
