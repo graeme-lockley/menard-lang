@@ -60,6 +60,12 @@ let variant-ctor-names = ref(Map.empty())
 ; original names to `mn eval` and the REPL.
 let root-module-renames = ref(Map.empty())
 
+; When true (set by `flatten-module-graph-eval`), top-level expressions stay
+; in place instead of being lifted into a module init function. `mn eval`
+; and the REPL evaluate the flattened forms sequentially, so an entry file's
+; top-level side effects (a `while` loop, for example) must run there.
+let flatten-keep-toplevel = ref(false)
+
 ; `present` is false when the entry module has no `main`. `unit-ret` means
 ; that `main` is declared `-> Unit`, so the bootstrap returns 0 after calling it.
 record EntryMain {
@@ -772,6 +778,7 @@ let init-defn(name: Str, body: List Ast) -> Ast =
   defn-form(name, "Unit", append-asts(body, [unit-form()]))
 
 let with-module-init(path: Str, forms: List Ast, inits: Ref (List Str)) -> List Ast =
+  if (deref(flatten-keep-toplevel)) -> forms |
   match (partition-body(forms, [], []))
     | SplitBody(kept, init) ->
       match (init)
@@ -1072,6 +1079,23 @@ pub let flatten-module-graph(entry-path: Str, src: Str) -> Result Flat Str {
 ; Separate compilation uses the same path hash and rename walk. The
 ; hash is of whatever string the caller passes; the driver canonicalizes
 ; first so `./fred.mnd` and `fred.mnd` are one module.
+; Flatten for `mn eval` and the REPL: same graph, but top-level expressions
+; stay in sequence rather than moving into per-module init functions.
+pub let flatten-module-graph-eval(entry-path: Str, src: Str) -> Result Flat Str {
+  set!(flatten-keep-toplevel, true)
+  match (flatten-module-graph(entry-path, src))
+    | Ok(flat) ->
+      {
+        set!(flatten-keep-toplevel, false)
+        Ok(flat)
+      }
+    | Err(msg) ->
+      {
+        set!(flatten-keep-toplevel, false)
+        Err(msg)
+      }
+}
+
 pub let bytes-hash(s: Str) -> Int =
   path-hash(s)
 

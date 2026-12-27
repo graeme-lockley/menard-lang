@@ -198,6 +198,18 @@ let record-history(history: Ref (List Str), hist-path: Str, entry: Str) -> Unit 
   if (String.length(hist-path) > 0) -> append-history-disk(hist-path, entry)
 }
 
+let history-lines-newest-first(xs: List Str, acc: List Str) -> List Str =
+  match (xs)
+    | [] -> acc
+    | h :: rest ->
+      if (h == "") -> history-lines-newest-first(rest, acc) | history-lines-newest-first(rest, h :: acc)
+
+let read-history-disk(path: Str) -> List Str =
+  if (String.length(path) == 0) -> [] |
+  match (read-file(path))
+    | Err(_) -> []
+    | Ok(text) -> history-lines-newest-first(String.lines(text), [])
+
 let print-history-rev(xs: List Str, n: Int) -> Unit =
   match (xs)
     | [] -> ()
@@ -410,8 +422,8 @@ let repl-main(session: Session, paths: List Str, srcs: Map Str Str, history: Ref
 pub let repl-command(file: Maybe Str, json: Bool) -> Int {
   set-json-mode(json)
   set!(repl-history-warned, false)
-  let history = ref([])
   let hist-path = history-path()
+  let history = ref(read-history-disk(hist-path))
   match (file)
     | None -> finish-eval(repl-main(session-empty(), [], Map.empty(), history, hist-path), json)
     | Some(path) ->

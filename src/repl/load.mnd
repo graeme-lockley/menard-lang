@@ -114,7 +114,7 @@ let flat-error-code(msg: Str) -> Str =
   if (String.starts-with("module not found", msg)) -> "E_IMPORT_MISSING" | if (String.contains("parse error in", msg)) -> "E_PARSE" | if (String.contains("casing error in", msg)) -> "E_CASING" | if (String.contains("desugar error in", msg)) -> "E_PARSE" | if (String.starts-with("E_IMPORT", msg)) -> "E_IMPORT" | "E_IMPORT"
 
 let load-imported-forms(path: Str, src: Str) -> Result FormSet ReplError =
-  match (flatten-module-graph(path, src))
+  match (flatten-module-graph-eval(path, src))
     | Err(msg) -> Err(ReplError(zero-span(), flat-error-code(msg), msg, catalogue-help(flat-error-code(msg)), path))
     | Ok(Flat(flat, paths)) -> Ok(FormSet(flat, paths))
 

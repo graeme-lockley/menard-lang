@@ -1505,20 +1505,27 @@ let register-variant-arms(session: Session, type-name: Str, arms: List Ast) -> U
     | [] -> ()
     | arm :: rest ->
       {
-        match (paren-elems(arm))
-          | Some(SymNode(name, _) :: payloads) ->
+        match (arm)
+          | SymNode(name, _) ->
             {
-              let arity = list-length(payloads)
-              register-ctor!(session.ctors, name, type-name, "variant", arity, [])
-              if (arity == 0) -> env-set!(session, name, VVariant(name, [])) | env-set!(session, name, VBuiltin(name))
+              register-ctor!(session.ctors, name, type-name, "variant", 0, [])
+              env-set!(session, name, VVariant(name, []))
             }
-          | _ -> ()
+          | _ ->
+            match (paren-elems(arm))
+              | Some(SymNode(name, _) :: payloads) ->
+                {
+                  let arity = list-length(payloads)
+                  register-ctor!(session.ctors, name, type-name, "variant", arity, [])
+                  if (arity == 0) -> env-set!(session, name, VVariant(name, [])) | env-set!(session, name, VBuiltin(name))
+                }
+              | _ -> ()
         register-variant-arms(session, type-name, rest)
       }
 
 let register-variant(session: Session, elems: List Ast, sp: Span) -> Step =
   match (elems)
-    | _head :: name-ast :: arms ->
+    | name-ast :: arms ->
       match (type-name-of(name-ast))
         | Some(tname) ->
           {

@@ -50,6 +50,26 @@ The lint fails on a missing, duplicate or mismatched tier marker, a missing or
 wrong `@module` header, drift in the docs or spec tables, or a user-code
 `@internal` import. `make test` and the CI host job run it automatically.
 
+
+## `mn eval` and `mn repl`
+
+`mn eval <file.mnd> <expr>` loads a module context through the Menard
+front end, then evaluates one expression in that context. `mn repl [<file.mnd>]`
+opens the interactive prompt and supports `:help`, `:type`, `:load`, `:history`
+and `:quit`, multiline continuation, and persistent history through
+`MENARD_HISTORY`.
+
+The evaluator covers the core expression and declaration forms. Operations
+outside that model are reported as `E_REPL_UNSUPPORTED` rather than failing
+silently. The unsupported categories are:
+
+- `filesystem/io`
+- `process`
+- `network/tls`
+- `concurrency`
+- `ffi/extern`
+- `system/env/exit`
+
 ## Diagnostics
 
 Prefer `mn check --json` for structured errors — see [diagnostics.md](diagnostics.md)
