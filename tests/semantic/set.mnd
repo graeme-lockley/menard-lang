@@ -1,0 +1,140 @@
+; LIB-02: std/set operations, key order for Int and Str, the defined show
+; spelling, and an exhaustive small-list dedup/sort property on both hosts.
+import std/list as List
+import std/set as Set
+
+let prepend-all[a](alphabet: List a, xs: List a) -> List (List a) =
+  match (alphabet)
+    | [] -> []
+    | x :: rest -> (x :: xs) :: prepend-all(rest, xs)
+
+let extend-with[a](alphabet: List a, lists: List (List a)) -> List (List a) =
+  match (lists)
+    | [] -> []
+    | xs :: rest -> List.append(prepend-all(alphabet, xs), extend-with(alphabet, rest))
+
+let lists-of[a](n: Int, alphabet: List a) -> List (List a) =
+  if (n <= 0) -> [[]] | extend-with(alphabet, lists-of(n - 1, alphabet))
+
+let lists-up-to[a](n: Int, alphabet: List a, acc: List (List a)) -> List (List a) =
+  if (n < 0) -> acc | lists-up-to(n - 1, alphabet, List.append(lists-of(n, alphabet), acc))
+
+let drop-adjacent[a](prev: Maybe a, xs: List a) -> List a =
+  match (xs)
+    | [] -> []
+    | h :: t ->
+      match (prev)
+        | Some(p) ->
+          if (p == h) -> drop-adjacent(prev, t) | h :: drop-adjacent(Some(h), t)
+        | None -> h :: drop-adjacent(Some(h), t)
+
+let unique-sorted[a](xs: List a) -> List a =
+  drop-adjacent(None, xs)
+
+let check-cases[a](cases: List (List a), failures: Ref Int) -> Unit =
+  match (cases)
+    | [] -> ()
+    | xs :: rest ->
+      {
+        let expected = unique-sorted(List.sort(xs))
+        let got = Set.to-list(Set.from-list(xs))
+        if (not(got == expected)) -> set!(failures, deref(failures) + 1) | ()
+        check-cases(rest, failures)
+      }
+
+let expect-true(ok: Bool, message: Str) -> Unit =
+  if (ok) -> () | panic(message)
+
+let main() -> Int {
+  let empty = Set.empty()
+  expect-true(Set.is-empty(empty), "empty is-empty")
+  expect-true(Set.size(empty) == 0, "empty size")
+  println("empty: ", Set.to-list(empty))
+
+  let one = Set.singleton(1)
+  expect-true(Set.size(one) == 1 && Set.member(1, one), "one")
+  println("one: ", Set.to-list(one))
+
+  let dup = Set.insert(2, Set.insert(2, Set.insert(1, Set.empty())))
+  expect-true(Set.size(dup) == 2, "duplicate insert")
+  println("duplicate insert: ", Set.to-list(dup))
+
+  let missing = Set.remove(9, one)
+  expect-true(Set.member(1, missing) && Set.size(missing) == 1, "remove missing")
+  println("remove missing: ", Set.to-list(missing))
+
+  let present = Set.remove(1, one)
+  expect-true(not(Set.member(1, present)) && Set.size(present) == 0, "remove present")
+  println("remove present: ", Set.to-list(present))
+
+  let a = Set.from-list([1, 2, 3])
+  let b = Set.from-list([3, 4])
+  let disjoint = Set.from-list([5, 6])
+
+  let u-overlap = Set.union(b, a)
+  expect-true(Set.to-list(u-overlap) == [1, 2, 3, 4], "union overlap")
+  println("union overlap: ", Set.to-list(u-overlap))
+
+  let u-disjoint = a |> Set.union(disjoint)
+  expect-true(Set.to-list(u-disjoint) == [1, 2, 3, 5, 6], "union disjoint")
+  println("union disjoint: ", Set.to-list(u-disjoint))
+
+  let u-empty = a |> Set.union(empty)
+  expect-true(Set.to-list(u-empty) == [1, 2, 3], "union empty")
+  println("union empty: ", Set.to-list(u-empty))
+
+  let i-overlap = a |> Set.intersection(b)
+  expect-true(Set.to-list(i-overlap) == [3], "intersection overlap")
+  println("intersection overlap: ", Set.to-list(i-overlap))
+
+  let i-disjoint = a |> Set.intersection(disjoint)
+  expect-true(Set.is-empty(i-disjoint), "intersection disjoint")
+  println("intersection disjoint: ", Set.to-list(i-disjoint))
+
+  let i-empty = a |> Set.intersection(empty)
+  expect-true(Set.is-empty(i-empty), "intersection empty")
+  println("intersection empty: ", Set.to-list(i-empty))
+
+  let d-overlap = a |> Set.difference(b)
+  expect-true(Set.to-list(d-overlap) == [1, 2], "difference overlap")
+  println("difference overlap: ", Set.to-list(d-overlap))
+
+  let d-disjoint = a |> Set.difference(disjoint)
+  expect-true(Set.to-list(d-disjoint) == [1, 2, 3], "difference disjoint")
+  println("difference disjoint: ", Set.to-list(d-disjoint))
+
+  let d-empty = a |> Set.difference(empty)
+  expect-true(Set.to-list(d-empty) == [1, 2, 3], "difference empty")
+  println("difference empty: ", Set.to-list(d-empty))
+
+  let subset-true = Set.is-subset(Set.from-list([1, 2, 3]), Set.from-list([1, 2]))
+  expect-true(subset-true, "subset true")
+  println("subset true: ", subset-true)
+
+  let subset-false = Set.is-subset(Set.from-list([1, 2]), Set.from-list([1, 4]))
+  expect-true(not(subset-false), "subset false")
+  println("subset false: ", subset-false)
+
+  let subset-empty = Set.is-subset(a, empty)
+  expect-true(subset-empty, "subset empty")
+  println("subset empty: ", subset-empty)
+
+  println("int order: ", Set.to-list(Set.from-list([3, 1, 2, 1])))
+  println("str order: ", Set.to-list(Set.from-list(["c", "a", "b", "a"])))
+  println("show int: ", show(Set.from-list([2, 1])))
+  println("show str: ", show(Set.from-list(["b", "a"])))
+  println("filter: ", Set.to-list(a |> Set.filter(fn (n) = n > 1)))
+  println("fold: ", Set.fold(fn (acc, n) = acc * 10 + n, 0, a))
+  println("map: ", Set.to-list(Set.map(fn (n) = n / 2, a)))
+
+  let int-cases = lists-up-to(5, [0, 1, 2], [])
+  let str-cases = lists-up-to(4, ["a", "b"], [])
+  let failures = ref(0)
+  check-cases(int-cases, failures)
+  check-cases(str-cases, failures)
+  println("int cases: ", List.length(int-cases))
+  println("str cases: ", List.length(str-cases))
+  println("property failures: ", deref(failures))
+  expect-true(deref(failures) == 0, "to-list(from-list(xs)) == unique-sorted(sort(xs))")
+  0
+}
