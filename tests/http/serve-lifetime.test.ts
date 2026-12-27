@@ -66,7 +66,7 @@ describe("CONC-15 serve-on lifetime", () => {
         expect(built.stderr).not.toContain("error");
 
         const rssSamples: number[] = [];
-        proc = Bun.spawn([binary], {
+        const child = Bun.spawn([binary], {
           cwd: ROOT,
           stdout: "pipe",
           stderr: "pipe",
@@ -77,8 +77,9 @@ describe("CONC-15 serve-on lifetime", () => {
             MENARD_GC_TRACE_OUT: trace,
           },
         });
+        proc = child;
         timer = setInterval(() => {
-          const r = spawnSync("ps", ["-o", "rss=", "-p", String(proc!.pid)], {
+          const r = spawnSync("ps", ["-o", "rss=", "-p", String(child.pid)], {
             encoding: "utf8",
           });
           const kb = Number(r.stdout.trim());
@@ -86,9 +87,9 @@ describe("CONC-15 serve-on lifetime", () => {
         }, 10);
 
         const [stdout, stderr, status] = await Promise.all([
-          new Response(proc.stdout).text(),
-          new Response(proc.stderr).text(),
-          proc.exited,
+          new Response(child.stdout).text(),
+          new Response(child.stderr).text(),
+          child.exited,
         ]);
         if (timer) clearInterval(timer);
         timer = null;
