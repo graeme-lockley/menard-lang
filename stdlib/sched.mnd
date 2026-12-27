@@ -100,6 +100,7 @@ pub let yield() -> Unit =
   mn_task_yield()
 
 ; Allocate a wait cell (internal atomic-wait protocol for Build E).
+; The caller owns it and must call `release-cell` after its last wait/notify.
 ; @test wait-new() >= 1
 pub let wait-new() -> Int =
   mn_task_wait_new()

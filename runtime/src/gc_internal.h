@@ -75,6 +75,8 @@ int mn_net_poll(int timeout_ms);
 int mn_net_has_waiters(void);
 /* Wake a wait cell from the net poller without nested pump (Build F). */
 void mn_task_wake_io_cell(int cell_id);
+void mn_task_cell_io_ref(int cell_id);
+void mn_task_cell_io_unref(int cell_id);
 /* Monotonic clock (ms) and timer helpers used by the task pump. */
 int64_t mn_mono_now_ms(void);
 void mn_timers_fire_due(void);

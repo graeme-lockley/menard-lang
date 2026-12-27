@@ -101,6 +101,7 @@ pub let supervise[a](children: List (ChildSpec a)) -> Unit =
         children
       )
       let cell = Sched.wait-new()
+      defer Sched.release-cell(cell)
       Sched.wait(cell)
       ()
     }

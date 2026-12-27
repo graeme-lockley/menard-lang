@@ -38,6 +38,10 @@ typedef struct MnWaitCell {
   int notified;
   int closed; /* set by notify_all; wait never parks on a closed cell */
   int released; /* owner will not use the cell again (CONC-15) */
+  int waiters; /* waiters currently linked in the FIFO */
+  int timers; /* armed timers referencing this cell */
+  int io_refs; /* live net/TLS registrations referencing this cell */
+  int wait_refs; /* wait_on_cell calls currently using this cell */
   struct MnTask *waiters_head;
   struct MnTask *waiters_tail;
   struct MnWaitCell *next;
@@ -91,6 +95,7 @@ static MnTask *all_tasks = NULL;
 static int next_id = 1;
 
 static MnWaitCell *all_cells = NULL;
+static MnWaitCell *free_cells = NULL;
 static int next_cell_id = 1;
 
 static MnTimer timers[MN_TIMER_CAP];
@@ -116,6 +121,8 @@ static MnTask *dequeue(void);
 static MnTask *task_by_id(int id);
 static MnWaitCell *cell_by_id(int id);
 static MnWaitCell *alloc_cell(void);
+static void maybe_free_cell(MnWaitCell *c);
+static void cell_release_internal(MnWaitCell *c);
 static void run_one(MnTask *t);
 static void pump(void);
 static void run_task_body(void);
@@ -203,14 +210,50 @@ static MnTask *alloc_task(void) {
 }
 
 static MnWaitCell *alloc_cell(void) {
-  MnWaitCell *c = (MnWaitCell *)calloc(1, sizeof(MnWaitCell));
-  if (c == NULL) {
-    mn_panic("mn_task: wait cell oom");
+  MnWaitCell *c;
+  if (free_cells != NULL) {
+    c = free_cells;
+    free_cells = c->next;
+    memset(c, 0, sizeof(*c));
+  } else {
+    c = (MnWaitCell *)calloc(1, sizeof(MnWaitCell));
+    if (c == NULL) {
+      mn_panic("mn_task: wait cell oom");
+    }
   }
   c->id = next_cell_id++;
   c->next = all_cells;
   all_cells = c;
   return c;
+}
+
+static void free_cell_table_entry(MnWaitCell *c) {
+  MnWaitCell **pp = &all_cells;
+  while (*pp != NULL) {
+    if (*pp == c) {
+      *pp = c->next;
+      break;
+    }
+    pp = &(*pp)->next;
+  }
+  c->next = free_cells;
+  free_cells = c;
+}
+
+static void maybe_free_cell(MnWaitCell *c) {
+  if (c == NULL || !c->released || c->waiters > 0 || c->timers > 0 ||
+      c->io_refs > 0 || c->wait_refs > 0) {
+    return;
+  }
+  free_cell_table_entry(c);
+}
+
+static void cell_release_internal(MnWaitCell *c) {
+  if (c == NULL) {
+    return;
+  }
+  c->released = 1;
+  maybe_free_cell(c);
 }
 
 static void ensure_main_task(void) {
@@ -287,6 +330,7 @@ static void wake_joiners(MnTask *done) {
 }
 
 static void waiter_enqueue(MnWaitCell *c, MnTask *t) {
+  c->waiters++;
   t->wait_next = NULL;
   if (c->waiters_tail == NULL) {
     c->waiters_head = c->waiters_tail = t;
@@ -307,6 +351,9 @@ static void waiter_unlink(MnWaitCell *c, MnTask *t) {
       }
       if (c->waiters_tail == t) {
         c->waiters_tail = prev;
+      }
+      if (c->waiters > 0) {
+        c->waiters--;
       }
       t->wait_next = NULL;
       return;
@@ -335,8 +382,12 @@ static void notify_cell(MnWaitCell *c) {
     if (c->waiters_head == NULL) {
       c->waiters_tail = NULL;
     }
+    if (c->waiters > 0) {
+      c->waiters--;
+    }
     c->notified = 0; /* consumed by the woken waiter */
     wake_one_waiter(c, w);
+    maybe_free_cell(c);
   }
 }
 
@@ -364,8 +415,12 @@ static void notify_all_cell(MnWaitCell *c) {
     if (c->waiters_head == NULL) {
       c->waiters_tail = NULL;
     }
+    if (c->waiters > 0) {
+      c->waiters--;
+    }
     wake_one_waiter(c, w);
   }
+  maybe_free_cell(c);
 }
 
 static void run_one_defer(MnTask *t, MnDeferEntry *e) {
@@ -555,6 +610,7 @@ static void timer_arm(MnTask *t, MnWaitCell *c, int64_t deadline) {
   timers[i].task = t;
   timers[i].cell = c;
   timers[i].alive = 1;
+  c->timers++;
   /* Bubble up min-heap by deadline. */
   while (i > 0) {
     int p = (i - 1) / 2;
@@ -601,7 +657,14 @@ static void timer_heap_remove_at(int i) {
 static void timer_disarm_task(MnTask *t) {
   for (int i = 0; i < timer_count;) {
     if (timers[i].alive && timers[i].task == t) {
+      MnWaitCell *c = timers[i].cell;
       timer_heap_remove_at(i);
+      if (c != NULL) {
+        if (c->timers > 0) {
+          c->timers--;
+        }
+        maybe_free_cell(c);
+      }
       continue;
     }
     i++;
@@ -615,10 +678,19 @@ void mn_timers_fire_due(void) {
     timer_heap_remove_at(0);
     MnTask *t = fired.task;
     MnWaitCell *c = fired.cell;
+    if (c != NULL) {
+      if (c->timers > 0) {
+        c->timers--;
+      }
+    }
     if (t == NULL || c == NULL) {
+      if (c != NULL) {
+        maybe_free_cell(c);
+      }
       continue;
     }
     if (t->waiting_on != c) {
+      maybe_free_cell(c);
       continue; /* already woken */
     }
     waiter_unlink(c, t);
@@ -627,6 +699,7 @@ void mn_timers_fire_due(void) {
     if (!t->is_main) {
       enqueue(t);
     }
+    maybe_free_cell(c);
   }
 }
 
@@ -679,7 +752,7 @@ static void pump(void) {
 
 /* Atomic wait: 0 = notified, 1 = cancelled. Single-mutator — no Menard
  * between check and park. A closed cell never parks. */
-static int wait_on_cell(MnWaitCell *c) {
+static int wait_on_cell_inner(MnWaitCell *c) {
   MnTask *self = current;
   if (self->cancel_requested || self->status == MN_TASK_CANCELLED) {
     return 1;
@@ -746,8 +819,18 @@ static int wait_on_cell(MnWaitCell *c) {
   return 0;
 }
 
+static int wait_on_cell(MnWaitCell *c) {
+  c->wait_refs++;
+  int rc = wait_on_cell_inner(c);
+  if (c->wait_refs > 0) {
+    c->wait_refs--;
+  }
+  maybe_free_cell(c);
+  return rc;
+}
+
 /* 0 = notified/closed, 1 = cancelled, 2 = timed out. */
-static int wait_on_cell_until(MnWaitCell *c, int64_t deadline_mono) {
+static int wait_on_cell_until_inner(MnWaitCell *c, int64_t deadline_mono) {
   MnTask *self = current;
   self->wait_timed_out = 0;
   if (self->cancel_requested || self->status == MN_TASK_CANCELLED) {
@@ -824,6 +907,16 @@ static int wait_on_cell_until(MnWaitCell *c, int64_t deadline_mono) {
   }
   c->notified = 0;
   return 0;
+}
+
+static int wait_on_cell_until(MnWaitCell *c, int64_t deadline_mono) {
+  c->wait_refs++;
+  int rc = wait_on_cell_until_inner(c, deadline_mono);
+  if (c->wait_refs > 0) {
+    c->wait_refs--;
+  }
+  maybe_free_cell(c);
+  return rc;
 }
 
 void mn_task_visit_roots(mn_root_visit_fn fn, void *ctx) {
@@ -929,7 +1022,7 @@ MnWord mn_task_wait(MnWord cell_tagged) {
   ensure_main_task();
   int id = (int)mn_word_to_int(cell_tagged);
   MnWaitCell *c = cell_by_id(id);
-  if (c == NULL) {
+  if (c == NULL || c->released) {
     mn_panic("mn_task_wait: bad cell");
   }
   MnWord out;
@@ -947,7 +1040,7 @@ MnWord mn_task_wait_until(MnWord cell_tagged, MnWord deadline_mono) {
   ensure_main_task();
   int id = (int)mn_word_to_int(cell_tagged);
   MnWaitCell *c = cell_by_id(id);
-  if (c == NULL) {
+  if (c == NULL || c->released) {
     mn_panic("mn_task_wait_until: bad cell");
   }
   int64_t deadline = mn_word_to_int(deadline_mono);
@@ -974,6 +1067,7 @@ MnWord mn_task_sleep_ms(MnWord ms_tagged) {
   MnWaitCell *c = alloc_cell();
   int64_t deadline = mn_mono_now_ms() + ms;
   int rc = wait_on_cell_until(c, deadline);
+  cell_release_internal(c);
   MnWord out;
   mn_root_push(&out);
   if (rc == 1) {
@@ -1275,9 +1369,24 @@ MnWord mn_task_cell_release(MnWord cell_tagged) {
   int id = (int)mn_word_to_int(cell_tagged);
   MnWaitCell *c = cell_by_id(id);
   if (c != NULL) {
-    c->released = 1;
+    cell_release_internal(c);
   }
   return MN_UNIT;
+}
+
+void mn_task_cell_io_ref(int cell_id) {
+  MnWaitCell *c = cell_by_id(cell_id);
+  if (c != NULL) {
+    c->io_refs++;
+  }
+}
+
+void mn_task_cell_io_unref(int cell_id) {
+  MnWaitCell *c = cell_by_id(cell_id);
+  if (c != NULL && c->io_refs > 0) {
+    c->io_refs--;
+    maybe_free_cell(c);
+  }
 }
 
 MnWord mn_task_count(MnWord kind_tagged) {

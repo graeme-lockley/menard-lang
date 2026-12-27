@@ -26,6 +26,12 @@ export type InterpWaitCell = {
   closed: boolean;
   /** Owner has released the cell (CONC-15). */
   released: boolean;
+  /** Internal sleep cell: release once its wait completes/cancels. */
+  autoRelease: boolean;
+  waiters: number;
+  timers: number;
+  ioRefs: number;
+  waitRefs: number;
   waitersHead: InterpTask | null;
   waitersTail: InterpTask | null;
 };
@@ -86,6 +92,7 @@ let nextId = 1;
 let nextCellId = 1;
 let all: InterpTask[] = [];
 let allCells: InterpWaitCell[] = [];
+let freeCells: InterpWaitCell[] = [];
 let current: InterpTask | null = null;
 let runnable: InterpTask[] = [];
 /** Virtual monotonic clock (ms). Advances to the next deadline when idle. */
@@ -118,14 +125,31 @@ export function taskSetActiveStack(stack: unknown[] | null): void {
 }
 
 function allocCell(): InterpWaitCell {
-  const c: InterpWaitCell = {
-    id: nextCellId++,
-    notified: false,
-    closed: false,
-    released: false,
-    waitersHead: null,
-    waitersTail: null,
-  };
+  const c: InterpWaitCell =
+    freeCells.pop() ?? {
+      id: 0,
+      notified: false,
+      closed: false,
+      released: false,
+      autoRelease: false,
+      waiters: 0,
+      timers: 0,
+      ioRefs: 0,
+      waitRefs: 0,
+      waitersHead: null,
+      waitersTail: null,
+    };
+  c.id = nextCellId++;
+  c.notified = false;
+  c.closed = false;
+  c.released = false;
+  c.autoRelease = false;
+  c.waiters = 0;
+  c.timers = 0;
+  c.ioRefs = 0;
+  c.waitRefs = 0;
+  c.waitersHead = null;
+  c.waitersTail = null;
   allCells.push(c);
   return c;
 }
@@ -134,7 +158,31 @@ function findCell(id: number): InterpWaitCell | null {
   return allCells.find((c) => c.id === id) ?? null;
 }
 
+function maybeFreeCell(c: InterpWaitCell): void {
+  if (
+    !c.released ||
+    c.waiters > 0 ||
+    c.timers > 0 ||
+    c.ioRefs > 0 ||
+    c.waitRefs > 0
+  ) {
+    return;
+  }
+  const i = allCells.indexOf(c);
+  if (i >= 0) {
+    allCells[i] = allCells[allCells.length - 1]!;
+    allCells.pop();
+  }
+  freeCells.push(c);
+}
+
+function cellReleaseInternal(c: InterpWaitCell): void {
+  c.released = true;
+  maybeFreeCell(c);
+}
+
 function waiterEnqueue(c: InterpWaitCell, t: InterpTask): void {
+  c.waiters++;
   t.waitNext = null;
   if (c.waitersTail === null) {
     c.waitersHead = c.waitersTail = t;
@@ -151,6 +199,7 @@ function waiterUnlink(c: InterpWaitCell, t: InterpTask): void {
       if (prev === null) c.waitersHead = t.waitNext;
       else prev.waitNext = t.waitNext;
       if (c.waitersTail === t) c.waitersTail = prev;
+      if (c.waiters > 0) c.waiters--;
       t.waitNext = null;
       return;
     }
@@ -281,26 +330,41 @@ function wakeOneWaiter(w: InterpTask): void {
 }
 
 function timerDisarmTask(t: InterpTask): void {
+  const removed = timers.filter((tm) => tm.alive && tm.task === t);
+  if (removed.length === 0) return;
   timers = timers.filter((tm) => !(tm.alive && tm.task === t));
+  for (const tm of removed) {
+    tm.alive = false;
+    if (tm.cell.timers > 0) tm.cell.timers--;
+    maybeFreeCell(tm.cell);
+  }
 }
 
 function timerArm(t: InterpTask, c: InterpWaitCell, deadline: bigint): void {
   timerDisarmTask(t);
   timers.push({ deadline, task: t, cell: c, alive: true });
+  c.timers++;
   timers.sort((a, b) => (a.deadline < b.deadline ? -1 : a.deadline > b.deadline ? 1 : 0));
 }
 
 function timersFireDue(): void {
   while (timers.length > 0 && timers[0]!.alive && timers[0]!.deadline <= monoMs) {
     const fired = timers.shift()!;
+    fired.alive = false;
     const t = fired.task;
     const c = fired.cell;
-    if (t.waitingOn !== c) continue;
+    if (c.timers > 0) c.timers--;
+    if (t.waitingOn !== c) {
+      maybeFreeCell(c);
+      continue;
+    }
     waiterUnlink(c, t);
     t.waitingOn = null;
     t.waitTimedOut = true;
     t.resumeValue = vVariant("Err", [vInt(1n)]);
+    if (c.autoRelease) c.released = true;
     if (!t.isMain) enqueue(t);
+    maybeFreeCell(c);
   }
 }
 
@@ -327,8 +391,10 @@ function notifyCell(c: InterpWaitCell): void {
     const w = c.waitersHead;
     c.waitersHead = w.waitNext;
     if (c.waitersHead === null) c.waitersTail = null;
+    if (c.waiters > 0) c.waiters--;
     c.notified = false; /* consumed by woken waiter */
     wakeOneWaiter(w);
+    maybeFreeCell(c);
   }
 }
 
@@ -340,8 +406,10 @@ function notifyAllCell(c: InterpWaitCell): void {
     const w = c.waitersHead;
     c.waitersHead = w.waitNext;
     if (c.waitersHead === null) c.waitersTail = null;
+    if (c.waiters > 0) c.waiters--;
     wakeOneWaiter(w);
   }
+  maybeFreeCell(c);
 }
 
 function runDefersLeave(t: InterpTask, host: Host): void {
@@ -477,7 +545,7 @@ function pump(host: Host): void {
 }
 
 /** Returns Ok/Err Result value, or parks (throws TaskPark). */
-function waitOnCell(c: InterpWaitCell, host: Host): Value {
+function waitOnCellCore(c: InterpWaitCell, host: Host): Value {
   const self = current!;
   if (self.cancelRequested || self.status === "cancelled") {
     return vVariant("Err", [vUnit()]);
@@ -521,8 +589,18 @@ function waitOnCell(c: InterpWaitCell, host: Host): Value {
   return vVariant("Ok", [vUnit()]);
 }
 
+function waitOnCell(c: InterpWaitCell, host: Host): Value {
+  c.waitRefs++;
+  try {
+    return waitOnCellCore(c, host);
+  } finally {
+    if (c.waitRefs > 0) c.waitRefs--;
+    maybeFreeCell(c);
+  }
+}
+
 /** Ok / Err(0)=cancel / Err(1)=timeout. */
-function waitOnCellUntil(c: InterpWaitCell, deadline: bigint, host: Host): Value {
+function waitOnCellUntilCore(c: InterpWaitCell, deadline: bigint, host: Host): Value {
   const self = current!;
   self.waitTimedOut = false;
   if (self.cancelRequested || self.status === "cancelled") {
@@ -582,6 +660,16 @@ function waitOnCellUntil(c: InterpWaitCell, deadline: bigint, host: Host): Value
   timerArm(self, c, deadline);
   parkCurrent(vVariant("Ok", [vUnit()]));
   return vVariant("Ok", [vUnit()]);
+}
+
+function waitOnCellUntil(c: InterpWaitCell, deadline: bigint, host: Host): Value {
+  c.waitRefs++;
+  try {
+    return waitOnCellUntilCore(c, deadline, host);
+  } finally {
+    if (c.waitRefs > 0) c.waitRefs--;
+    maybeFreeCell(c);
+  }
 }
 
 export function taskSpawn(thunk: Value): Value {
@@ -659,14 +747,14 @@ export function taskWaitNew(): Value {
 export function taskWait(cellId: bigint, host: Host): Value {
   taskEnsureMain();
   const c = findCell(Number(cellId));
-  if (!c) throw new Error("mn_task_wait: bad cell");
+  if (!c || c.released) throw new Error("mn_task_wait: bad cell");
   return waitOnCell(c, host);
 }
 
 export function taskWaitUntil(cellId: bigint, deadline: bigint, host: Host): Value {
   taskEnsureMain();
   const c = findCell(Number(cellId));
-  if (!c) throw new Error("mn_task_wait_until: bad cell");
+  if (!c || c.released) throw new Error("mn_task_wait_until: bad cell");
   return waitOnCellUntil(c, deadline, host);
 }
 
@@ -675,8 +763,11 @@ export function taskSleepMs(ms: bigint, host: Host): Value {
   let m = ms;
   if (m < 0n) m = 0n;
   const c = allocCell();
+  c.autoRelease = true;
   const deadline = monoMs + m;
   const r = waitOnCellUntil(c, deadline, host);
+  /* Main/non-parking path returns here; parked wake/cancel released already. */
+  cellReleaseInternal(c);
   if (r.tag === "variant" && r.ctor === "Err") {
     const payload = r.payloads[0];
     if (payload && payload.tag === "int" && payload.value === 0n) {
@@ -850,6 +941,8 @@ export function taskCancel(id: bigint, host: Host): Value {
     waiterUnlink(c, t);
     t.waitingOn = null;
     timerDisarmTask(t);
+    if (c.autoRelease) c.released = true;
+    maybeFreeCell(c);
     /* Soft cancel: resume wait with Err; do not consume sticky notify.
      * Err(0) so wait_until can distinguish cancel from timeout. */
     t.resumeValue = vVariant("Err", [vInt(0n)]);
@@ -931,7 +1024,7 @@ export function taskStatus(id: bigint): Value {
 export function taskCellRelease(id: bigint): Value {
   taskEnsureMain();
   const c = findCell(Number(id));
-  if (c) c.released = true;
+  if (c) cellReleaseInternal(c);
   return vUnit();
 }
 
@@ -952,6 +1045,7 @@ export function taskResetForTests(): void {
   nextCellId = 1;
   all = [];
   allCells = [];
+  freeCells = [];
   current = null;
   runnable = [];
   timers = [];

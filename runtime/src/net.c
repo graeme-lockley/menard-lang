@@ -105,6 +105,7 @@ static void clear_wait_cell(int cell_id) {
   for (int i = 0; i < MAX_NET_WAITERS; i++) {
     if (waiters[i].alive && waiters[i].cell_id == cell_id) {
       waiters[i].alive = 0;
+      mn_task_cell_io_unref(cell_id);
     }
   }
 }
@@ -157,6 +158,7 @@ int mn_net_poll(int timeout_ms) {
     int i = map[j];
     int cell = waiters[i].cell_id;
     waiters[i].alive = 0;
+    mn_task_cell_io_unref(cell);
     /* Do not mn_task_notify: that nested-pumps while the main wait loop
      * is inside idle_block, draining woken tasks before it can see them
      * and spuriously panicking "main stuck". */
@@ -176,8 +178,10 @@ MnWord mn_park_fd(int fd, short events, int64_t deadline_mono) {
   MnWord cell = mn_task_wait_new();
   int cid = (int)mn_word_to_int(cell);
   if (register_wait(fd, events, cid) != 0) {
+    mn_task_cell_release(cell);
     return io_other(ENOMEM);
   }
+  mn_task_cell_io_ref(cid);
   MnWord w;
   if (deadline_mono < 0) {
     w = mn_task_wait(cell);
@@ -185,6 +189,7 @@ MnWord mn_park_fd(int fd, short events, int64_t deadline_mono) {
     w = mn_task_wait_until(cell, mn_int_to_word(deadline_mono));
   }
   clear_wait_cell(cid);
+  mn_task_cell_release(cell);
   if (!wait_is_err(w)) {
     return MN_EMPTY;
   }

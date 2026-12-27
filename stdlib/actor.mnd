@@ -61,13 +61,13 @@ let mb-enqueue[a](mb: Mailbox a, msg: a) -> Unit =
 ; Pop from the front, rotating the back list when needed.
 let try-dequeue[a](mb: Mailbox a) -> Maybe a =
   match (mb)
-    | Mailbox(front, back, _, space, count, _, _) ->
+    | Mailbox(front, back, _, space, count, _, alive) ->
       match (deref(front))
         | h :: t ->
           {
             set!(front, t)
             set!(count, deref(count) - 1)
-            Sched.notify(space)
+            if (deref(alive)) -> Sched.notify(space)
             Some(h)
           }
         | [] ->
@@ -82,7 +82,7 @@ let try-dequeue[a](mb: Mailbox a) -> Maybe a =
                 set!(front, t)
                 set!(back, [])
                 set!(count, deref(count) - 1)
-                Sched.notify(space)
+                if (deref(alive)) -> Sched.notify(space)
                 Some(h)
               }
 
@@ -211,11 +211,16 @@ pub let send-timeout[a](mb: Mailbox a, msg: a, ms: Int) -> Result Unit ActorErro
 pub let close[a](mb: Mailbox a) -> Unit =
   match (mb)
     | Mailbox(_, _, cell, space, _, _, alive) ->
-      {
-        set!(alive, false)
-        Sched.notify-all(cell)
-        Sched.notify-all(space)
-      }
+      if (deref(alive)) ->
+        {
+          set!(alive, false)
+          Sched.notify-all(cell)
+          Sched.notify-all(space)
+          Sched.release-cell(cell)
+          Sched.release-cell(space)
+        }
+
+; Let parked waiters leave before the cell table entry is freed.
 
 ; task-id is the cooperative task id; scope is the nursery for escalate (or empty).
 ; pending holds reply-close hooks for in-flight Actor.call (CONC-05).
@@ -371,7 +376,7 @@ pub type Ask[req, res] =
 ; Drop queued Ask messages whose reply mailbox is `reply` (caller cancel).
 let drop-ask-for-reply[req, res](mb: Mailbox (Ask req res), reply: Mailbox (Result res ActorError)) -> Unit =
   match (mb)
-    | Mailbox(front, back, _, space, count, _, _) ->
+    | Mailbox(front, back, _, space, count, _, alive) ->
       {
         let keep =
           fn (msg) =
@@ -385,7 +390,7 @@ let drop-ask-for-reply[req, res](mb: Mailbox (Ask req res), reply: Mailbox (Resu
         set!(front, f1)
         set!(back, b1)
         set!(count, deref(count) - removed)
-        if (removed > 0) -> Sched.notify(space)
+        if (removed > 0 && deref(alive)) -> Sched.notify(space)
       }
 
 ; Typed request/response; protocols need no reply Pid fields.
