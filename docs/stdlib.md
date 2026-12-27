@@ -28,6 +28,44 @@ Every library module declares one tier in its header comment:
 `Result`-returning network call returns `Err(Unsupported)` and close operations
 are inert no-ops. `std/supervisor` is experimental but not native-only.
 
+## Collections: Elm parity and deliberate divergences
+
+Elm is the reference for the collection API: `List`, `String`, `Map` (`Dict`),
+`Set`, `Maybe`, and `Result` share names and shapes where it fills a real gap.
+The Build F comparison, now filled:
+
+| Elm module | Menard before LIB-07 | Added by LIB-07 |
+| --- | --- | --- |
+| `List` | `map`, `filter`, `fold` (left), `filter-map`, `indexed-map`, `partition`, `intersperse`, `sort`, `sort-by`, `zip`, `unzip`, `take`, `drop`, `concat`, `flat-map`, `any`, `all`, `member`, `find`, `sum`, `product`, `minimum`, `maximum`, `range`, `repeat`, `reverse`, `append`, `nth`, `head`, `tail`, `singleton` | `foldr`, `map2`–`map5`, `take-while`, `drop-while`, `scanl`, `chunks`, `unique`, `group-by`, `count`, `find-index`, `zip-with` |
+| `String` | `length`, `byte`, `slice`, `concat`, `from-char`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim*`, `index-of*`, `split*`, `join`, `lines`, `words`, `from-int` | `reverse`, `pad`, `pad-left`, `pad-right`, `indexes`, `to-upper`, `to-lower`; `chars`/`from-chars` are LIB-03; `to-float`/`from-float` are LIB-01 |
+| `Dict` (`Map`) | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` | `update`, `partition`, `union`, `intersect`, `diff`, `foldr` |
+| `Set` | LIB-02: `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` | `foldr`, `partition` |
+| `Maybe` | `map`, `and-then`, `map2` | `map3`–`map5`; `??` is the `withDefault` form |
+| `Result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` | `map3`–`map5`; `??` is the `withDefault` form |
+| `Basics` | `id`, `always`, `not`, `min`, `max`, `abs`, `clamp` | No addition; `Int`/`Float` own numeric functions. Recorded as a deliberate divergence. |
+
+### Deliberate divergences
+
+- **No `List.sortWith` — not added.** Menard has one derived order from
+  `compare`; use `List.sort-by(key, xs)` with a derived key, never a
+  caller-supplied comparator. This keeps ordering deterministic (§2.11.O).
+- **No `Array` — not added.** A contiguous mutable array is a non-goal; lists,
+  maps, sets, and `StringBuffer` cover the collection needs without a new type
+  or runtime/GC surface.
+- **No `Basics` additions.** `Int` and `Float` own numeric functions; `Basics`
+  keeps `id`, `always`, `not`, `min`, `max`, `abs`, `clamp`.
+- **`??` is the `withDefault` form.** For both `Maybe` and `Result`, `m ?? d`
+  supplies the fallback (`Err` payload dropped); `?` propagates a missing
+  `Maybe`/`Err` from a matching function.
+
+Key order and text policy: `Map` and `Set` iterate in language `compare` key
+order, so their `union`, `intersect`, `diff`, `partition`, and `foldr` are
+deterministic. `String.reverse` and padding are code-point-based over UTF-8
+scalars (invalid sequences become U+FFFD through `chars-replacing`);
+`String.indexes` and all `String` indexes are byte offsets, and `to-upper`/
+`to-lower` map ASCII bytes only while preserving non-ASCII UTF-8 bytes.
+
+
 ## Basics
 
 In scope without an import.
@@ -51,6 +89,9 @@ In scope without an import.
 | `map(f, m)` | Apply `f` to a `Some`. `m \|> Maybe.map(f)`. |
 | `and-then(f, m)` | Replace a `Some` with the `Maybe` that `f` returns. |
 | `map2(f, ma, mb)` | Apply `f` when both are `Some`. `mb \|> Maybe.map2(f, ma)`. |
+| `map3(f, ma, mb, mc)` | Apply `f` when all three are `Some`; the first `None` in argument order wins. `mc \|> Maybe.map3(f, ma, mb)`. |
+| `map4(f, ma, mb, mc, md)` | Apply `f` when all four are `Some`; the first `None` in argument order wins. `md \|> Maybe.map4(f, ma, mb, mc)`. |
+| `map5(f, ma, mb, mc, md, me)` | Apply `f` when all five are `Some`; the first `None` in argument order wins. `me \|> Maybe.map5(f, ma, mb, mc, md)`. |
 
 `xs \|> List.head() ?? 0` is the fallback. The right-hand side of `??` runs only on `None`.
 
@@ -63,6 +104,9 @@ In scope without an import.
 | `map(f, r)` | Apply `f` to an `Ok`. |
 | `and-then(f, r)` | Replace an `Ok` with the `Result` that `f` returns. |
 | `map2(f, ra, rb)` | Apply `f` when both are `Ok`. The error type is shared. |
+| `map3(f, ra, rb, rc)` | Apply `f` when all three are `Ok`. The error type is shared; the first `Err` payload in argument order wins. |
+| `map4(f, ra, rb, rc, rd)` | Apply `f` when all four are `Ok`. The error type is shared; the first `Err` payload in argument order wins. |
+| `map5(f, ra, rb, rc, rd, r5)` | Apply `f` when all five are `Ok`. The error type is shared; the first `Err` payload in argument order wins. |
 | `map-error(g, r)` | Apply `g` to an `Err`. |
 | `to-maybe(r)` | The `Ok` value, or `None`. Prefer `r ?? 0` when only a default is needed. |
 | `from-maybe(err, m)` | `Ok` of a `Some`, or `Err(err)`. `m \|> Result.from-maybe(err)`. |
@@ -108,6 +152,20 @@ In scope without an import.
 | `flat-map(f, xs)` | The lists returned by `f`, joined. |
 | `take(n, xs)` | The first `n` elements. |
 | `drop(n, xs)` | `xs` without its first `n` elements. |
+| `foldr(f, acc, xs)` | `f` from the right, starting at `acc`; `f` is `(element, acc) -> acc`. `foldr(f, acc, [a, b])` is `f(a, f(b, acc))`. |
+| `map2(f, ys, xs)` | Apply `f(x, y)` to corresponding elements until either list ends; `xs` is first callback argument. `xs \|> List.map2(f, ys)`. |
+| `map3(f, ys, zs, xs)` | Apply `f(x, y, z)` to corresponding elements until the shortest list ends. `xs \|> List.map3(f, ys, zs)`. |
+| `map4(f, ys, zs, ws, xs)` | Apply `f(x, y, z, w)` to corresponding elements until the shortest list ends. `xs \|> List.map4(f, ys, zs, ws)`. |
+| `map5(f, ys, zs, ws, vs, xs)` | Apply `f(x, y, z, w, v)` to corresponding elements until the shortest list ends. `xs \|> List.map5(f, ys, zs, ws, vs)`. |
+| `take-while(f, xs)` | The longest prefix for which `f` is true. |
+| `drop-while(f, xs)` | `xs` after the longest prefix for which `f` is true. |
+| `scanl(f, acc, xs)` | Successive left folds starting at `acc`, including `acc`. `scanl(f, 0, [1, 2]) = [0, 1, 3]`. |
+| `chunks(n, xs)` | Consecutive groups of at most `n` elements; a non-positive `n` gives `[]`. |
+| `unique(xs)` | Elements with duplicates removed, keeping first occurrences in order; equality is `==`. |
+| `group-by(f, xs)` | Elements grouped by `f(x)` in first-key-appearance order, preserving element order within each group; keys compare with `==`. |
+| `count(f, xs)` | How many elements satisfy `f`. |
+| `find-index(f, xs)` | The zero-based index of the first match, or `None`. |
+| `zip-with(f, ys, xs)` | Combine corresponding elements with `f(x, y)` until either list ends. `xs \|> List.zip-with(f, ys)`. |
 
 ## Map
 
@@ -140,6 +198,14 @@ rejected as keys at compile time.
 | `fold(f, acc, m)` | `f` over the entries in key order. `f` is `(acc, key * value) -> acc`. |
 | `remove(k, m)` | `m` without `k`. |
 | `merge(overlay, base)` | `base`, then `overlay`. Overlap keeps `overlay`. `base \|> Map.merge(overlay)`. |
+| `update(k, f, m)` | Apply `f: (Maybe v) -> Maybe v` to the value at `k`; `Some` sets it and `None` removes it. `m \|> Map.update(k, f)`. |
+| `partition(f, m)` | Passing and failing maps, both in key order. `f` is `(key, value) -> Bool`. |
+| `union(other, m)` | Entries of `m` and `other`; on overlap the primary (piped) `m` keeps its value. `m \|> Map.union(other)`. |
+| `intersect(other, m)` | Entries whose keys are in both, with values from `m`. `m \|> Map.intersect(other)`. |
+| `diff(other, m)` | Entries of `m` whose keys are not in `other`, with values from `m`. `m \|> Map.diff(other)`. |
+| `foldr(f, acc, m)` | `f` over entries from the last key to the first, starting at `acc`; `f` is `(acc, key * value) -> acc`, matching `fold`. |
+
+`update`, `partition`, `union`, `intersect`, `diff`, and `foldr` keep `Map`'s `compare` key order. `Map.union(other, m)` keeps `m`'s value on overlap, while `intersect` and `diff` take values from the piped `m`.
 
 ## Set
 

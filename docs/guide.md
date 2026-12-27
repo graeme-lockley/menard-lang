@@ -442,6 +442,13 @@ xs |> List.append([4, 5])
 right: start with `xs`, then append these. `show([1, 2, 3])` and
 `println([1, 2, 3])` both write `[1, 2, 3]`.
 
+`List.foldr` folds right-associatively from the end, `List.map2`–`List.map5`
+combine corresponding elements until the shortest list ends, `List.group-by`
+groups elements in first-key-appearance order, and `List.scanl` emits every
+running fold including the initial accumulator. `take-while`/`drop-while`,
+`chunks`, `unique`, `count`, `find-index`, and `zip-with` complete the Elm
+surface; see the [stdlib collection table](stdlib.md#collections-elm-parity-and-deliberate-divergences).
+
 ### Maps
 
 `std/map` is a persistent map. Keys are ordered, and iteration follows that
@@ -457,6 +464,11 @@ ages |> Map.merge(Map.singleton("ada", 37))
 
 `Map.merge(overlay, base)` keeps `overlay` where the keys overlap. A map
 literal is the same idea written in place. Later entries win.
+
+`Map.update(k, f, m)` applies `f` to the current `Maybe` value, setting the
+key on `Some` and removing it on `None`. `m |> Map.union(other)` keeps the
+primary (piped) map's value on overlap, `intersect` and `diff` take values from
+the piped map, and `partition`/`foldr` preserve deterministic key order.
 
 ```menard-fragment
 let ages = { "ada" => 36, "bea" => 41 }
@@ -481,6 +493,9 @@ let unique(xs: List Str) -> List Str =
 Use `to-list` for a plain `List a`. A set's derived `show` has one defined
 spelling, `Set({"a" => (), "b" => ()})`, with entries in key order.
 
+`Set.partition(f, s)` returns the passing and failing sets in key order, and
+`Set.foldr(f, acc, s)` folds from the last key to the first.
+
 ### Strings and characters
 
 `std/string` works on bytes by default. `length`, `byte`, `slice`, and byte
@@ -491,6 +506,13 @@ s |> String.drop(2) |> String.trim()
 s |> String.contains("ell")
 String.words("a  b\nc")
 ```
+
+`String.reverse` and `pad-left`/`pad-right`/`pad` are code-point-based over
+UTF-8 scalars: invalid UTF-8 becomes U+FFFD through `chars-replacing`, padding
+counts scalars, and `pad` puts the floor half on the left and the odd extra on
+the right. `String.indexes` returns every byte offset, including overlapping
+matches. `String.to-upper`/`String.to-lower` are **ASCII-only** byte mappings
+and preserve non-ASCII UTF-8 bytes unchanged.
 
 A `Str` may hold invalid UTF-8 or NUL, and it is never normalised. To work with
 Unicode scalar values, use `String.chars`, which validates UTF-8 and returns
@@ -547,6 +569,11 @@ scalar; `Char.to-code(c)` returns its code point and `Char.from-code(n)` gives
 U+10FFFF. Case mapping does not consult Unicode tables:
 `Char.to-upper('\u{E9}') == '\u{E9}'` (it returns `'é'`, not `'É'`) until a
 Unicode module exists. See [`std/char`](stdlib.md#char).
+
+`Maybe.map3`–`Maybe.map5` and `Result.map3`–`Result.map5` extend the existing
+`map2` shape: callback first, then values in argument order, returning the first
+`None` or `Err` in argument order. In both modules, `??` is the `withDefault`
+form (`m ?? fallback`).
 
 ### Paths, JSON, and time
 

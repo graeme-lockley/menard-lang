@@ -81,6 +81,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-31 — Collection API fills to Elm parity and deliberate divergences (LIB-07)](#d-2026-12-31-lib-07)
 - [2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)](#d-2026-12-31-lib-09)
 - [2026-12-31 — JSON encoding is fallible and JSON floats use canonical text (LIB-05)](#d-2026-12-31-lib-05)
 - [2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)](#d-2026-12-30-lib-03)
@@ -273,6 +274,83 @@ would fail the proof and drift immediately.
   public `std/task` API; `tests/`, `src/`, and `stdlib/` remain allowed.
 - `tests/unit/host/stability-lint.test.ts` locks the markers, tier sync, docs
   promises, native-only boundary, internal-import refusal, and build wiring.
+
+---
+
+<a id="d-2026-12-31-lib-07" name="d-2026-12-31-lib-07"></a>
+
+## 2026-12-31 — Collection API fills to Elm parity and deliberate divergences (LIB-07)
+
+**Status:** current
+
+### The decision
+
+The collection modules adopt the Elm surface where it fills a real gap:
+`List` gains `foldr`, `map2`–`map5`, `take-while`, `drop-while`, `scanl`,
+`chunks`, `unique`, `group-by`, `count`, `find-index`, and `zip-with`; `Map`
+gains `update`, `partition`, `union`, `intersect`, `diff`, and `foldr`; `Set`
+gains `foldr` and `partition`; `String` gains code-point-based `reverse`,
+`pad`/`pad-left`/`pad-right`, `indexes`, and ASCII-only `to-upper`/`to-lower`;
+and `Maybe`/`Result` gain `map3`–`map5` with callback-first ordering and
+left-to-right first `None`/`Err` propagation. Every addition is ordinary
+Menard over the existing interfaces, collection-last (except cells and paths),
+documented, and covered by doctests and corpus proof.
+
+Two named divergences stay deliberate: `List.sortWith` is **not added** because
+Menard has one derived order from `compare`; callers use `List.sort-by` with a
+derived order and never supply a comparator, preserving determinism (§2.11.O).
+`Array` is **not added** because it is a non-goal; lists, maps, sets, and
+`StringBuffer` cover the collection needs without a new runtime/GC surface.
+`Basics` gains nothing because `Int` and `Float` own numeric functions. `??`
+remains the `withDefault` form for `Maybe` and `Result`.
+
+`Map` and `Set` operations rebuild through `keys`, `set`, and `lookup`, so key
+order stays language `compare` order and never leaks a caller comparator.
+`Map.union(other, m)` keeps the primary piped map `m` on overlap, distinct from
+`Map.merge(overlay, base)`; `intersect` and `diff` take values from `m`.
+`String.reverse` and padding are code-point-based under LIB-03's UTF-8 policy
+(invalid maximal subparts become U+FFFD), `String.indexes` returns byte offsets
+including overlaps, and ASCII case mapping preserves every non-ASCII byte.
+
+### Why
+
+Programs ported from Elm or written in its idiom expect these names, and the
+missing functions forced hand-rolled folds, zipped maps, scans, grouping,
+membership updates, and padding in user and library code. Pure Menard over the
+existing public interfaces keeps the interpreter and native build on the same
+source, adds no runtime/ABI or compiler intrinsic, and lets `Map`/`Set` ordering
+stay deterministic. Rejecting `sortWith` preserves the derived-order rule;
+rejecting `Array` avoids a new type and collector surface for no collection gap.
+
+### Rejected
+
+- **Adding `List.sortWith`:** a caller-supplied comparator breaks the single
+  derived-order rule and determinism (§2.11.O); `List.sort-by` with a derived
+  key is the only ordering API.
+- **Adding an `Array` module:** a contiguous representation would add a type and
+  runtime/GC surface for a non-goal.
+- **Adding numeric `Basics` helpers:** `Int` and `Float` own numeric functions.
+- **Implementing `String.reverse` byte-wise:** byte reversal corrupts multi-byte
+  UTF-8; LIB-03's `chars-replacing`/`from-chars` gives code-point reversal with
+  U+FFFD for invalid subparts.
+- **Using `Map` keys for `group-by` and `unique`:** that would require orderable
+  keys and lose first-appearance/input order; `==` over a key list preserves
+  order and admits any key type.
+- **Putting `Map.union` in `Map.merge` priority:** the piped primary map `m`
+  keeps its values, pinned by doctests and docs so the two APIs are unambiguous.
+- **Adding runtime intrinsics or a new module:** ordinary Menard keeps both
+  hosts identical and avoids runtime/ABI and fixed-point surface changes.
+
+### Consequences
+
+- The six stdlib modules export the fills with contiguous doc comments and
+  `@test` lines; `docs/stdlib.md` rows, its Elm comparison and deliberate
+  divergences note, `docs/guide.md`, and spec §2.8.3 move with them.
+- Existing callers are unaffected; no runtime ABI, compiler intrinsic, or host
+  interpreter change is involved.
+- Proof lives in `tests/corpus/lib07-collections.mnd`,
+  `tests/unit/repo/lib07-docs.test.ts`, updated `tests/unit/repo/set-docs.test.ts`,
+  and the module doctests (`./mn test stdlib/<module>.mnd`).
 
 ---
 

@@ -1446,16 +1446,16 @@ close operations are inert.
 |---|---|---|
 | `std/basics` | `@stable` | `id`, `always`, `not`, `min`, `max`, `abs`, `clamp` (implicit) |
 | `std/tuple` | `@stable` | `map-fst`, `map-snd`, `map-both` over `a * b` |
-| `std/list` | `@stable` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop` |
-| `std/map` | `@stable` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
+| `std/list` | `@stable` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop`, `foldr`, `map2`, `map3`, `map4`, `map5`, `take-while`, `drop-while`, `scanl`, `chunks`, `unique`, `group-by`, `count`, `find-index`, `zip-with` |
+| `std/map` | `@stable` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge`, `update`, `partition`, `union`, `intersect`, `diff`, `foldr` |
 | `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map`, `foldr`, `partition` |
 | `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words`, `reverse`, `pad-left`, `pad-right`, `pad`, `indexes`, `to-upper`, `to-lower` |
 | `std/char` | `@stable` | `to-code`, `from-code`, `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
 | `std/int` | `@stable` | `from-str`, `to-float` |
 | `std/float` | `@stable` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
 | `std/string-buffer` | `@stable` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |
-| `std/result` | `@stable` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` |
-| `std/maybe` | `@stable` | `map`, `and-then`, `map2` |
+| `std/result` | `@stable` | `map`, `and-then`, `map2`, `map3`, `map4`, `map5`, `map-error`, `to-maybe`, `from-maybe` |
+| `std/maybe` | `@stable` | `map`, `and-then`, `map2`, `map3`, `map4`, `map5` |
 | `std/io` | `@stable` | the host-seam standard streams and file reads/writes (§2.15) |
 | `std/fs` | `@stable` | path predicates and rename (§2.15 host-seam wrapper) |
 | `std/time` | `@stable` | clock and Menard calendar helpers (§2.15 host-seam wrapper) |
