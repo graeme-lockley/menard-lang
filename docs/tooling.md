@@ -25,6 +25,31 @@ make fmt-check                     # CI target over src/, stdlib/, examples/, te
 Canonical style: [formatting.md](formatting.md). The host CLI
 (`menard fmt`) accepts the same flags.
 
+## Standard-library stability tiers
+
+```bash
+make stability-lint                 # tier headers, docs/spec sync, internal imports
+bun run tools/stability-lint.ts     # same check without make
+```
+
+Every `stdlib/*.mnd` module except colocated `*.test.mnd` files declares one
+tier in its header, and `tools/stability-lint.ts` embeds the single tier map
+that those headers, [`stdlib.md`](stdlib.md#stability-tiers) and specification
+§2.8.3 must agree with:
+
+- `@stable` — the signature and behaviour are promised.
+- `@experimental` — the surface may change; `std/net` (including TLS), `std/http`
+  and `std/rest` are additionally native-only, returning `Err(Unsupported)`
+  from result operations under `mn inter`. `std/supervisor` is experimental but
+  not native-only.
+- `@internal` — no promise; `std/sched` is not for user code. Only `stdlib/`,
+  `src/` and `tests/` may import it; any other `.mnd` file is refused by the
+  lint.
+
+The lint fails on a missing, duplicate or mismatched tier marker, a missing or
+wrong `@module` header, drift in the docs or spec tables, or a user-code
+`@internal` import. `make test` and the CI host job run it automatically.
+
 ## Diagnostics
 
 Prefer `mn check --json` for structured errors — see [diagnostics.md](diagnostics.md)

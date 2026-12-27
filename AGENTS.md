@@ -18,7 +18,16 @@ Bootstrap host dependencies once with `(cd host && bun install --frozen-lockfile
 | `mn test` | Run `@test` lines in the named file or the current directory (needs `./mn`) |
 | `mn fmt --check` | Fail with a diff when a `.mnd` file is not canonical |
 | `make docs-check` | Run every docs sync and snippet test via the host CLI, with no `./mn` |
+| `make stability-lint` | Check stdlib tier markers, docs/spec sync, and no user `@internal` imports |
 | `mn doc --check` | **Pending TOOL-05** (`mn doc`, card 6c309bcb); not in `mn --help` today |
+
+Every stdlib module header declares one tier: `@stable` (signature and
+behaviour promised), `@experimental` (may change), or `@internal` (no promise;
+user code may not import it). `tools/stability-lint.ts` is the tier map single
+source of truth; `make stability-lint` checks the markers, `docs/stdlib.md`
+and spec §2.8.3, and refuses internal imports outside `stdlib/`, `src/` and
+`tests/`. `std/net`, `std/http` and `std/rest` are native-only; under `mn
+inter` their result operations return `Err(Net.Unsupported)`.
 
 ## Top traps
 

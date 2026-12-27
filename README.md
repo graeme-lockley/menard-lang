@@ -52,6 +52,7 @@ make memory-checks   # collector bound and StringBuffer reclaim
 make typecheck       # tsc --noEmit
 make fmt-check       # mn fmt --check over src/, stdlib/, examples/, tests/
 make decisions-nav-check  # docs/decisions.md navigation agrees with its entries
+make stability-lint  # stdlib tier markers, docs sync, and no user @internal imports
 make native-test     # ./mn test
 make bootstrap       # interpreter, stage0, stage1, stage2, and the fixed point
 ```
@@ -59,6 +60,14 @@ make bootstrap       # interpreter, stage0, stage1, stage2, and the fixed point
 The `bun install` line is not optional: `make ci` typechecks against
 `host/node_modules`, which is gitignored, so a fresh clone has none. `make
 typecheck` says so and names the command when the types are missing.
+
+Every stdlib module declares one stability tier in its header: `@stable`
+promises its signature and behaviour, `@experimental` may change, and
+`@internal` has no promise and cannot be imported from user code. `make
+stability-lint` checks those markers against [docs/stdlib.md](docs/stdlib.md)
+and the specification, and refuses `@internal` imports outside the compiler,
+stdlib and tests. `std/net`, `std/http` and `std/rest` are native-only; under
+`mn inter` their result operations return `Err(Unsupported)`.
 
 ```bash
 ./mn run examples/sc.mnd
