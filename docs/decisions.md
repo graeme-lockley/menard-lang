@@ -38,7 +38,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
-| types | [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text) |
+| types | [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
 | concurrency | [2026-10-24 — Build F: defer, net, HTTP, OpenSSL, bounded mailboxes](#d-2026-10-24-build-f) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
@@ -80,6 +80,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
 - [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
 - [2026-11-04 — Constructor-call canonical text for `show` (LANG-01)](#d-2026-11-04-show-text)
 - [2026-10-31 — Map keys use `compare`; AVL not HAMT (LIB-06)](#d-2026-10-31-lib-06)
@@ -114,6 +115,59 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-29-lang-11" name="d-2026-12-29-lang-11"></a>
+
+## 2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)
+
+**Status:** current
+
+### The decision
+
+Top-level functions and local functions that declare type parameters in
+brackets generalize; ordinary local `let` bindings do not (spec §2.3). A local
+`let id[a](x: a) -> a = x` carries the explicit scheme `∀a. a -> a` and
+instantiates it afresh on every use, so `id(1)` and `id("s")` may appear in the
+same function body with types `Int` and `Str`. Ordinary local
+`let f = fn (x) = x` stays monomorphic, and a `let`-bound `ref([])` is never
+generalized. Explicit-parameter local functions have no representation change:
+the declared bracket is binder metadata and the types are erased, so runtime
+values, closure layout, the ABI, and emitted bitcode are unchanged.
+
+The value restriction is recorded for any future implicit generalization: only
+syntactic values may be generalized, never calls such as `ref([])`.
+
+### Why
+
+The bracket syntax on local functions already promised polymorphism. Limiting
+generalization to bindings that declare their type parameters explicitly gives
+the promised behaviour without adding type inference: ordinary local `let`
+remains monomorphic with a clear `E_TYPE_MISMATCH` on a second use, and `ref([])`
+cannot become a polymorphic reference.
+
+### Rejected
+
+Implicit let-generalization by free variables (Hindley–Milner) is rejected as
+out of scope and unsafe for mutable references without a value restriction.
+Generalizing lambdas without explicit brackets is rejected because it would
+silently make ordinary local lets polymorphic. Generalizing non-function local
+values, including `ref(...)`, is rejected; the value restriction is deferred to
+any future implicit-generalization design rather than implemented here. A new
+local-poly runtime binder node is rejected because it would widen lowering,
+printers, and the ABI for no value-representation change.
+
+### Consequences
+
+- Both typers store local bindings as schemes: an explicit-parameter local
+  function binds its declared parameters; ordinary `let`, lambda, and pattern
+  bindings bind an empty parameter list and never generalize free variables.
+- Local references instantiate on lookup; a call to an explicit-parameter local
+  function therefore receives a fresh instance per use.
+- No new diagnostic code, runtime ABI symbol, or bitcode change.
+- Spec §0, §2.3, §2.8.4, §3.3, the guide's “Polymorphism” section, and syntax
+  §2.1 state the rule; tests in `tests/docs/local-poly.test.ts` pin it.
 
 ---
 

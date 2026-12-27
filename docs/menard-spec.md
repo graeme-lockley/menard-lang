@@ -13,7 +13,7 @@ That is the compiler's fixed point. There is one compiler, written once. It is e
 
 Menard is a language small enough to keep in one person's head, expressive enough to be pleasant to write, and able to compile itself.
 
-The frontend is the surface in [syntax.md](syntax.md). Type parameters are declared, never inferred. The syntax is closed: no macros. There is one integer type and one float type. The emitter is naive on purpose, and LLVM does the optimisation. Closures and the collector are part of the language, each behind a narrow interface. The compiler is written only in Menard. The reference interpreter runs it, and once that output is linked, the native compiler compiles the same source. `bc0 == bc1`.
+The frontend is the surface in [syntax.md](syntax.md). Type parameters are declared, never inferred: top-level and explicit-parameter local functions generalize; ordinary local lets do not. The syntax is closed: no macros. There is one integer type and one float type. The emitter is naive on purpose, and LLVM does the optimisation. Closures and the collector are part of the language, each behind a narrow interface. The compiler is written only in Menard. The reference interpreter runs it, and once that output is linked, the native compiler compiles the same source. `bc0 == bc1`.
 
 That comparison shows the two executions agree. [§2.14](#214-what-the-bootstrap-gate-proves-and-what-it-does-not) says what it does not show: a deterministically wrong compiler passes it every time. The interpreter, a separate implementation, is the correctness oracle.
 
@@ -451,9 +451,15 @@ Rules:
   (`Tree a`). A nested application is parenthesized (`List (Int * Str)`).**
   Square brackets declare; juxtaposition applies. This keeps the two readable
   at a glance.
-- **Parameters are declared, never inferred.** No let-generalization, no
-  Hindley–Milner. A definition states its parameters; a *use site* needs no
-  annotation and is solved by unification against the declared scheme.
+- **Parameters are declared, never inferred.** A definition states its
+  parameters; a *use site* needs no annotation and is solved by unification
+  against the declared scheme. The rule is: top-level and explicit-parameter local functions generalize; ordinary local lets do not. An explicit-parameter local function
+  `let f[a](x: a) -> a = x` binds the declared scheme and instantiates it on
+  each use; an ordinary local `let f = fn (x) = x` is monomorphic. There is no
+  implicit let-generalization and no Hindley–Milner inference. Any future
+  implicit generalization must obey the value restriction: only syntactic
+  values — never calls such as `ref([])` — may be generalized, so a `let`-bound
+  `(Ref T)` can never become polymorphic.
 - **Parameters range over types, not type constructors.** `[a]` is a type; there
   is no `[f]` that could be applied to an argument. No higher-kinded parameters.
 - **No type classes, no ad-hoc overloading, no effect system.** `show`, the
@@ -1375,7 +1381,9 @@ diffed — not inside a runtime primitive where it is invisible.
 remove instantiation: to type `map(f, xs)` where
 `map : ((a) -> b) -> (List a) -> List b`, the checker must solve for
 `a` and `b` at the use site. This is unification of a declared scheme against
-argument types — finite, local, and needing no generalization step. Crucially it
+argument types — finite, local, and needing no implicit generalization step.
+Explicit-parameter local functions carry their declared scheme and instantiate
+the same way at each use. Crucially it
 is a **typer-only** cost: the backend compiles each polymorphic body **once**
 (§2.6), so there is no monomorphization, no code duplication, and no
 compile-time blow-up. Uniform one-word values plus a tag-based collector are what
@@ -2487,9 +2495,11 @@ and report the same diagnostic code at the same primary span; the negative corpu
 - Local inference for `let` and lambdas; declared signatures at top level.
 - **Instantiation, not inference.** Type parameters are declared (§2.3); use
   sites are solved by unification of the declared scheme against argument types.
-  No generalization step, no let-polymorphism, and therefore **no value
-  restriction problem** — a `let`-bound `(Ref T)` can never become polymorphic,
-  because polymorphism only ever enters at a declared top-level `defn`.
+  Top-level and explicit-parameter local functions generalize; ordinary local
+  lets do not. There is no implicit generalization step and no Hindley–Milner
+  inference. The value restriction applies to any future implicit
+  generalization: only syntactic values may be generalized, so a `let`-bound
+  `(Ref T)` such as `ref([])` can never become polymorphic.
 - **No pointer maps.** The collector does not consult per-type field maps
   (§4.3), so the typer does not compute them.
 - Computes **capture analysis** for closure conversion.
