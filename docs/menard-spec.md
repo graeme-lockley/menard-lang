@@ -1448,7 +1448,7 @@ close operations are inert.
 | `std/tuple` | `@stable` | `map-fst`, `map-snd`, `map-both` over `a * b` |
 | `std/list` | `@stable` | `length`, `is-empty`, `head`, `tail`, `singleton`, `repeat`, `range`, `nth`, `append`, `reverse`, `map`, `indexed-map`, `filter`, `filter-map`, `partition`, `intersperse`, `fold`, `sum`, `product`, `minimum`, `maximum`, `zip`, `unzip`, `member`, `sort`, `sort-by`, `find`, `any`, `all`, `concat`, `flat-map`, `take`, `drop` |
 | `std/map` | `@stable` | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `is-empty`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` |
-| `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` |
+| `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map`, `foldr`, `partition` |
 | `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words` |
 | `std/char` | `@stable` | `to-code`, `from-code`, `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
 | `std/int` | `@stable` | `from-str`, `to-float` |

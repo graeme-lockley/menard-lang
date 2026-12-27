@@ -50,6 +50,8 @@ const expectedExports = [
   "filter",
   "fold",
   "map",
+  "foldr",
+  "partition",
 ];
 
 const liveExports = [

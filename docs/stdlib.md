@@ -173,6 +173,8 @@ display path for elements.
 | `from-list(xs)` | A set of the elements of `xs`. Repeated elements collapse. |
 | `filter(f, s)` | Elements for which `f` is true. |
 | `fold(f, acc, s)` | `f` over elements in key order. `f` is `(acc, element) -> acc`. |
+| `foldr(f, acc, s)` | `f` over elements from the last key to the first, starting at `acc`. `f` is `(acc, element) -> acc`, so it is right-associative in key order. |
+| `partition(f, s)` | Passing elements and failing elements, as two sets, both in key order. |
 | `map(f, s)` | `f` on each element. Duplicate results collapse. |
 
 ## Tuple

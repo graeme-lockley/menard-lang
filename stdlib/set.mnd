@@ -170,3 +170,47 @@ let map-onto[a, b](f: (a) -> b, keys: List a, acc: Map b Unit) -> Map b Unit =
 ; @test to-list(map(fn (n) = n / 2, from-list([1, 2, 3]))) => [0, 1]
 pub let map[a, b](f: (a) -> b, s: Set a) -> Set b =
   Set(map-onto(f, Map.keys(s.entries), Map.empty()))
+
+; Fold keys from right to left into acc.
+let foldr-onto[a, b](f: (b, a) -> b, keys: List a, acc: b) -> b =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t -> recur(t, f(out, k))
+
+; f folded over the elements from the right, starting at acc.
+; Elements are visited from the last key to the first while f(acc, element)
+; receives the accumulator then the element, matching fold's callback shape.
+; @test foldr(fn (acc, n) = acc * 10 + n, 0, empty()) => 0
+; @test foldr(fn (acc, n) = acc * 10 + n, 0, singleton(5)) => 5
+; @test foldr(fn (acc, n) = acc * 10 + n, 0, from-list([3, 1, 2])) => 321
+pub let foldr[a, b](f: (b, a) -> b, acc: b, s: Set a) -> b =
+  foldr-onto(f, List.reverse(Map.keys(s.entries)), acc)
+
+; Add each key passing f to pass and each failing key to fail.
+let partition-onto[a](f: (a) -> Bool, keys: List a, yes: Set a, no: Set a) -> Set a * Set a =
+  loop (rest = keys, pass = yes, fail = no)
+    match (rest)
+      | [] -> (pass, fail)
+      | k :: t ->
+        if (f(k)) -> recur(t, insert(k, pass), fail) | recur(t, pass, insert(k, fail))
+
+; The elements that pass f and those that do not, both in key order.
+; @test {
+;   match (partition(fn (n) = n > 1, empty()))
+;     | (yes, no) -> (to-list(yes), to-list(no))
+; } => ([], [])
+; @test {
+;   match (partition(fn (n) = n > 1, singleton(2)))
+;     | (yes, no) -> (to-list(yes), to-list(no))
+; } => ([2], [])
+; @test {
+;   match (partition(fn (n) = n > 1, singleton(0)))
+;     | (yes, no) -> (to-list(yes), to-list(no))
+; } => ([], [0])
+; @test {
+;   match (partition(fn (n) = n > 1, from-list([3, 1, 2])))
+;     | (yes, no) -> (to-list(yes), to-list(no))
+; } => ([2, 3], [1])
+pub let partition[a](f: (a) -> Bool, s: Set a) -> Set a * Set a =
+  partition-onto(f, Map.keys(s.entries), empty(), empty())
