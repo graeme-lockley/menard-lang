@@ -20,7 +20,7 @@ function checkJson(rel: string): { status: number | null; stdout: string; stderr
 }
 
 describe("LIB-05 API and live call sites", () => {
-  test("stdlib/json.mnd decodes numbers through Int.from-str and ??, not Int.parse or defaulting ? 0", () => {
+  test("stdlib/json.mnd decodes numbers through Int.from-str and ??, not the removed parser or a defaulting fallback", () => {
     expect(jsonSource).toContain("Int.from-str");
     expect(jsonSource).toContain("??");
     expect(jsonSource).not.toContain("Int" + "." + "parse");
