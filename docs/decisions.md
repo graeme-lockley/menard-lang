@@ -42,7 +42,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
-| docs | [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05) |
+| docs | [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02) |
 
 ## Topic index
 
@@ -116,6 +116,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### docs
 
+- [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02)
 - [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05)
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
@@ -419,6 +420,50 @@ TOOL-12's scope.
   `README.md`, `examples/sc.mnd` and `docs/migration.md` move with the API;
   `tests/unit/repo` sync tests pin the live exports, docs, README example
   and the repository-wide grep.
+
+---
+
+<a id="d-2026-12-27-doc-02" name="d-2026-12-27-doc-02"></a>
+
+## 2026-12-27 — DOC-02: conformance map and measured sizing
+
+**Status:** current
+
+### The decision
+
+Spec §7 records a measured `wc -l` snapshot at the Build F capstone commit
+`41a500a` (2026-10-24): Menard compiler 22,336, standard library 4,113, C
+runtime 6,197, TypeScript host 12,623, TypeScript tests 5,987, and top-level
+documentation 9,222, with the exact commands in §7. The speculative component
+table and its speculative totals are removed from §7; the dated
+2026-09-25 static-objects entry carries a correction pointing to §7, and the
+dated Build B seam table records the seven seam modules including `sched` and
+`net`.
+
+`docs/spec-conformance.md` maps every numbered normative spec section to an
+existing `file::test` proof and command. `tests/docs/spec-conformance.test.ts`
+keeps the map, the §1.2 and §8 claims, the §1.4 absent names, and present-tense
+spec prose locked; `tests/docs/spec-sizing.test.ts` keeps the measured sizing
+and decisions corrections locked.
+
+### Why
+
+The specification is normative, so a speculative line budget and unbacked
+conformance claims misled readers. A dated snapshot with reproducible commands
+is honest about when the counts were taken, and the proof map makes drift fail a
+test.
+
+### Rejected
+
+Silently rewriting historical estimates without recording the correction;
+asserting live line counts without a dated snapshot; inlining the conformance
+table into `menard-spec.md`; leaving the seam table at five modules while the
+lint and spec list seven.
+
+### Propagated
+
+§4, §7, `docs/spec-conformance.md`, `tests/docs/spec-sizing.test.ts`,
+`tests/docs/spec-conformance.test.ts`.
 
 ---
 
@@ -1357,9 +1402,13 @@ every host without a special binary identity.
 
 | Module class | Path rule | Allowed `extern` symbols |
 |---|---|---|
-| Seam | `stdlib/{sys,io,fs,proc,time}` | `mn_*` only (Runtime ABI) |
+| Seam | `stdlib/{sys,io,fs,proc,time,sched,net}` | `mn_*` only (Runtime ABI) |
 | FFI | path contains `/ffi/`, not under `stdlib/` | non-`mn_*` only (foreign link symbols) |
 | Everywhere else | — | no `extern` |
+
+Seam modules include `sched` and `net` (Build F; OTH-05): the authoritative seven
+are `sys`, `io`, `fs`, `proc`, `time`, `sched`, `net`, as in ADR 27 and
+[menard-spec.md](menard-spec.md) §2.7 / §2.15.
 
 `extern` remains never `pub`. Emit declares FFI symbols as LLVM prototypes
 (same `MnWord` calling convention as seam) without adding them to the Runtime
@@ -2110,8 +2159,9 @@ lowering), §2.8.1, §2.8.2 (buffer storage is heap-owned), §2.8.4, §2.10, §2
 
 Sizing moves by ~60 lines: the pool itself, written once, in the compiler. The
 interpreter needs none — it treats literals as ordinary values, which is exactly
-the invisibility rule. Totals become **~7,020 Menard / ~2,940 C / ~5,070
-TypeScript**, about 15,000.
+the invisibility rule. **Correction (DOC-02, 2026-12-27):** the speculative
+totals originally recorded here are withdrawn; see
+[menard-spec.md](menard-spec.md) §7 for the measured snapshot and commands.
 The runtime column does not grow — recognising the location bit is a branch, not a
 subsystem — and the *machine* work falls, which no line count records.
 

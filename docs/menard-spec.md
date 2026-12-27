@@ -3090,7 +3090,7 @@ menard/
 
 ## 4. The runtime
 
-Written in **C11, ~2,940 lines**, linked by `clang`. Not self-hosted, and that is
+Written in **C11, 6,197 lines** in the §7 snapshot, linked by `clang`. Not self-hosted, and that is
 legitimate — Rust links a runtime written in C and assembly. The runtime is a
 fixed external library, so adding the collector does not invalidate the fixed
 point.
@@ -3393,40 +3393,40 @@ These are the invariants the implementation watches. Each row is a way the repre
 
 ## 7. Sizing
 
-| Component | Language | Lines (approx.) |
-|---|---|---|
-| Reader, printer, spans, casing + `!` hygiene | Menard | 280 |
-| Desugar / special forms / alias expansion | Menard | 320 |
-| Typer, capture + may-collect analysis (**no pointer maps**; assigns layout kinds and static locations) | Menard | 900 |
-| Type parameters and instantiation (typer-only, §2.8.4) | Menard | 250 |
-| Derive engine: `show`, `=`, `compare`, `dump`, three predicates, parametrised | Menard | 500 |
-| Closure conversion | Menard | 300 |
-| Rooting analysis | Menard | 250 |
-| LLVM bitcode emitter (incl. §2.2 arithmetic rules and no-partial-publication) | Menard | 1,470 |
-| **Static pool**: literal collection, dedup by bytes, canonical order, descriptors | Menard | 60 |
-| Driver, CLI, diagnostics (incl. the display view, §2.3) | Menard | 350 |
-| `mn`: emit / check / build / run, argv construction, temp + rename (§2.15) | Menard | 350 |
-| Prelude: list ops, strings, `parse`, combinators, `find-on-path`, `status-exit-code` | Menard | 1,560 |
-| Standard library wrappers: `sys`, `io`, `fs`, `proc`, `IoError`/`SpawnError` mapping, retry | Menard | 430 |
-| Runtime: allocator, GC, shadow stack, interning | C11 | 1,220 |
-| Runtime: collector, layout-kind + location scanning, heap-verify (incl. the no-partial-publication assertion) | C11 | 570 |
-| Runtime: `Str`/`Char` ops and the persistent `Map` (AVL) | C11 | 750 |
-| Runtime: `StringBuffer`, growth, `to-str` cache, `take-str`, copy-on-write | C11 | 200 |
-| Runtime: fd-2 dump writer, stderr flush before panic | C11 | 40 |
-| Runtime: `posix_spawn` wrapper — two modes, status decode, error mapping | C11 | 160 |
-| Interpreter front end: reader, printer, spans, casing, diagnostics | TypeScript | 1,000 |
-| Interpreter desugar | TypeScript | 250 |
-| Interpreter typer — the same rules, without the compiler-only analyses (§3.3) | TypeScript | 1,300 |
-| Interpreter evaluator: explicit continuation stack, names resolved before evaluation, modules | TypeScript | 1,100 |
-| §2.8.2 built-ins in the interpreter (persistent `Map`, `StringBuffer`, `Str`, `Char`) | TypeScript | 900 |
-| Interpreter seam: virtual and real filesystem, `argv`, exit codes | TypeScript | 250 |
-| `dump` in the interpreter (loose policy, depth cap) | TypeScript | 120 |
-| Interpreter `spawn`, same argv/status rules, disable switch | TypeScript | 150 |
-| Test support: stub child, non-hermetic `proc/` fixtures, driver end-to-end, build-host benchmark | mixed | 260 |
+Measured at the Build F capstone commit `41a500a` on 2026-10-24 (macOS arm64,
+clang 23, Bun 1.4.2), from the repository root. The counts include every line
+in each scope — comments and blank lines included — and exclude generated
+output and build artifacts.
 
-Roughly **7,020 lines of Menard, 2,940 of C, 5,070 of TypeScript** — about 15,000
-total, plus the stub child and driver fixtures. Every line of compiler is
-Menard; the TypeScript is the interpreter and nothing else.
+| Component | Scope | Lines at `41a500a` |
+| --- | --- | --- |
+| Menard compiler | `src/**/*.mnd`, excluding `*.test.mnd` | 22,336 |
+| Menard standard library | `stdlib/**/*.mnd` | 4,113 |
+| C runtime | `runtime/**/*.c` and `runtime/**/*.h` | 6,197 |
+| TypeScript host | `host/src/**/*.ts` | 12,623 |
+| TypeScript tests | `tests/**/*.test.ts` | 5,987 |
+| Documentation | top-level `docs/*.md` | 9,222 |
+
+The four implementation rows total 45,269 lines before tests and docs. Reproduce
+the snapshot from the repository root with:
+
+```sh
+# Menard compiler (src/, excluding *.test.mnd)
+find src -type f -name '*.mnd' ! -name '*.test.mnd' -print0 | xargs -0 wc -l
+# Menard standard library
+find stdlib -type f -name '*.mnd' -print0 | xargs -0 wc -l
+# C runtime
+find runtime -type f \( -name '*.c' -o -name '*.h' \) -print0 | xargs -0 wc -l
+# TypeScript host
+find host/src -type f -name '*.ts' -print0 | xargs -0 wc -l
+# TypeScript tests
+find tests -type f -name '*.test.ts' -print0 | xargs -0 wc -l
+# Documentation (top-level docs)
+wc -l docs/*.md
+```
+
+The snapshot is a measurement, not a budget. Re-run the commands rather than
+trusting these counts as the tree changes.
 
 **Where the cost sits.** No compiler machinery here is speculative: instantiation
 is typer-only, the typer has no pointer maps, and the derive engine is one
