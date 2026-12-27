@@ -13,7 +13,7 @@ That is the compiler's fixed point. There is one compiler, written once. It is e
 
 Menard is a language small enough to keep in one person's head, expressive enough to be pleasant to write, and able to compile itself.
 
-The frontend is the surface in [syntax.md](syntax.md). Type parameters are declared, never inferred: top-level and explicit-parameter local functions generalize; ordinary local lets do not. The syntax is closed: no macros. There is one integer type and one float type. The emitter is naive on purpose, and LLVM does the optimisation. Closures and the collector are part of the language, each behind a narrow interface. The compiler is written only in Menard. The reference interpreter runs it, and once that output is linked, the native compiler compiles the same source. `bc0 == bc1`.
+The frontend is the surface in [syntax.md](syntax.md). Type parameters are declared, never inferred: top-level and explicit-parameter local functions generalize; ordinary local lets do not. The syntax is closed: no macros. There is one integer type and one float type. The emitter is naive on purpose, and LLVM does the optimisation. Closures and the collector are part of the language, each behind a narrow interface. The compiler is written only in Menard. The reference interpreter runs it; the native binary linked from its output compiles the same source. `bc0 == bc1`.
 
 That comparison shows the two executions agree. [§2.14](#214-what-the-bootstrap-gate-proves-and-what-it-does-not) says what it does not show: a deterministically wrong compiler passes it every time. The interpreter, a separate implementation, is the correctness oracle.
 
@@ -100,15 +100,15 @@ language is better for having declined:
 - **A general FFI beyond the seam modules and `/ffi/`** — the closed list above
   is the whole foreign boundary.
 
-Every refusal in the second list is a boundary, not a promise about future
-releases; the accepted capabilities in the first list are implemented and
+Every refusal in the second list is a permanent boundary; the accepted
+capabilities in the first list are part of the language or library and are
 covered by the conformance map ([spec-conformance.md](spec-conformance.md)).
 
 ### 1.4 Guiding principle
 
 > Every feature must be payable by one implementer. If a feature doubles backend work without being required for the language as it stands, it waits.
 
-**Specified, and not in this version.** None of these is required to compile the compiler or to write the programs in `examples/`:
+**Specified, not implemented.** None of these is required to compile the compiler or to write the programs in `examples/`:
 
 - `Arr`, and `arr-new` / `arr-length` / `arr-nth` (§2.8.2)
 - `str-chars` (§2.8.2)
@@ -439,8 +439,7 @@ wraps to `min-int` in both back ends. Likewise `abs` is `if (n < 0) -> -n | n`
 in `stdlib/basics.mnd`, so `abs(min-int)` is `min-int`. A division or remainder
 by zero panic carries the source span as `path:line: panic: division by zero`.
 `Float` division never panics: it produces the IEEE special values, whose one
-canonical spelling (`nan`, `inf`, `-inf`) is §2.13's (LANG-02); if LANG-02 later
-rejects float division by zero, that clause and its tests move with it.
+canonical spelling (`nan`, `inf`, `-inf`) is §2.13's (LANG-02).
 Zero is not special: `0 - 0 == 0`.
 
 **Shifts are total.** The shift amount is taken as an unsigned 63-bit quantity;
@@ -503,10 +502,9 @@ Rules:
   against the declared scheme. The rule is: top-level and explicit-parameter local functions generalize; ordinary local lets do not. An explicit-parameter local function
   `let f[a](x: a) -> a = x` binds the declared scheme and instantiates it on
   each use; an ordinary local `let f = fn (x) = x` is monomorphic. There is no
-  implicit let-generalization and no Hindley–Milner inference. Any future
-  implicit generalization must obey the value restriction: only syntactic
-  values — never calls such as `ref([])` — may be generalized, so a `let`-bound
-  `(Ref T)` can never become polymorphic.
+  implicit let-generalization and no Hindley–Milner inference. Local `let` obeys
+  the value restriction: only syntactic values — never calls such as `ref([])` —
+  may be generalized, so a `let`-bound `(Ref T)` can never become polymorphic.
 - **Parameters range over types, not type constructors.** `[a]` is a type; there
   is no `[f]` that could be applied to an argument. No higher-kinded parameters.
 - **No type classes, no ad-hoc overloading, no effect system.** `show`, the
@@ -590,8 +588,8 @@ These rules make byte-level I/O well defined:
   while `str-chars` (decode) is the **fallible** direction. A character literal
   is one scalar between `'` quotes (`'A'`, `'😀'`, or one escape `\n` `\r` `\t`
   `\'` `\\` `\u{` hex `}`); the spelling is in [syntax.md](syntax.md) §1.4.
-  An unclosed `'name` is still a symbol. **Not in this version (§1.4):**
-  `str-chars` is not implemented. `String.from-char` is.
+  An unclosed `'name` is still a symbol. **Not implemented (§1.4):**
+  `str-chars` is not built. `String.from-char` is.
 - **There is no `Byte` type.** Bytes are `Int`s in a documented `0..255` range,
   reached through `String.byte`. The compiler's byte-critical paths — reader,
   hashing, I/O — are exactly the paths where a range assertion is a test. If
@@ -1133,8 +1131,8 @@ nominal type this module declares and does not publish.** A builtin is allowed.
 A public type imported from another module is allowed, because the importer can
 name it. A private nominal declared here is not: importers would get a function
 they cannot name a type for and therefore cannot call. (The alternative — an
-abstract type, usable only as an opaque value — is a coherent feature, and a v2
-conversation. It is **not** needed for anything in §2.8.2: `Map` and
+abstract type, usable only as an opaque value — is a coherent feature that the
+language declines. It is **not** needed for anything in §2.8.2: `Map` and
 `StringBuffer` are built-in nominal types, which the typer knows directly.)
 
 `pub` may prefix a bare import. `pub import path` re-exports every public name
@@ -1274,9 +1272,9 @@ byte(i: Int, s: Str) -> Int                     ; 0..255
 slice(start: Int, len: Int, s: Str) -> Str      ; bounds outside s are clamped
 concat(a: Str, b: Str) -> Str                   ; further arguments nest to the left
 from-char(c: Char) -> Str                       ; total
-str-chars(s: Str) -> Result (List Char) Int     ; not in this version (§1.4)
+str-chars(s: Str) -> Result (List Char) Int     ; not implemented (§1.4)
 
-; Arr — specified, not in this version (§1.4)
+; Arr — specified, not implemented (§1.4)
 arr-new[a](n: Int, v: a) -> Arr a n
 arr-length[a, n](xs: Arr a n) -> Int
 arr-nth[a, n](xs: Arr a n, i: Int) -> Maybe a
@@ -1289,7 +1287,7 @@ lookup[k, v](k2: k, m: Map k v) -> Maybe v              ; calls map-get(m, k2)
 has[k, v](k2: k, m: Map k v) -> Bool                    ; calls map-has(m, k2)
 size[k, v](m: Map k v) -> Int
 keys[k, v](m: Map k v) -> List k
-map-entries[k, v](m: Map k v) -> List k, List v ; not in this version (§1.4)
+map-entries[k, v](m: Map k v) -> List k, List v ; not implemented (§1.4)
 
 ; std/string-buffer — a reference type with in-place append (§2.3)
 new() -> StringBuffer
@@ -1346,9 +1344,9 @@ loop; that is the criterion, and it is the same criterion that admits `Map`.
 nominal type** — the same treatment `Map` receives — needs no new language
 feature at all: the typer knows the type, the operations live in the runtime, and
 nothing about it is abstract. The cost is a few hundred lines implemented twice
-(§7), which is the same class of cost as `Map`; and since `Map` was admitted to
-this tier *precisely* because it needs in-place mutation, consistency requires
-the same verdict here.
+(§7), which is the same class of cost as `Map`; and `Map` is on this tier
+*precisely* because it needs in-place mutation, so consistency requires the same
+verdict here.
 
 **Semantics, stated precisely**, because it is implemented twice:
 
@@ -1383,8 +1381,8 @@ with `StringBuffer`, growth and `to-str` all in the prelude on top? It is a
 arrays. It is rejected because it opens a **general mutation door** — every
 operation on any array becomes a candidate output-path hazard — rather than one
 purpose-built cell whose predicates (§2.12) are non-showable and non-orderable by
-construction. Generality here costs more discipline than it saves in lines. It
-remains the v2 option if growable arrays are ever wanted.
+construction. Generality here costs more discipline than it saves in lines.
+Growable arrays are refused (§1.3).
 
 **And the floor is met without any of this.** A compiler can simply stream chunks
 to stdout with `write` (§2.15), needing no buffer at all — the OS buffers.
@@ -1448,7 +1446,7 @@ let append-show![a](sb: StringBuffer, v: a) -> Unit =
 Two more library functions earn a mention because §2.15 depends on them:
 
 ```
-; Specified, not in this version (§1.4).
+; Specified, not implemented (§1.4).
 ; The driver's own search in src/mn.mnd is not this function.
 let find-on-path(name: Str) -> Maybe Str =
   ... reads getenv("PATH") and probes candidate paths ...
@@ -1509,7 +1507,7 @@ duplication. It is cheaper than either feature.
 
 ### 2.9 Extensibility: deliberately closed
 
-Menard has no macros and no user-defined syntax, now or in future.
+Menard has no macros and no user-defined syntax.
 
 Rationale: macros impose a cognitive burden on **every reader of every program**
 written in the language, forever. The alternative — a fixed set of special forms
@@ -1853,8 +1851,9 @@ arithmetic, parsing, or JSON decode is canonicalised to one quiet NaN bit
 pattern (`0x7FF8000000000000`), so `nan = nan` and `compare(nan, nan) = 0`. An
 IEEE-754 binary64 value maps to an unsigned key
 `if (sign) ~bits else bits | 0x8000000000000000`, compared as `uint64`. That
-gives the monotonic order `-inf < finite negative < -0.0 < 0.0 < finite positive
-< +inf < nan`: `-0.0 < 0.0`, and every NaN compares greater than every
+gives the monotonic order `-inf < finite < +inf < nan`, with finite values
+ordered numerically (`-inf < finite negative < -0.0 < 0.0 < finite positive
+< +inf < nan`): `-0.0 < 0.0`, and every NaN compares greater than every
 non-NaN and equal to every other NaN. Equality is bit equality and agrees with
 `compare` exactly: `-0.0 = 0.0` is false. This is not IEEE 754 `totalOrder`
 (which orders NaN sign/payload); the simpler rule is deliberate because all
@@ -1990,13 +1989,13 @@ traced as a pointer (§2.2).
 
 Consequences, and they are structural rather than cosmetic:
 
-- **Correctness evidence lives elsewhere**: the reference interpreter (§5,
-  phase 1) run against every corpus program, the semantic test suite, and
-  review. The gate is chiefly an *agreement* oracle, not a *correctness* oracle.
-  §1.2 separates the two deliberately.
-- **Phase 1 is load-bearing**, not a nice-to-have. The interpreter is the only
-  artefact in the project whose job is to be *right* rather than to *agree* — and
-  it is also what runs the compiler until the compiler can run itself.
+- **Correctness evidence lives elsewhere**: the reference interpreter (§5)
+  run against every corpus program, the semantic test suite, and review. The
+  gate is chiefly an *agreement* oracle, not a *correctness* oracle. §1.2
+  separates the two deliberately.
+- **The interpreter is load-bearing**, not a nice-to-have. The interpreter is
+  the only artefact in the project whose job is to be *right* rather than to
+  *agree* — and it also runs the compiler source to produce stage0.
 - **The corpus extends the gate's reach.** Every corpus program is run by the
   interpreter and compiled by stage0 and by stage1, and all three outputs must
   match. That is the same differential test the gate performs, applied to code
@@ -2010,7 +2009,7 @@ Consequences, and they are structural rather than cosmetic:
 **Derived order versus call-site predicates.** Output paths do not take a
 caller-supplied ordering predicate, and the reason is that a predicate does not
 remove the hard part — it *relocates* it. Every call site still needs a total
-order, now each written separately, and the audited discipline moves from "did
+order, each written separately, and the audited discipline moves from "did
 you sort at all?" — which the derived design removes entirely — to "did every
 site sort with the *same* total order?", which is strictly harder and has no
 central definition to check against. Inconsistent orders are as fatal to the
@@ -2023,8 +2022,8 @@ the fixed point and stays there.
 
 A self-hosting compiler cannot be written without an OS interface: it reads
 source, writes IR, takes flags from `argv` and sets an exit code. So this surface
-is on the critical path to phase 3, not a phase-5 nicety — **the compiler is the
-first client.**
+is on the critical path to self-hosting, not a later nicety — **the compiler is
+the first client.**
 
 #### Marking: `!` for mutation, `extern` for the OS
 
@@ -2230,7 +2229,7 @@ spawn-capture(argv: List Str, stdin: Str) -> Result SpawnOutput SpawnError
 
 type SpawnStatus =
   | Exited(Int)       ; the child's own exit code, 0..255 on POSIX
-  | Signalled(Int)    ; v1 reports signal death; it never acts on it
+  | Signalled(Int)    ; reports signal death; it never acts on it
 
 record SpawnOutput {
   status: SpawnStatus
@@ -2249,7 +2248,7 @@ type SpawnError =
 
 Two forms, and that is the whole surface: one that lets the child use our stdio,
 one that pipes it and feeds it a `Str` on stdin. Everything a build needs is
-here; everything else is v2. Note that `NotFound` and `Permission` are
+here; everything else is refused (§1.3). Note that `NotFound` and `Permission` are
 nullary, so they are static singletons (§2.2.1) — the child's failure path
 allocates nothing.
 
@@ -2258,7 +2257,7 @@ interpreter. The first six are the ones that make two implementations agree; the
 rest are the ones that keep this from becoming a process-control library.
 
 1. **No shell, ever.** argv is passed through unmodified. There is no string
-   form, and there will not be one.
+   form.
 2. **No implicit `PATH` lookup.** `argv[0]` is resolved exactly as the OS
    resolves a path — absolute, or relative to the child's inherited working
    directory. A bare name therefore means *the file `./name`*, not "whatever
@@ -2275,11 +2274,11 @@ rest are the ones that keep this from becoming a process-control library.
    environment may affect *how* a known program behaves, but not *which* program
    runs. §2.11.B governs the consequence — a child's behaviour may not reach
    emitted bytes — and it cannot, because bitcode emission never spawns. Passing an
-   explicit environment is v2.
-4. **The child's working directory is inherited.** There is no `chdir!` in v1:
-   it is a process-global mutation that would make the meaning of every relative
-   path depend on where the program had previously been. A per-spawn working
-   directory is the right shape and is v2.
+   explicit environment is refused (§1.3).
+4. **The child's working directory is inherited.** There is no `chdir!`: it is
+   a process-global mutation that would make the meaning of every relative path
+   depend on where the program has previously been. A per-spawn working
+   directory is refused (§1.3).
 5. **A `Str` containing a NUL byte cannot be an argument.** `Str` is arbitrary
    bytes (§2.3) and POSIX argv is NUL-terminated, so this is where the two meet.
    Passing one is `InvalidArgument` — **never silent truncation**, which is the
@@ -2304,9 +2303,9 @@ rest are the ones that keep this from becoming a process-control library.
 8. **No signals, no timeouts, no streaming.** `Signalled` is *reported* and that
    is all: the parent installs no handlers, forwards nothing, and kills nothing.
    `spawn-capture` takes stdin as a whole `Str` up front. A hung child hangs the
-   build, and that is v2's problem. Refusing these is also what keeps this
-   surface from growing into a process-control library — each one is a
-   plausible-sounding addition that does not serve a compiler.
+   build; child timeouts and signal handling are refused (§1.3). Refusing these
+   is also what keeps this surface from growing into a process-control library —
+   each one is a plausible-sounding addition that does not serve a compiler.
 9. **Errors are a closed Menard variant, never `errno` and never a message.**
    Same discipline as `IoError` below, and for the same reason: the *Menard*
    taxonomy is the contract, and a locale-dependent `strerror` must never reach a
@@ -2501,7 +2500,7 @@ Two entries deserve comment.
   is the thing that goes wrong. Dumping it costs nothing.
 - **`Fn` names are addresses by default.** Recovering a *symbol* name at runtime
   needs a table the default build does not carry; `--debug-symbols` could emit
-  and consult one (v2). Note that an address here is **legal**, because of the
+  and consult one. Note that an address here is **legal**, because of the
   isolation rule below.
 
 `dump` does **not** report static-ness. A deduplicated literal and an equal heap
@@ -2527,11 +2526,10 @@ that no operation may notice.
   and it may differ between the interpreter and a native build. That is
   permitted *because* it cannot be an emitted byte.
 - A **two-step design** — a built-in nominal `Debug` type, so that debug text
-  could be passed around and composed — is rejected for v1. It buys composability
+  could be passed around and composed — is rejected. It buys composability
   at the cost of a built-in type whose value can leak the moment an accessor is
-  added. If programmatic access is ever genuinely wanted, that is the v2 path, and
-  it should be introduced with the accessor deliberately chosen rather than by
-  accident. §1.3 lists "debug text as a value" as a non-goal.
+  added. Programmatic access is refused (§1.3); introducing it would require a
+  deliberately chosen accessor rather than an accidental one.
 
 #### Two kinds of text on stderr, with opposite rules
 
@@ -2650,9 +2648,9 @@ and report the same diagnostic code at the same primary span; the negative corpu
   sites are solved by unification of the declared scheme against argument types.
   Top-level and explicit-parameter local functions generalize; ordinary local
   lets do not. There is no implicit generalization step and no Hindley–Milner
-  inference. The value restriction applies to any future implicit
-  generalization: only syntactic values may be generalized, so a `let`-bound
-  `(Ref T)` such as `ref([])` can never become polymorphic.
+  inference. The value restriction applies: only syntactic values may be
+  generalized, so a `let`-bound `(Ref T)` such as `ref([])` can never become
+  polymorphic.
 - **No pointer maps.** The collector does not consult per-type field maps
   (§4.3), so the typer does not compute them.
 - Computes **capture analysis** for closure conversion.
@@ -2793,8 +2791,8 @@ static pool: it treats literals as ordinary values, which is exactly the
 invisibility §2.2.1 requires.
 
 **The interpreter is also a build host**, and that adds requirements an oracle
-alone would not have. Each is an acceptance criterion of phase 1 (§5), because
-the compiler cannot be developed on an interpreter that fails them:
+alone would not have. Each is an acceptance criterion of the interpreter stage
+(§5), because the compiler cannot be developed on an interpreter that fails them:
 
 - **The bootstrap floor over the real filesystem** — `argv`, `read-file`,
   `write`, `write-file`, `exit` (§2.15, tier 0) — and **modules**: one file per
@@ -2809,10 +2807,10 @@ the compiler cannot be developed on an interpreter that fails them:
   sharing (§2.3), `Buf.append!` is amortised `O(1)` (§2.8.2). A built-in that is
   correct but quadratic makes stage0 unusable long before it makes a test fail.
 - **Throughput sufficient for stage0 to compile the compiler in minutes.**
-  Until stage1 exists, stage0 is how the compiler is developed and tested (§5,
-  phase 2). Afterwards the compiler is developed with the previous native build,
-  but stage0 still runs on every bootstrap and in CI, so its speed is a real
-  cost throughout. It is tracked by a benchmark in the test suite.
+  Stage0 is how the compiler is developed and tested (§5); a previous native
+  build may be used for speed, but stage0 runs on every bootstrap and in CI, so
+  its speed is a real cost throughout. It is tracked by a benchmark in the test
+  suite.
 
 **What is not permitted: bootstrapping from a previous native build.** A stage1
 from an earlier checkout may be used to *develop* the compiler quickly, but a
@@ -2823,13 +2821,13 @@ interpreter, and the source-only property would be gone.
 **Who invokes `clang` is a free choice, and the gate does not care.** A shell
 driver and the Menard driver `mn` (§2.15) both produce the same artifact from the
 same IR, provided both supply the same `argv` and the same environment — so
-`make bootstrap` may use whichever is available, and the phase-3 acceptance test
-is that they agree (§1.2, criterion 3).
+`make bootstrap` may use whichever is available, and the self-hosting acceptance
+test is that they agree (§1.2, criterion 3).
 
 ### 3.6 Determinism requirements
 
 The fixed point fails on nondeterminism long before it fails on miscompiles.
-These are mandatory from day one, and each maps to an obligation in §2.11:
+These are mandatory for every emission, and each maps to an obligation in §2.11:
 
 | Requirement | Obligation |
 |---|---|
@@ -2856,7 +2854,7 @@ These are mandatory from day one, and each maps to an obligation in §2.11:
 | **Nothing the compiler emits depends on how it is being executed** — no interpreter-only or runtime-only behaviour, no host-specific iteration order, no probe of which host is running. | **O**, **I** |
 | No absolute paths in output: `-ffile-prefix-map`, `-fdebug-prefix-map`, or no debug info in the compared stages. | **I** |
 | No timestamps, no build IDs, no random seeds, no environment-dependent output. | **I** |
-| The compiler is **single-threaded**. Parallel emission is a v2 feature and a determinism hazard. | O, I |
+| The compiler is **single-threaded**. Parallel emission is refused (§1.3) and is a determinism hazard. | O, I |
 | The gate runs stage0 and stage1 in the same environment, with the same arguments and inputs. | **B** |
 | The gate compares the **artifact only**; stderr is not part of it. Do not merge the streams. | **I**, **B** |
 
@@ -2867,7 +2865,7 @@ These are mandatory from day one, and each maps to an obligation in §2.11:
 | Reader | round-trip print tests, fuzzing; casing and `!`-hygiene fixtures; **invalid-UTF-8 input** |
 | Typer | negative tests: every error kind has a fixture, **including alias-aware messages**; the interpreter's typer and the compiler's must agree on the diagnostic code and primary span of every fixture |
 | Type parameters | positive and negative instantiation tests; a non-showable instantiation rejected at the point of use |
-| Semantics | **reference interpreter** as oracle (§5, phase 1) |
+| Semantics | **reference interpreter** as oracle (§5) |
 | Backend | golden IR tests, one per construct |
 | Whole compiler | **three-way agreement** on the entire corpus: each program's output under the interpreter equals its output when compiled by stage0 and when compiled by stage1; and stage0 and stage1 emit identical IR for it |
 | **Interpreter as build host** | a compiler-scale benchmark (deep recursion, long lists, large maps, many modules) with a time budget, so a quadratic built-in or a host-stack dependency fails CI rather than a bootstrap (§3.5) |
@@ -3299,11 +3297,11 @@ hottest path in the compiler.
 
 ---
 
-## 5. How it was built
+## 5. How the bootstrap works
 
-The compiler was built in steps. Each step had an acceptance test, and the next step started when that test passed. All of them have passed. `make bootstrap` is the chain.
+The bootstrap chain has six stages. Each stage has an acceptance test, and `make bootstrap` runs the chain.
 
-| Step | What landed | Acceptance test |
+| Stage | Component | Acceptance test |
 |---|---|---|
 | **0** | Reader, printer, AST, spans, casing check, test harness (TypeScript) | Round-trips the corpus, including invalid UTF-8; fuzzing finds no crashes |
 | **1** | Reference interpreter: full semantics, the built-ins, a virtual and a real filesystem, modules, and a build host that recurses on its own stack | Runs the library and the suite, and is the semantic oracle. The build-host benchmark stays inside its time budget |
@@ -3312,9 +3310,9 @@ The compiler was built in steps. Each step had an acceptance test, and the next 
 | **4** | A precise collector: a copying nursery, a remembered set, and mark-sweep of old space only when it grows | The GC stress corpus runs, and heap-verify is clean |
 | **5** | Derived `show` prints the source name, `spawn-capture` is native, and both link paths use `-O2` | Stage0 emits `src/mn.mnd` in under three minutes |
 
-The interpreter came first, and it is still the oracle. The gate cannot see a bug that both executions share, because they are the same source (§2.14). It also cannot run the compiler before the compiler can run itself (§3.5). A feature reaches the interpreter before the compiler uses it (§3.8).
+The interpreter is the oracle. The gate cannot see a bug that both executions share, because they are the same source (§2.14). It also cannot run the compiler before the compiler can run itself (§3.5). A feature reaches the interpreter before the compiler uses it (§3.8).
 
-The compiler was written in Menard from the first line, and developed by running it on the interpreter. Self-hosting landed on a leaking allocator, so a collector bug and a bootstrap failure would not arrive together. The nursery replaced that allocator. `mn` is a Menard program: emit, link, rename into place. Comparing its artifact with the harness is an end-to-end test of strings, files, `Result`, exit codes, and `posix_spawn`.
+The compiler is written in Menard and developed by running it on the interpreter. `mn` is a Menard program: emit, link, rename into place. Comparing its artifact with the harness is an end-to-end test of strings, files, `Result`, exit codes, and `posix_spawn`.
 
 The collector is precise. A minor collection copies nursery survivors from the shadow stack and the remembered set. A major mark-sweep runs only after old space crosses a growth threshold. Static objects are leaves.
 
@@ -3329,6 +3327,12 @@ These are the invariants the implementation watches. Each row is a way the repre
 | Hazard | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | **A deterministic bug passes the gate** (§2.14) — a bug in the compiler's own logic, or a miscompile the compiler's run never reaches | High | Wrong output that looks proven-correct | Reference interpreter as oracle; every corpus program run three ways (§3.7); boundary corpora; §1.2 separates agreement from correctness |
+| **`show` of a composite prints `#<obj>` instead of constructor-call text** (LANG-01) | Medium | Native output for lists, tuples, maps, records, or variants containing them differs from the interpreter, and the derived-text promise of §2.13 is broken | The derive engine emits one `show` per instantiation, and the native and host printers share the same rules; `tests/corpus/show.mnd`, `tests/phase2/show-roundtrip.test.ts`, and `tests/phase2/print-values.test.ts` compare both hosts, including nullary constructors and nested containers |
+| **Orderability through `List.sort` disagrees between hosts** (LANG-03, LIB-04) | Medium | `Float` and variant orders can differ from the derived `compare`, and a host-endian `memcmp` inverts negative floats; a sorted list is then not a deterministic output path | The monotonic uint64 float order key in `runtime/src/equal.c` and `host/src/interp/float-order.ts`, and the derived `compare` for aggregates; `tests/phase2/float-order.test.ts`, `tests/phase2/sort.test.ts`, and `tests/corpus/float-order.mnd` sort `-0.0`, `0.0`, `nan`, `inf`, and variant values in both hosts |
+| **TLS verification gap or a stalled handshake** (CONC-03, CONC-19) | High | A client accepts an untrusted peer, omits SNI, or polls forever in the single-mutator handshake; the interpreter and native build also disagree on failure cases | `SSL_VERIFY_PEER`, the system trust store, `X509_VERIFY_PARAM_set1_host`, `SSL_set_tlsext_host_name`, a parkable handshake, and typed `TlsVerifyFailed`/`TlsHandshakeFailed`; `tests/net/net.test.ts` verifies and rejects peers, and `tests/net/tls-verify.mnd`, `tests/net/tls-reject.mnd`, `tests/net/tls-classify.mnd`, and `tests/net/tls-stall.mnd` cover the visible cases |
+| **HTTP accepts an unbounded request body, or a header lookup is case-sensitive** (CONC-04, CONC-18) | High | One request exhausts memory, or a differently cased header is missed by the `Map` lookup | `Http.default-limits()` caps the request line at 8 KiB, header block at 64 KiB, 100 headers, and body at 8 MiB with typed `HeaderLimit`/`BodyLimit` errors; header names are lowercased on parse and last-wins; `tests/http/hygiene.mnd` and `tests/http/http.test.ts` exercise both limits and mixed-case headers |
+| **`Mailbox.close` wakes only a fixed batch of waiters** (CONC-01) | Medium | Waiters past the batch never wake, so cancellation or shutdown hangs; a single-waiter test hides the cap | Close wakes every receiver and blocked sender with no fixed cap; `tests/actor/close-many-waiters.mnd` and `tests/actor/actor.test.ts` cover 100 waiters in the interpreter and under `MENARD_GC_STRESS=1` with `MENARD_HEAP_VERIFY=1` |
+| **Cross-module `Task.spawn-in` loses GC roots and flakes under stress** (CONC-09) | Medium | A spawned task's scope list or handle is collected before registration, so native GC-stress runs fail intermittently while the interpreter stays clean | Open hazard: `tests/task/basic.mnd` keeps a local `spawn-in` copy for the native GC-stress acceptance in `tests/task/task.test.ts`, rather than hiding the gap; the emitter rooting fix is tracked as CONC-09 |
 | **Naive tagged multiply** emits wrong numbers (§2.2) | High | Silent wrong arithmetic, invisible to the gate | Explicit untag/native/reduce-63/retag; overflow and boundary corpus; readable emission code |
 | **A boxed `Float` is given `ordinary` layout** (§2.2.1) | Medium | f64 bit patterns are very often even non-zero (`1.0` is `0x3FF0000000000000`), so the collector traces them as pointers to objects that do not exist — a crash or silent retention, identically in every native build, and never in the interpreter, which has no heap | `Float` is a `bytes` object; heap-verify checks every slot word against its declared **layout kind**; the derive engine and arithmetic never inspect payload words |
 | **An even non-heap word appears in a slot without a declared layout kind** (code pointer, static object, f64 payload, or any new case) | Medium | Collector marks a `.text` address, a `.rodata` constant, or arbitrary bits | Layout kinds plus the location bit (§2.2.1); heap-verify checks every slot word against its declared kind; new kinds require a specification change |
@@ -3353,7 +3357,7 @@ These are the invariants the implementation watches. Each row is a way the repre
 | **An absolute path reaches the IR** via `source_filename` once a driver handles paths (§3.4) | Medium | A fixed-point failure caused by a path-normalising helper called "for tidiness" | §2.11.I names it; §3.6 row; the gate supplies identical paths to stage0 and stage1 |
 | **A cyclic `Ref` graph diverges the debug printer** (§2.16) | Low | A hanging compiler, mistaken for a loop elsewhere | Fixed depth cap with `...`, not a visited set; a cyclic fixture (§3.7) |
 | Root slots optimised away by LLVM (register liveness vs. shadow stack) | High | Subtle, intermittent crashes | Side-effecting root stores; GC stress mode that collects on every allocation; heap-verify mode |
-| Fixed point fails on nondeterminism, not miscompiles | High | Blocks phase 3 | The obligations of §2.11 plus §2.11.B; `make check-fixed-point` in CI from day one |
+| Fixed point fails on nondeterminism, not miscompiles | High | Blocks self-hosting | The obligations of §2.11 plus §2.11.B; `make check-fixed-point` runs in CI |
 | **The interpreter and the runtime disagree on `Int` width, or the host models the tag** | High | Late, baffling fixed-point failure on overflow | Untagged bigint model in the host (§3.9); width specified once (§2.2); overflow corpus |
 | **`IoError` mapping drifts between the interpreter and the runtime** | Medium | Divergent behaviour on I/O failure; locale-dependent text leaks into compared diagnostics | Closed Menard variant with codes, never `strerror`; per-failure-mode fixtures (§3.7); §2.11.B |
 | **Address or intern-index leakage into output** (§2.11.I) | Medium | Nondeterminism at a site far from the defect | Showable predicate is a compile error (§2.12); debug printing isolated by type (§2.16) |
@@ -3362,28 +3366,28 @@ These are the invariants the implementation watches. Each row is a way the repre
 | **`cmp_float` uses host-endian `memcmp` on the f64 payload** (§2.12) | Medium | `List.sort` / `Map` Float keys disagree across endianness and with numeric intent (`[2.0, 1.0]` natively vs `[1.0, 2.0]` interpreted) | Monotonic uint64 bit transform in `runtime/src/equal.c`; equality stays bit equality; NaN canonicalised at boxing; host `compareValue` mirrors the keys; `tests/corpus/float-order.mnd` |
 | Non-orderable/non-showable type reaches an output path | Medium | Nondeterminism or a crash | Compile error at the point of use; checked at instantiation, so `(Tree (Ref Int))` is rejected where it is shown |
 | **The dual-implemented surface is under-budgeted** (§2.8.2, §2.15) | Medium | The smallest-looking tier is the most expensive per line | Keep the tier rules strict; §7 costs it explicitly; each built-in has an interpreter fixture |
-| **Derive engine larger than budgeted** (parametrised) | Medium | Schedule overrun in phases 2–3 | Costed in §7; own phase-2 acceptance test; memoised per instantiation |
+| **Derive engine larger than budgeted** (parametrised) | Medium | Schedule overrun in the compiler and self-hosting | Costed in §7; its own acceptance test; memoised per instantiation |
 | **The empty word is mistaken for a language feature** — a `null` value, a sentinel in the semantics, or a `Debug` output case | Medium | Reopens the null-pointer failure mode §2.10 excludes, and makes a representation detail a source of stage divergence | §2.2 names it as allocator hygiene only; §2.10 states there is no `null` and no null check; §2.16 excludes it from `dump`; §1.3 lists `null` as a non-goal |
 | **A static object with word slots appears**, without the statics-hold-only-immediates invariant | Low | Collector traces a constant's contents as pointers | §2.2.1's fence: the static pool is `bytes`-kind or header-only; adding anything else requires the invariant and its heap-verify assertion |
 | Emitting output from a traversal with no derived order | Medium | Fixed-point failure that looks like a miscompile | Derived order (§2.11.O); IR differ in CI |
 | **Type parameters invite scope creep** (inference, type classes, higher-kinded params) | High | The type system becomes the project | §2.3 fences and §1.3 non-goals; declared-only rule; nullary aliases |
 | **The `!` marker creeps back** to cover I/O "for consistency" | Medium | One glyph for two ideas again, and the marker stops discriminating — which is what makes `Buf.to-str`/`Buf.take-str!` indistinguishable | §2.15 defines it as observable mutation only; the ambient audit does not need it, so there is nothing to gain by widening it |
 | **Debug facilities invite an effect system** (eliding `dump`, marking it in types) | Medium | Reopens the feature §1.3 excludes, to save a write to fd 2 | §2.16 refuses elision and the `Debug` value form, with reasons |
-| **Spawn invites a process-control library** (signals, timeouts, `kill`, `chdir!`) | Medium | The seam, not the language, becomes the project; each addition is plausible on its own | §2.15 rule 8 refuses them as a group; §1.3 lists them as non-goals; the v2 line is drawn at "streaming child I/O" |
+| **Spawn invites a process-control library** (signals, timeouts, `kill`, `chdir!`) | Medium | The seam, not the language, becomes the project; each addition is plausible on its own | §2.15 rule 8 refuses them as a group; §1.3 lists them as non-goals; the boundary is drawn at "streaming child I/O" |
 | **Comfortable built-ins invite `MutBytes` and general mutation** | Medium | Every array operation becomes an output-path hazard | §2.8.2 records the rejection and the reason; §1.3 lists mutable arrays as a non-goal |
 | **Static placement invites static *mutation*** ("just make this array static and hot-patch it") | Medium | A writable constant is a shared mutable cell with no type-level trace, and `.rodata` may be genuinely read-only — a fault | §2.2.1: static objects are never written; §2.8.2 restricts buffers to heap storage; the static pool is immutable by construction |
-| Scope creep in general: threads, more integer types, `Byte`, structural unions, "one more feature" | High | Project never finishes | Non-goals list; phase gates with tests; macros closed by policy |
+| Scope creep in general: threads, more integer types, `Byte`, structural unions, "one more feature" | High | Project never finishes | Non-goals list; acceptance tests per stage; macros closed by policy |
 | Menard `Int` in a JS `number`, or a 32-bit bitwise op | Medium | Silent truncation | `bigint` everywhere; lint ban on `number` and bitwise operators in semantic modules; boundary tests |
 | UTF-16 / UTF-8 confusion, or assuming `Str` is valid UTF-8 | Medium | Wrong spans, corrupted strings | All source handling via `Uint8Array`; byte offsets; invalid-UTF-8 fixtures (§2.3) |
 | Closure conversion bugs interacting with GC | Medium | Hard to reproduce | Reference interpreter oracle; differential execution (§3.7); `dump` of closure environments (§2.16) |
 | LLVM version drift (`musttail`, opaque pointers, pass behaviour) | Medium | Build breaks; silent behaviour change | Pin the LLVM version; record in `--version` |
 | Bun / TypeScript version drift | Medium | The interpreter's behaviour changes, and stage0 with it | Pin the Bun version; test the bootstrap in CI |
 | Debugging a self-hosted compiler with no working second route | Medium | Weeks lost | stage0 builds from source at any revision; the interpreter never falls behind the language (§3.8); per-pass dumps; `dump` (§2.16); a driver bug needs an `argv` diff (§3.8); a pool bug needs a literal diff (§3.8); non-divergent bugs need the oracle instead |
-| **The interpreter is too slow, or too shallow, to host the compiler** — a quadratic built-in, host-stack recursion, per-node name lookup | High | stage0 takes hours or crashes on the compiler's own source; phase 2's inner loop stalls | Build-host requirements are a phase-1 acceptance test (§3.5, §5); the benchmark in §3.7 runs in CI; the evaluator keeps its own continuation stack (§3.9) |
+| **The interpreter is too slow, or too shallow, to host the compiler** — a quadratic built-in, host-stack recursion, per-node name lookup | High | stage0 takes hours or crashes on the compiler's own source; the compiler's inner loop stalls | Build-host requirements are an acceptance test of the interpreter stage (§3.5, §5); the benchmark in §3.7 runs in CI; the evaluator keeps its own continuation stack (§3.9) |
 | **The interpreter falls behind the language** — the compiler uses a construct the interpreter does not run, or runs differently | Medium | stage0 cannot run the compiler, and there is no other bootstrap route | §3.8's rule: a feature reaches the interpreter before the compiler uses it; stage0 runs in CI on every change |
 | **A previous native build becomes the de facto bootstrap** | Medium | A bug in an old binary propagates without ever being run by the interpreter; the source-only property is lost | §3.5: every bootstrap and every gate run starts from stage0; no compiler binary is committed or cached |
 | Machine-stack overflow on deep ASTs | Medium | Crashes on real input | Depth guard; growable shadow stack; explicit limits |
-| Clock: this is months, not weekends | Certain | Abandonment | Phases independently useful; the interpreter alone runs Menard programs from phase 1, and phase 2 produces a working compiler |
+| Clock: this is months, not weekends | Certain | Abandonment | The interpreter runs Menard programs on its own; the compiler is usable once self-hosting works |
 
 ---
 
@@ -3428,9 +3432,8 @@ Menard; the TypeScript is the interpreter and nothing else.
 is typer-only, the typer has no pointer maps, and the derive engine is one
 traversal with two policies. The dominant growth is in the **runtime and the
 interpreter**, because the built-in surface and the host seam are implemented
-**twice**. The static pool is the one recent addition on the *compiler* side, and
-it is small — ~60 lines, written once — because it is a list of literals and a
-sort.
+**twice**. The static pool is a small part of the *compiler* side — ~60 lines, written
+once — because it is a list of literals and a sort.
 
 **And it is paid for out of the runtime, which no line count shows.** Static
 objects delete the allocations a compiler makes most often: every literal
@@ -3454,7 +3457,7 @@ the compiler — not in the interpreter and two compilers.
 robust enough to run the compiler (§3.5), which is engineering an oracle would
 never need: an evaluator with its own continuation stack, names resolved ahead of
 evaluation, built-ins with honest complexity. It is a few hundred lines, and it
-is paid up front in phase 1.
+is paid up front in the interpreter.
 
 For one competent implementer: **3–6 months full-time, 7–14 months part-time.**
 Closures plus a real collector approximately **double** the backend work versus a
