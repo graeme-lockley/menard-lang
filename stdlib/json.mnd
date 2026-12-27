@@ -4,7 +4,6 @@
 ; @stable
 import std/float as Float
 import std/int as Int
-import std/list as List
 import std/map as Map
 import std/string as String
 import std/string-buffer as Buf
@@ -98,6 +97,24 @@ let encode-string(sb: StringBuffer, s: Str) -> Unit {
   encode-str-bytes(sb, s, 0, String.length(s))
   Buf.append!(sb, "\"")
 }
+
+; insert-key.
+let insert-key(k: Str, xs: List Str) -> List Str =
+  match (xs)
+    | [] -> [k]
+    | h :: t -> if (compare(k, h) <= 0) -> k :: xs | h :: insert-key(k, t)
+
+; sort-keys.
+let sort-keys(xs: List Str) -> List Str =
+  match (xs)
+    | [] -> []
+    | h :: t -> insert-key(h, sort-keys(t))
+
+; reverse-items.
+let reverse-items[a](xs: List a, acc: List a) -> List a =
+  match (xs)
+    | [] -> acc
+    | h :: t -> reverse-items(t, h :: acc)
 
 ; append-indent.
 let append-indent(sb: StringBuffer, n: Int) -> Unit =
@@ -204,7 +221,7 @@ let encode-value(sb: StringBuffer, v: Json, pretty: Bool, depth: Int) -> Result 
           }
     | JsonObject(m) ->
       {
-        let keys = Map.keys(m) |> List.sort()
+        let keys = sort-keys(Map.keys(m))
         match (keys)
           | [] ->
             {
@@ -496,7 +513,7 @@ let parse-array-items(s: Str, i0: Int, acc: List Json) -> Result (Json * Int) Js
     | Ok(pair) ->
       {
         let j = skip-ws(s, pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(List.reverse(pair.1 :: acc)), j + 1)) | Err(UnexpectedChar(pos-at(s, j), String.byte(j, s)))
+        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(reverse-items(pair.1 :: acc, [])), j + 1)) | Err(UnexpectedChar(pos-at(s, j), String.byte(j, s)))
       }
 
 ; parse-object.

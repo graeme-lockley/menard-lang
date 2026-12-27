@@ -500,7 +500,7 @@ Pure Menard; path is last for pipes.
 
 `JsonPos` counts bytes: `offset` is 0-based, `line` and `column` are
 1-based, and `\n` resets the column to 1. Encoder object keys are always
-sorted (`Map.keys(m) |> List.sort()`), and `encode`/`encode-pretty` are
+sorted explicitly from `Map.keys(m)`, and `encode`/`encode-pretty` are
 fallible so a non-finite float never produces invalid JSON. The decoder
 accepts only RFC 8259 number tokens (`01`, `1.`, `1e`, and `-` are
 `BadNumber`; a leading `+` is `UnexpectedChar`). See

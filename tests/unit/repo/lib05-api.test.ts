@@ -28,6 +28,12 @@ describe("LIB-05 API and live call sites", () => {
     expect(jsonSource).not.toContain("encode-unsafe");
   });
 
+  test("stdlib/json.mnd keeps key sorting and reversing local (no std/list import)", () => {
+    expect(jsonSource).not.toMatch(/^import std\/list\b/m);
+    expect(jsonSource).toContain("sort-keys(Map.keys(m))");
+    expect(jsonSource).toContain("reverse-items(");
+  });
+
   test("encode and encode-pretty return Result Str JsonError", () => {
     expect(jsonSource).toMatch(/pub let encode\(v: Json\) -> Result Str JsonError/);
     expect(jsonSource).toMatch(/pub let encode-pretty\(v: Json\) -> Result Str JsonError/);

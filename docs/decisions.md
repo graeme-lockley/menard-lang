@@ -389,7 +389,7 @@ and quadratic list append on large (1 MiB) inputs.
 
 `Json.encode` is breaking: it returns `Result Str JsonError` and a new
 `Json.encode-pretty` returns the same type. Both share one traversal, so
-escaping, explicit sorted key order (`Map.keys(m) |> List.sort()`), and float
+escaping, explicit sorted key order (sorted from `Map.keys(m)` with a local insertion sort), and float
 handling have one implementation. A finite `JsonFloat` is emitted as
 `Float.to-str(f)` (the LANG-02 canonical text, e.g. `1.0`, `1e+21`, `-0.0`,
 `1.7976931348623157e+308`); a non-finite float (`nan`, `inf`, `-inf`) returns
