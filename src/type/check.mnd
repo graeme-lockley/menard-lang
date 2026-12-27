@@ -53,7 +53,7 @@ pub record TypeError {
 ; looked up again once that `defn`'s check is done — behaviourally
 ; identical to discarding a fresh `Subst` per body, at the cost of the map
 ; growing monotonically instead of being reclaimed.
-record TypeEnv {
+pub record TypeEnv {
   values: Ref (Map Str Scheme)
   direct-fns: Ref (Map Str Bool)
   types: Ref (Map Str TypeDef)
@@ -3466,9 +3466,168 @@ let is-label(n: Str) -> Bool {
   len > 0 && String.byte(len - 1, n) == 58
 }
 
+record EnvCore {
+  c-values: Map Str Scheme
+  c-direct: Map Str Bool
+  c-types: Map Str TypeDef
+  c-ctors: Map Str CtorInfo
+  c-aliases: Map Str Type
+  c-next-var: Int
+  c-diags: List TypeError
+  c-subst: Map Int Type
+  c-loop: Maybe (List Type)
+  c-recur: Bool
+  c-ret: Maybe Type
+  c-suppress: Bool
+}
+
+record EnvAux {
+  a-print-fns: List Ast
+  a-print-names: Map Str Str
+  a-print-notes: List PrintNote
+  a-show-notes: List ShowNote
+  a-proj-notes: List ProjNote
+  a-ques-notes: List QuesNote
+  a-ques-count: Int
+}
+
+record EnvSnapshot {
+  core: EnvCore
+  aux: EnvAux
+}
+
+pub record TypeSession {
+  env: TypeEnv
+  forms: Ref (List Ast)
+  next: Ref Int
+}
+
+let snapshot-env(env: TypeEnv) -> EnvSnapshot {
+  let core = EnvCore(deref(env.values), deref(env.direct-fns), deref(env.types), deref(env.ctors), deref(env.aliases), deref(env.next-var), deref(env.diags), deref(env.subst), deref(env.loop-bindings), deref(env.recur-tail), deref(env.ret-type), deref(env.suppress-arity))
+  let aux = EnvAux(deref(print-functions), deref(print-names), deref(print-notes), deref(show-notes), deref(proj-notes), deref(ques-notes), deref(ques-binder-counter))
+  EnvSnapshot(core, aux)
+}
+
+let restore-env!(env: TypeEnv, s: EnvSnapshot) -> Unit =
+  match (s)
+    | EnvSnapshot(c, a) ->
+      {
+        set!(env.values, c.c-values)
+        set!(env.direct-fns, c.c-direct)
+        set!(env.types, c.c-types)
+        set!(env.ctors, c.c-ctors)
+        set!(env.aliases, c.c-aliases)
+        set!(env.next-var, c.c-next-var)
+        set!(env.diags, c.c-diags)
+        set!(env.subst, c.c-subst)
+        set!(env.loop-bindings, c.c-loop)
+        set!(env.recur-tail, c.c-recur)
+        set!(env.ret-type, c.c-ret)
+        set!(env.suppress-arity, c.c-suppress)
+        set!(print-functions, a.a-print-fns)
+        set!(print-names, a.a-print-names)
+        set!(print-notes, a.a-print-notes)
+        set!(show-notes, a.a-show-notes)
+        set!(proj-notes, a.a-proj-notes)
+        set!(ques-notes, a.a-ques-notes)
+        set!(ques-binder-counter, a.a-ques-count)
+      }
+
+let reset-type-notes!() -> Unit {
+  set!(proj-notes, [])
+  set!(ques-notes, [])
+  set!(ques-binder-counter, 0)
+  set!(print-notes, [])
+  set!(print-functions, [])
+  set!(print-names, Map.empty())
+  set!(show-notes, [])
+}
+
+pub let type-session-new() -> TypeSession {
+  reset-type-notes!()
+  TypeSession(empty-env(), ref([]), ref(0))
+}
+
+pub let type-session-append(session: TypeSession, forms: List Ast) -> Result Unit (List TypeError) {
+  let env = session.env
+  let snap = snapshot-env(env)
+  reset-type-notes!()
+  set!(env.diags, [])
+  let skip = ref([])
+  register-stubs(env, forms, ref([]), skip)
+  collect-defs-skip(env, forms, deref(skip))
+  collect-defn-schemes(env, forms)
+  push-type-errs(env, check-pub-private-forms(forms))
+  let top-local = ref(Map.empty())
+  run-typecheck-top(env, forms, top-local)
+  match (finish-typecheck(forms, deref(env.diags), env))
+    | Ok(checked) ->
+      {
+        set!(session.forms, append(deref(session.forms), checked))
+        set!(session.next, deref(session.next) + 1)
+        set!(env.diags, [])
+        Ok(())
+      }
+    | Err(errs) ->
+      {
+        restore-env!(env, snap)
+        Err(errs)
+      }
+}
+
+pub let type-session-infer(session: TypeSession, expr: Ast) -> Result Type (List TypeError) {
+  let env = session.env
+  let snap = snapshot-env(env)
+  reset-type-notes!()
+  set!(env.diags, [])
+  let t = infer(env, expr, Map.empty())
+  let resolved = apply-subst(env, t)
+  let errs = reverse-errs(deref(env.diags))
+  match (errs)
+    | [] ->
+      {
+        restore-env!(env, snap)
+        Ok(resolved)
+      }
+    | _ ->
+      {
+        restore-env!(env, snap)
+        Err(errs)
+      }
+}
+
+pub let type-session-of(session: TypeSession, name: Str) -> Maybe Str =
+  match (Map.lookup(name, deref(session.env.values)))
+    | Some(Scheme(_, t)) -> Some(type-show(t))
+    | None ->
+      match (Map.lookup(name, deref(session.env.aliases)))
+        | Some(t) -> Some(type-show(t))
+        | None -> None
+
+pub let type-session-forms(session: TypeSession) -> List Ast =
+  deref(session.forms)
+
+pub let type-session-ctors(session: TypeSession) -> Map Str CtorInfo =
+  deref(session.env.ctors)
+
+pub let type-session-aliases(session: TypeSession) -> Map Str Type =
+  deref(session.env.aliases)
+
+pub let type-session-types(session: TypeSession) -> Map Str TypeDef =
+  deref(session.env.types)
+
+pub let type-session-imports(session: TypeSession, paths: List Str) -> Unit =
+  ()
+
 pub let typecheck-forms(forms: List Ast) -> Result (List Ast) (List TypeError) =
   match (pack-rest(forms))
     | RestPack(packed, errs) ->
       match (errs)
-        | [] -> typecheck-collected(packed)
+        | [] ->
+          {
+            let session = type-session-new()
+            match (type-session-append(session, packed))
+              | Ok(_) -> Ok(type-session-forms(session))
+              | Err(es) -> Err(es)
+          }
         | _ -> Err(rest-to-type(errs))

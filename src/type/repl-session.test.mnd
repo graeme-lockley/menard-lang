@@ -1,0 +1,84 @@
+; TOOL-13 Task B: the incremental typing session agrees with whole-file
+; `typecheck-forms`, rolls back a failed append, and renders `:type` text.
+import "../reader/ast.mnd"
+import "../reader/read.mnd"
+import "../desugar/desugar.mnd"
+import "./check.mnd"
+import "./types.mnd"
+import std/string as String
+
+let desugar-src(src: Str) -> Maybe (List Ast) =
+  match (read-all(src))
+    | Err(_) -> None
+    | Ok(forms) ->
+      match (desugar-all(forms))
+        | Err(_) -> None
+        | Ok(out) -> Some(out)
+
+let append-src(session: TypeSession, src: Str) -> Bool =
+  match (desugar-src(src))
+    | None -> false
+    | Some(forms) ->
+      match (type-session-append(session, forms))
+        | Ok(_) -> true
+        | Err(_) -> false
+
+let append-fails(session: TypeSession, src: Str) -> Bool =
+  match (desugar-src(src))
+    | None -> false
+    | Some(forms) ->
+      match (type-session-append(session, forms))
+        | Ok(_) -> false
+        | Err(_) -> true
+
+let of-is(session: TypeSession, name: Str, expected: Str) -> Bool =
+  match (type-session-of(session, name))
+    | Some(s) -> s == expected
+    | None -> false
+
+let infer-src(session: TypeSession, src: Str) -> Maybe Type =
+  match (desugar-src(src))
+    | None -> None
+    | Some(forms) ->
+      match (forms)
+        | [f] ->
+          match (type-session-infer(session, f))
+            | Ok(t) -> Some(t)
+            | Err(_) -> None
+        | _ -> None
+
+test "session append and infer agree with whole-file typecheck" = {
+  let session = type-session-new()
+  let forms1 = "let x = 41\nlet inc(y: Int) -> Int = y + 1"
+  match (desugar-src(forms1))
+    | None -> false
+    | Some(fs1) ->
+      match (typecheck-forms(fs1))
+        | Err(_) -> false
+        | Ok(whole) ->
+          match (type-session-append(session, fs1))
+            | Err(_) -> false
+            | Ok(_) ->
+              type-session-forms(session) == whole && match (infer-src(session, "inc(x)"))
+                | Some(TInt) -> true
+                | _ -> false
+}
+
+test "a failed append rolls back" = {
+  let session = type-session-new()
+  append-src(session, "let keep = 1") && append-fails(session, "let bad = 1 + \"no\"") && match (infer-src(session, "keep + 1"))
+    | Some(TInt) -> true
+    | _ -> false
+}
+
+test "failed append does not bind its name" = {
+  let session = type-session-new()
+  append-fails(session, "let ghost = 1\nlet bad = \"x\" + 2") && match (type-session-of(session, "ghost"))
+    | None -> true
+    | Some(_) -> false
+}
+
+test "colon type renders Int, List Int, alias and fn" = {
+  let session = type-session-new()
+  append-src(session, "alias Count = Int\nlet n = 3\nlet xs = [1, 2]\nlet add(a: Int, b: Int) -> Int = a + b\nlet takes(c: Count) -> Int = c") && of-is(session, "n", "Int") && of-is(session, "xs", "(List Int)") && of-is(session, "add", "(Fn Int Int -> Int)") && of-is(session, "Count", "Int")
+}
