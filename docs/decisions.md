@@ -82,6 +82,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 ### types
 
 - [2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)](#d-2026-12-31-lib-09)
+- [2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)](#d-2026-12-30-lib-03)
 - [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08)
 - [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
 - [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
@@ -271,6 +272,109 @@ would fail the proof and drift immediately.
   public `std/task` API; `tests/`, `src/`, and `stdlib/` remain allowed.
 - `tests/unit/host/stability-lint.test.ts` locks the markers, tier sync, docs
   promises, native-only boundary, internal-import refusal, and build wiring.
+
+---
+
+<a id="d-2026-12-30-lib-03" name="d-2026-12-30-lib-03"></a>
+
+## 2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)
+
+**Status:** current
+
+### The decision
+
+`Str` stays an arbitrary byte sequence and `length` stays bytes. `std/string`
+adds the fallible O(n) UTF-8 decoders `chars(s) -> Result (List Char) Utf8Error`
+and `char-count(s) -> Result Int Utf8Error`, the total O(n) maximal-subpart
+decoder `chars-replacing(s) -> List Char`, and the total O(n) encoder
+`from-chars(cs: List Char) -> Str`. `Utf8Error` is
+`InvalidByte(Int) | Truncated(Int)`. `InvalidByte(offset)` reports the first
+byte index of the first ill-formed sequence: lone continuation (`80..BF`),
+invalid lead (`C0`, `C1`, `F5..FF`), missing or invalid continuation, overlong
+encoding, surrogate (`ED A0..BF`), or value above `U+10FFFF`.
+`Truncated(offset)` reports the lead-byte index when the input ends before the
+sequence completes. A present invalid byte wins over truncation (`E0 80` ->
+`InvalidByte(0)`; `E0`, `E2 82` -> `Truncated(0)`). `chars` and `char-count`
+share one strict validator and return the same error and offset; `char-count`
+checks bytes without allocating a list.
+
+`chars-replacing` follows the WHATWG/Unicode maximal-subpart policy: each
+ill-formed maximal subpart becomes one `U+FFFD`, and a failing continuation
+byte is re-consumed as the next lead (`C2 41` -> `[U+FFFD, 'A']`,
+`E2 82 41` -> `[U+FFFD, 'A']`, `E0 80 80` and `ED A0 80` -> three `U+FFFD`
+each, truncated `E2 82` -> one `U+FFFD`). `from-chars` emits the UTF-8 encoding
+of each scalar in order and matches `String.from-char` on every singleton. All
+four helpers are tail-recursive with reverse accumulation and an iterative
+reverse, so 1 MiB inputs decode, count, replace, and encode without stack
+growth. Nothing normalises, segments grapheme clusters, or special-cases a BOM
+(a BOM is an ordinary scalar); NUL is an ordinary byte/scalar, and combining
+marks are separate scalars. No Unicode normalisation, anywhere (ADR 22), and no
+Unicode case tables.
+
+`std/char` adds `Char.to-code(c) -> Int` and `Char.from-code(n) -> Maybe Char`,
+converting to and from the Unicode scalar value (`0..0x10FFFF`, excluding
+surrogates `D800..DFFF`; `from-code` returns `None` outside it). These two are
+internal compiler-known runtime operations (`mn_char_code`, `mn_char_from_code`
+in `runtime/src/char_text.c`, mirrored by host builtins), extern slots 155 and
+156. `std/char` remains a non-seam module with no `extern` or `mn_*`; its
+predicates and case mappings stay ASCII-only
+(`Char.to-upper('\u{E9}') == '\u{E9}'`). The runtime allowlist message now
+reads "runtime is confined to stdlib string, char, map, string-buffer, and
+float".
+
+### Why
+
+Menard's `Str` is bytes because arbitrary byte sequences — NUL, invalid UTF-8,
+raw file contents — are values. Making UTF-8 decoding explicit gives callers a
+precise, testable failure (`InvalidByte`/`Truncated` offsets) instead of silent
+loss or a locale-dependent interpretation; a separate total replacement decoder
+matches WHATWG expectations for text that must always decode. Keeping `length`
+in bytes preserves existing string semantics while `char-count` provides scalar
+count without allocating a list. Pure Menard codecs reuse the existing
+string/`Char`/buffer primitives; only scalar code-point conversion needs a
+runtime operation because the tagged immediate `Char` representation is opaque
+to Menard source. Tail recursion and reverse accumulation avoid stack growth
+and quadratic list append on large (1 MiB) inputs.
+
+### Rejected
+
+- Making `Str` scalar-indexed or changing `length` to count scalars is rejected:
+  it breaks byte-level I/O, offsets, and equality/order over bytes.
+- Implicit U+FFFD replacement in `chars` is rejected: strict decoding must
+  report the exact malformed byte and offset. Returning a bare `Int` error
+  rather than `Utf8Error` is rejected because callers need to distinguish an
+  invalid byte from a truncated tail and know where it starts.
+- Unicode normalization, grapheme-cluster segmentation, BOM stripping, and
+  Unicode case tables are rejected: they are outside this card and contradict
+  the byte-based, ASCII-only `Char` contract (ADR 22);
+  `to-upper('\u{E9}')` intentionally stays `'é'`.
+- New runtime intrinsics for the four text codecs are rejected: they are
+  expressible in Menard over `String.byte`, `StringBuffer`, and `Char` code
+  points with O(n) cost.
+- Reusing `str-chars` as the public name is rejected; the shipped API is
+  `chars` with `Utf8Error`, and the unimplemented `str-chars` entry is removed
+  from §1.4.
+
+### Consequences
+
+- Runtime ABI grows by two symbols (`mn_char_code`, `mn_char_from_code`); the
+  compiler extern table now has 157 entries, with the char ops at offsets 155
+  and 156 after static strings. The host interpreter mirrors them, and the
+  module-graph/runtime allowlists include `char`.
+- `stdlib/string.mnd` imports `std/char` and `std/string-buffer`; the four
+  Unicode codecs are pure Menard and add no runtime symbols.
+- `docs/stdlib.md`, `docs/guide.md`, `docs/menard-spec.md` §1.4/§2.3/§2.8.2/
+  §2.8.3, `docs/runtime-abi.md`, `docs/spec-conformance.md`, and `docs/errors.md`
+  move with the API; `tests/unit/repo/unicode-docs.test.ts`,
+  `tests/unit/repo/char-api.test.ts`, `tests/semantic/unicode.test.ts`,
+  `tests/corpus/unicode.mnd`, and `tests/bench/unicode.test.ts` pin the
+  behaviour, dual-host agreement, docs sync, and the 1 MiB sanity budget.
+- The 1 MiB workload surfaced two structural defects: static `MnShape`
+  descriptors were only 4-byte aligned and violated the collector's `shape_ok`;
+  fixed with `_Alignas(8)` and a `_Static_assert`; and lowering emitted
+  per-iteration root `alloca`s inside loops; fixed by hoisting each function's
+  complete root-slot pool into its entry block. Both are pinned by the 1 MiB
+  bench.
 
 ---
 

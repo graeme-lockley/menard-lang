@@ -11,6 +11,7 @@ const guide = read("docs/guide.md");
 const spec = read("docs/menard-spec.md");
 const runtimeAbi = read("docs/runtime-abi.md");
 const conformance = read("docs/spec-conformance.md");
+const decisions = read("docs/decisions.md");
 
 function section(md: string, heading: string): string {
   const start = md.indexOf(heading);
@@ -148,6 +149,51 @@ describe("LIB-03 Unicode documentation sync", () => {
       "tests/phase2/doctest.test.ts::reports against the original file and skips a rebuild",
     );
     expect(conformance).not.toContain("Unimplemented Arr, str-chars");
+  });
+
+  test("decisions records the dated LIB-03 UTF-8 policy and keeps historical allowlist rows", () => {
+    expect(decisions).toContain('id="d-2026-12-30-lib-03"');
+    expect(decisions).toContain(
+      "## 2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)",
+    );
+    expect(decisions).toContain(
+      "[2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)](#d-2026-12-30-lib-03)",
+    );
+    const start = decisions.indexOf(
+      "## 2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)",
+    );
+    expect(start).toBeGreaterThanOrEqual(0);
+    const entry = decisions.slice(start, decisions.indexOf("## 2026-12-30 — Heap closures", start));
+    for (const phrase of [
+      "**Status:** current",
+      "InvalidByte(offset)",
+      "Truncated(offset)",
+      "E0 80",
+      "E2 82",
+      "WHATWG",
+      "maximal-subpart",
+      "U+FFFD",
+      "from-chars",
+      "char-count",
+      "tail-recursive",
+      "1 MiB",
+      "BOM",
+      "No Unicode normalisation, anywhere",
+      "ASCII-only",
+      "runtime is confined to stdlib string, char, map, string-buffer, and",
+      "mn_char_code",
+      "mn_char_from_code",
+      "157",
+      "_Alignas(8)",
+      "alloca",
+    ]) {
+      expect(entry).toContain(phrase);
+    }
+    expect(decisions).toContain("host builtins; the runtime-module allowlist adds `/stdlib/float.mnd`.");
+    expect(decisions).toContain(
+      "The runtime allowlist message becomes \"runtime is confined to stdlib string,",
+    );
+    expect(decisions).toContain("| 22 | **No Unicode normalisation, anywhere** |");
   });
 
   test("docs/guide.md Strings and characters explains bytes vs scalars and shows a chars loop", () => {
