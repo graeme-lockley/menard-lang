@@ -411,8 +411,8 @@ The decoder scans one strict RFC 8259 number token and converts with
 `Int.from-str` (LIB-08) and `Float.from-str` (LIB-01), never `Int.parse` or a
 defaulting `? 0`. Integer tokens that fit the 63-bit `Int` decode as `JsonInt`;
 overflowing integers and fractional/exponent tokens decode as `JsonFloat`;
-overflow to infinity and malformed tokens (`01`, `1.`, `+1`, `1e`, `-`) are
-`BadNumber`.
+malformed tokens (`01`, `1.`, `1e`, `1e+`, `-`) and overflow to infinity are
+`BadNumber` (a leading `+` is rejected as `UnexpectedChar`).
 
 ### Why
 

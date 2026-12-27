@@ -491,11 +491,20 @@ Pure Menard; path is last for pipes.
 | Name | |
 | --- | --- |
 | `Json` | `JsonNull`, `JsonBool`, `JsonInt`, `JsonFloat`, `JsonStr`, `JsonArray`, `JsonObject`. |
-| `encode(v)` | JSON text. |
-| `decode(s)` | `Result Json JsonError`. |
+| `JsonPos` | `JsonPos(offset, line, column)`: 0-based byte offset, 1-based byte line and column. |
+| `JsonError` | `UnexpectedEnd`, `UnexpectedChar`, `BadEscape`, `BadNumber`, `TrailingJunk`, `Expected`, `UnsupportedFloat`; decoder errors carry `JsonPos`. |
+| `encode(v)` | `Result Str JsonError`. Compact JSON text with object keys sorted; finite floats use `Float.to-str`, non-finite floats (`nan`, `inf`, `-inf`) return `Err(UnsupportedFloat)`. |
+| `encode-pretty(v)` | `Result Str JsonError`. Same rules as `encode`, two spaces per depth level, empty arrays/objects stay `[]` and `{}`. |
+| `decode(s)` | `Result Json JsonError`. Strict RFC 8259; integer tokens that fit `Int` are `JsonInt`; fractions, exponents, and overflowing integers are `JsonFloat` via `Float.from-str`; malformed tokens and overflow to infinity are `BadNumber`. |
+| `error-message(e)` | `Str`. Formats `line L, column C (byte O): <detail>`, naming the expected token or number grammar; `UnsupportedFloat` names `nan`, `inf`, `-inf`. |
 
-Integer tokens that fit `Int` decode as `JsonInt`; fractions, exponents, and
-out-of-range integers decode as `JsonFloat`.
+`JsonPos` counts bytes: `offset` is 0-based, `line` and `column` are
+1-based, and `\n` resets the column to 1. Encoder object keys are always
+sorted (`Map.keys(m) |> List.sort()`), and `encode`/`encode-pretty` are
+fallible so a non-finite float never produces invalid JSON. The decoder
+accepts only RFC 8259 number tokens (`01`, `1.`, `1e`, and `-` are
+`BadNumber`; a leading `+` is `UnexpectedChar`). See
+[the LIB-05 migration](migration.md#lib-05).
 
 ## Proc
 

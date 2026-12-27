@@ -574,6 +574,30 @@ let main() -> Int {
   0
 }
 ```
+`Json.encode(v)` and `Json.encode-pretty(v)` return `Result Str JsonError`:
+finite floats use the canonical `Float.to-str` text, non-finite floats (`nan`,
+`inf`, `-inf`) return `Err(UnsupportedFloat)` before any text is emitted, and
+object keys are sorted. `Json.decode` uses a strict RFC 8259 number scanner
+with `Int.from-str` and `Float.from-str`; every decoder error carries a
+`JsonPos(offset, line, column)` (0-based byte offset, 1-based byte line and
+column), and `Json.error-message(e)` formats `line L, column C (byte O):
+<detail>` naming the expected token or number grammar. See
+[the LIB-05 migration](migration.md#lib-05).
+
+```menard
+import std/json
+
+let main() -> Int {
+  let v = JsonObject(Map.from-list([("b", JsonInt(2)), ("a", JsonFloat(1.0))]))
+  let text = match (Json.encode(v)) {
+    | Ok(text) -> text
+    | Err(Json.UnsupportedFloat) -> "unencodable"
+    | Err(e) -> Json.error-message(e)
+  }
+  println(text)
+  0
+}
+```
 
 ```menard
 import std/time

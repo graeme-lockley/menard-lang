@@ -1461,7 +1461,7 @@ close operations are inert.
 | `std/fs` | `@stable` | path predicates and rename (§2.15 host-seam wrapper) |
 | `std/time` | `@stable` | clock and Menard calendar helpers (§2.15 host-seam wrapper) |
 | `std/path` | `@stable` | POSIX-only path and URL-shaped string helpers (Menard); Windows paths are out of scope |
-| `std/json` | `@stable` | JSON encode/decode (Menard) |
+| `std/json` | `@stable` | JSON types (`Json`, `JsonPos`, `JsonError`); `encode`/`encode-pretty` return `Result Str JsonError` with sorted keys, canonical finite `Float.to-str`, and `UnsupportedFloat` for `nan`/`inf`/`-inf`; `decode` errors carry `JsonPos` offset/line/column and `error-message` names the expected token (Menard) |
 | `std/proc` | `@stable` | argv process spawning and exit-status helpers (§2.15 host-seam wrapper) |
 | `std/sys` | `@stable` | environment and process helpers (§2.15 host-seam wrapper) |
 | `std/console` | `@stable` | `tty-color`, `paint` |

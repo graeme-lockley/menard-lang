@@ -177,8 +177,8 @@ encoder.
 non-finite floats return `Err(Json.UnsupportedFloat)`. Object keys are sorted
 and `encode-pretty` uses a fixed two-space layout. Decoder numbers use a
 strict RFC 8259 scanner with `Int.from-str` and `Float.from-str` (so `01`,
-`1.`, `+1`, `1e`, and `-` are `Err(BadNumber(pos))` and overflow to infinity
-is `BadNumber`), and every decoder error carries
+`1.`, `1e`, `1e+`, and `-` are `Err(BadNumber(pos))`, overflow to infinity
+is `BadNumber`, and a leading `+` is `UnexpectedChar(pos, 43)`), and every decoder error carries
 `JsonPos(offset, line, column)` plus an `error-message(e)` that names the
 expected token or grammar.
 
