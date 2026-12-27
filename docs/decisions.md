@@ -38,7 +38,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-11-04 — Aliased imports carry re-exported types (LANG-16)](#d-2026-11-04-lang-16) |
-| types | [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11) |
+| types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
 | tooling | [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode) |
 | concurrency | [2026-10-24 — Build F: defer, net, HTTP, OpenSSL, bounded mailboxes](#d-2026-10-24-build-f) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
@@ -80,6 +80,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08)
 - [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
 - [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
 - [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
@@ -117,6 +118,63 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-30-lang-08" name="d-2026-12-30-lang-08"></a>
+
+## 2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)
+
+**Status:** current
+
+### The decision
+
+The eight-argument closure limit is part of the language and is enforced by
+both front ends, not only by the backend. A `fn` parameter list (anonymous
+`fn`, named local function, or explicit-parameter local function) takes at
+most eight parameters, and an application through a closure value takes at
+most eight arguments; the ninth parameter or argument is
+`E_TYPE_CLOSURE_ARITY`. A named top-level `defn` called directly, constructor
+applications, and `print`/`println` variadics remain exempt. The limit stays
+permanently at eight: the fixed `mn_apply_0` through `mn_apply_8` closure
+apply ABI and both evaluators already agree on it, and Phase 2 (raising it to
+16 or moving to a vector-call ABI) is not taken in this defect fix.
+
+### Why
+
+The backend already rejected more than eight closure arguments, but the host
+typer accepted them, so a program could typecheck and then fail to compile or
+disagree between the interpreter and native paths. Enforcing the existing
+contract in both typers closes that divergence without changing runtime
+values, closure layout, closure conversion, or emitted bitcode for valid
+programs. Keeping the permanent limit at eight makes the ABI bound explicit
+and keeps both front ends aligned with the existing runtime symbols.
+
+### Rejected
+
+Changing only the backend is rejected: the host CLI and `mn inter` use the
+host typer and would still accept an invalid closure. Raising the limit to 16
+or replacing the fixed apply calls with a vector-call ABI is rejected for this
+fix: it expands `runtime/src`, closure conversion, and both evaluators for no
+behavioural gain beyond this defect, and is deferred as a separate language
+change if ever needed. Rejecting every call with more than eight arguments is
+rejected because direct top-level function calls, constructor applications,
+and `print`/`println` variadics have no eight-argument closure limit.
+
+### Consequences
+
+- Both typers emit `E_TYPE_CLOSURE_ARITY` at the ninth parameter node or the
+  ninth argument node, with the canonical message and help, and suppress the
+  generic `E_TYPE_ARITY` for that closure call while still inferring its
+  arguments.
+- Named local functions are checked before closure conversion so empty-capture
+  lifting cannot bypass the limit; imported closures and record-field
+  projections are classified as indirect applications.
+- Native lowering's two existing closure-application errors remain the
+  backend backstop. No runtime, `mn_apply_*`, closure-layout, ABI, closure
+  conversion, or emitter change for valid programs.
+- Spec §2.6, the guide's "Values and functions" section, syntax §2.1/§8, and
+  `docs/errors.md` state the limit; `tests/docs/lang08.test.ts` pins it.
 
 ---
 
