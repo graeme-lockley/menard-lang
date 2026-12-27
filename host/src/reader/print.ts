@@ -260,6 +260,49 @@ function printStmtBody(a: Ast, ind: number): string {
   return printExpr(a, ind);
 }
 
+/** `(name [tparams])` — a declaration-style local binder, not a pattern. */
+function isNameBinder(a: Ast): a is Ast & { tag: "list" } {
+  return (
+    isList(a, "paren") &&
+    a.elems[0]?.tag === "sym" &&
+    a.elems.length === 2 &&
+    isList(a.elems[1]!, "bracket")
+  );
+}
+
+function printLetBinding(binder: Ast, expr: Ast, ind: number): string {
+  if (
+    isNameBinder(binder) &&
+    head(expr) === "fn" &&
+    isList(expr) &&
+    expr.elems[2] &&
+    txt(expr.elems[2]!) === "->" &&
+    isList(expr.elems[1]!, "paren") &&
+    expr.elems[4]
+  ) {
+    const params = expr.elems[1] as Ast & { tag: "list" };
+    const defnAst: Ast & { tag: "list" } = {
+      tag: "list",
+      kind: "paren",
+      elems: [
+        { tag: "sym", name: encode("defn"), span: expr.span },
+        binder,
+        ...params.elems,
+        ...expr.elems.slice(2),
+      ],
+      span: expr.span,
+    };
+    return printDefn(defnAst, ind);
+  }
+  const binderText =
+    binder.tag === "list"
+      ? isNameBinder(binder)
+        ? printDefnName(binder)
+        : printPat(binder)
+      : printAtom(binder);
+  return `let ${binderText} =${placed(expr, ind + 2)}`;
+}
+
 function printExpr(a: Ast, ind: number): string {
   if (a.tag === "int") return a.value.toString();
   if (a.tag === "float") return formatFloat(a.value);
@@ -278,11 +321,7 @@ function printExpr(a: Ast, ind: number): string {
   if (h === "fn") return printFn(a, ind);
   if (h === "pub") return "pub " + printForm({ tag: "list", kind: "paren", elems: a.elems.slice(1), span: a.span }, ind);
   if (h === "let") {
-    if (a.elems.length === 3) {
-      const binder =
-        a.elems[1]!.tag === "list" ? printPat(a.elems[1]!) : printAtom(a.elems[1]!);
-      return `let ${binder} =${placed(a.elems[2]!, ind + 2)}`;
-    }
+    if (a.elems.length === 3) return printLetBinding(a.elems[1]!, a.elems[2]!, ind);
     const binding: Ast = { tag: "list", kind: "paren", elems: [a.elems[0]!, a.elems[1]!, a.elems[2]!], span: a.span };
     return printBlock({ tag: "list", kind: "paren", elems: [symDo(), binding, ...a.elems.slice(3)], span: a.span }, ind);
   }

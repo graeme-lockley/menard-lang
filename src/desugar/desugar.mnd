@@ -101,6 +101,13 @@ let desugar-decl(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> A
     | kw :: name :: rest -> ParenNode(desugar-node(kw, diags) :: desugar-maybe-name(name, diags) :: map-desugar(rest, diags), sp)
     | _ -> ParenNode(map-desugar(elems, diags), sp)
 
+; A `let` binder in declaration-name form `(name [tparams])` keeps its
+; bracket metadata as type parameters, not a list literal.
+let desugar-let(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
+  match (elems)
+    | kw :: binder :: rest -> ParenNode(desugar-node(kw, diags) :: desugar-maybe-name(binder, diags) :: map-desugar(rest, diags), sp)
+    | _ -> ParenNode(map-desugar(elems, diags), sp)
+
 ; A top-level `defn`'s `(param pat ty)` parameters can't reach the typer
 ; or lowerer as-is (nothing downstream destructures a param list entry),
 ; so each becomes a synthetic `__p{i}` name and the body is wrapped in a
@@ -266,7 +273,7 @@ let desugar-paren-head(head: Ast, elems: List Ast, sp: Span, diags: Ref (List De
     | _ -> ParenNode(map-desugar(elems, diags), sp)
 
 let desugar-paren-named(name: Str, elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
-  if (name == "defn") -> desugar-defn(elems, sp, diags) | if (name == "fn" || name == "lambda") -> desugar-fn(elems, sp, diags) | if (name == "defrec" || name == "variant" || name == "runtime" || name == "extern") -> desugar-decl(elems, sp, diags) | if (name == "pub") -> desugar-pub(elems, sp, diags) | if (name == "and") -> desugar-and(elems, sp, diags) | if (name == "or") -> desugar-or(elems, sp, diags) | if (name == "cond") -> desugar-cond(elems, sp, diags) | if (name == "when") -> desugar-when(elems, sp, diags) | if (name == "while") -> desugar-while(elems, sp, diags) | if (name == "|>") -> desugar-pipe(elems, sp, diags) | if (name == "?") -> desugar-ques(elems, sp, diags) | if (name == "??") -> desugar-coalesce(elems, sp, diags) | if (name == "map-lit") -> desugar-map-lit(elems, sp, diags) | if (name == "mmatch") -> desugar-mmatch(elems, sp, diags) | desugar-operator(name, elems, sp, diags)
+  if (name == "defn") -> desugar-defn(elems, sp, diags) | if (name == "fn" || name == "lambda") -> desugar-fn(elems, sp, diags) | if (name == "let") -> desugar-let(elems, sp, diags) | if (name == "defrec" || name == "variant" || name == "runtime" || name == "extern") -> desugar-decl(elems, sp, diags) | if (name == "pub") -> desugar-pub(elems, sp, diags) | if (name == "and") -> desugar-and(elems, sp, diags) | if (name == "or") -> desugar-or(elems, sp, diags) | if (name == "cond") -> desugar-cond(elems, sp, diags) | if (name == "when") -> desugar-when(elems, sp, diags) | if (name == "while") -> desugar-while(elems, sp, diags) | if (name == "|>") -> desugar-pipe(elems, sp, diags) | if (name == "?") -> desugar-ques(elems, sp, diags) | if (name == "??") -> desugar-coalesce(elems, sp, diags) | if (name == "map-lit") -> desugar-map-lit(elems, sp, diags) | if (name == "mmatch") -> desugar-mmatch(elems, sp, diags) | desugar-operator(name, elems, sp, diags)
 
 ; ---------------------------------------------------------------------------
 ; `(|> x f(a))` → `f(a, x)`. The right-hand side must be a call.

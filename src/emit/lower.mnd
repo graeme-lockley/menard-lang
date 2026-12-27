@@ -203,6 +203,13 @@ let is-sym(ast: Ast, name: Str) -> Bool =
     | Some(n) -> n == name
     | None -> false
 
+; A local binder is a symbol or a declaration-name form `(name [tparams])`.
+let binder-str(ast: Ast) -> Maybe Str =
+  match (ast)
+    | SymNode(n, _) -> Some(n)
+    | ParenNode([SymNode(n, _), BracketNode(_, _)], _) -> Some(n)
+    | _ -> None
+
 let strip-trailing-colon(raw: Str) -> Str {
   let n = String.length(raw)
   if (n > 0 && String.byte(n - 1, raw) == 58) -> String.slice(0, n - 1, raw) | raw
@@ -2414,7 +2421,7 @@ let lower-let-inline(rest: List Ast, env: Map Str Int, b: Builder, funcs: Map St
     | _ -> Err("let requires a name and an expression")
 
 let lower-let-inline-named(name-ast: Ast, expr-ast: Ast, body: List Ast, env: Map Str Int, b: Builder, funcs: Map Str FuncRef, noop: Map Str Bool, pool: StrPool) -> Result Int Str =
-  match (sym-str(name-ast))
+  match (binder-str(name-ast))
     | None -> Err("let name must be a symbol")
     | Some(name) -> Result.and-then(fn (v) = lower-let-inline-bind(name, v, body, env, b, funcs, noop, pool), lower-expr(expr-ast, env, b, funcs, noop, pool))
 
@@ -2449,7 +2456,7 @@ let as-simple-let(f: Ast) -> Maybe SimpleLet =
 
 let as-simple-let-named(head: Ast, name-ast: Ast, expr-ast: Ast) -> Maybe SimpleLet =
   if (is-sym(head, "let")) ->
-    match (sym-str(name-ast))
+    match (binder-str(name-ast))
       | Some(n) -> Some(SimpleLet(n, expr-ast))
       | None -> None | None
 
@@ -2819,7 +2826,7 @@ let add-int-constant(ast: Ast, acc: Map Str Int) -> Map Str Int =
     | _ -> acc
 
 let add-int-constant-named(name-ast: Ast, expr: Ast, acc: Map Str Int) -> Map Str Int =
-  match (sym-str(name-ast))
+  match (binder-str(name-ast))
     | None -> acc
     | Some(n) ->
       match (expr)
@@ -2852,7 +2859,7 @@ let subst-sym(name: Str, sp: Span, consts: Map Str Int, bound: List Str) -> Ast 
     | None -> SymNode(name, sp)
 
 let let-bound-name(name-ast: Ast) -> Str =
-  match (sym-str(name-ast))
+  match (binder-str(name-ast))
     | Some(n) -> n
     | None -> ""
 
@@ -3309,7 +3316,7 @@ let value-let-name(form: Ast) -> Maybe Str =
       if (is-sym(head, "let")) ->
         match (expr)
           | IntNode(_, _) -> None
-          | _ -> sym-str(name) | None
+          | _ -> binder-str(name) | None
     | _ -> None
 
 let top-value-let-names(forms: List Ast) -> List Str =

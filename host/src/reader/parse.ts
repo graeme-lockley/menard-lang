@@ -321,6 +321,9 @@ class P {
       if (!ret.ok) return ret;
       const body = this.parseBody();
       if (!body.ok) return body;
+      const nameAst = tparams.ast
+        ? paren([sym(name.text, name.span), tparams.ast], join(name.span, tparams.ast.span))
+        : sym(name.text, name.span);
       if (indent > 0) {
         const { names, wrapped } = wrapPatternParams(params.asts, body.ast, name.span);
         const fnParams = paren(names, name.span);
@@ -330,12 +333,9 @@ class P {
         );
         return {
           ok: true,
-          ast: paren([sym("let", kw.span), sym(name.text, name.span), fnAst], join(kw.span, body.ast.span)),
+          ast: paren([sym("let", kw.span), nameAst, fnAst], join(kw.span, body.ast.span)),
         };
       }
-      const nameAst = tparams.ast
-        ? paren([sym(name.text, name.span), tparams.ast], join(name.span, tparams.ast.span))
-        : sym(name.text, name.span);
       return {
         ok: true,
         ast: paren(

@@ -57,6 +57,19 @@ describe("desugar", () => {
     expect(desugared("let id[a](x: a) -> a =\n  x")).toBe("let id[a](x: a) -> a =\n  x");
   });
 
+  test("a local type-parameter bracket is not a list literal", () => {
+    const src = `let main() -> Int {
+  let id[a](x: a) -> a = x
+  id(1)
+}
+`;
+    expect(desugared(src)).toBe(`let main() -> Int {
+  let id[a](x: a) -> a =
+    x
+  id(1)
+}`);
+  });
+
   test("pub let keeps its type-parameter bracket", () => {
     expect(desugared("pub let id[a](x: a) -> a =\n  x")).toBe("pub let id[a](x: a) -> a =\n  x");
   });

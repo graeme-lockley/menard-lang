@@ -112,6 +112,32 @@ alias Ints = List Int
     expect(forms.every((f, i) => astEqual(f, again[i]!))).toBe(true);
   });
 
+  test("local explicit type parameters stay on the binder and round-trip", () => {
+    const src = `let main() -> Int {
+  let id[a](x: a) -> a = x
+  id(1)
+}
+`;
+    const canonical = `let main() -> Int {
+  let id[a](x: a) -> a =
+    x
+  id(1)
+}
+`;
+    const forms = mustAll(src);
+    expect(text(printAll(forms))).toBe(canonical);
+    const again = mustAll(text(printAll(forms)));
+    expect(forms.every((f, i) => astEqual(f, again[i]!))).toBe(true);
+    const body = forms[0]!.tag === "list" ? forms[0]!.elems.at(-1) : null;
+    expect(body && headOf(body)).toBe("do");
+    const binding = body && body.tag === "list" ? body.elems[1] : null;
+    expect(binding && binding.tag === "list" && headOf(binding)).toBe("let");
+    const binder = binding && binding.tag === "list" ? binding.elems[1] : null;
+    expect(binder && binder.tag === "list" && headOf(binder)).toBe("id");
+    const tparams = binder && binder.tag === "list" ? binder.elems[1] : null;
+    expect(tparams && tparams.tag === "list" && tparams.kind).toBe("bracket");
+  });
+
   test("a parameter-list let is legal below column 0", () => {
     const forms = mustAll(`
 let outer() -> Int {

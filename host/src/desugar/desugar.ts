@@ -87,6 +87,21 @@ function desugarNameForm(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
   return list("paren", mapElems(ast.elems, diags), ast.span);
 }
 
+/** `(let (name [tparams]) expr)` keeps the bracket as type parameters. */
+function desugarLet(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
+  const kw = ast.elems[0]!;
+  const binder = ast.elems[1];
+  if (binder === undefined) {
+    return list("paren", mapElems(ast.elems, diags), ast.span);
+  }
+  const binderOut =
+    binder.tag === "list" && binder.kind === "paren"
+      ? desugarNameForm(binder, diags)
+      : desugarNode(binder, diags);
+  const rest = ast.elems.slice(2).map((e) => desugarNode(e, diags));
+  return list("paren", [desugarNode(kw, diags), binderOut, ...rest], ast.span);
+}
+
 function desugarDecl(ast: Ast & { tag: "list" }, diags: Diagnostic[]): Ast {
   const kw = ast.elems[0]!;
   const name = ast.elems[1];
@@ -151,6 +166,9 @@ function desugarNode(ast: Ast, diags: Diagnostic[]): Ast {
   if (nameEquals(head.name, "defn")) return desugarDefn(ast, diags);
   if (nameEquals(head.name, "fn") || nameEquals(head.name, "lambda")) {
     return desugarFn(ast, diags);
+  }
+  if (nameEquals(head.name, "let")) {
+    return desugarLet(ast, diags);
   }
   if (isDeclKeyword(head)) return desugarDecl(ast, diags);
   if (nameEquals(head.name, "pub")) return desugarPub(ast, diags);

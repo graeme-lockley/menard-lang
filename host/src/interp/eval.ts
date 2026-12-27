@@ -101,6 +101,22 @@ function symName(ast: Ast): string {
   return decodeSymBytes(ast.name);
 }
 
+/** Name of a symbol binder or a `(name [tparams])` declaration-style binder. */
+function binderName(ast: Ast): string | null {
+  if (ast.tag === "sym") return symName(ast);
+  if (
+    ast.tag === "list" &&
+    ast.kind === "paren" &&
+    ast.elems.length === 2 &&
+    ast.elems[0]?.tag === "sym" &&
+    ast.elems[1]?.tag === "list" &&
+    ast.elems[1].kind === "bracket"
+  ) {
+    return symName(ast.elems[0]!);
+  }
+  return null;
+}
+
 export function evalProgram(
   forms: Ast[],
   host: Host,
@@ -133,8 +149,9 @@ export function evalProgram(
         const v = evalExpr(binding.expr, e, host);
         // Bind on the module env functions closed over, not a child, so a
         // later `defn` can mention the name the way it mentions any other value.
-        if (binding.binder.tag === "sym") {
-          envSet(env, symName(binding.binder), v);
+        const binder = binderName(binding.binder);
+        if (binder !== null) {
+          envSet(env, binder, v);
         } else if (!matchPat(binding.binder, v, env)) {
           throw new PanicError("let pattern did not match", binding.binder.span);
         }
@@ -195,7 +212,10 @@ function topLet(ast: Ast): { binder: Ast; expr: Ast } | null {
     return null;
   }
   const binder = form.elems[1]!;
-  if (binder.tag !== "sym" && !(binder.tag === "list" && binder.elems[0]?.tag === "sym" && nameEquals(binder.elems[0].name, "tuple"))) {
+  if (
+    binderName(binder) === null &&
+    !(binder.tag === "list" && binder.elems[0]?.tag === "sym" && nameEquals(binder.elems[0].name, "tuple"))
+  ) {
     return null;
   }
   return { binder, expr: form.elems[2]! };
@@ -1112,8 +1132,9 @@ function resume(c: Cont, value: Value, stack: Cont[], host: Host): Step {
       ) {
         const child = emptyEnv(e);
         const binder = finished.elems[1]!;
-        if (binder.tag === "sym") {
-          envSet(child, symName(binder), value);
+        const bound = binderName(binder);
+        if (bound !== null) {
+          envSet(child, bound, value);
         } else if (!matchPat(binder, value, child)) {
           throw new PanicError("let pattern did not match", binder.span);
         }
@@ -1141,8 +1162,9 @@ function resume(c: Cont, value: Value, stack: Cont[], host: Host): Step {
       };
     }
     case "let": {
-      if (c.binder.tag === "sym") {
-        envSet(c.env, symName(c.binder), value);
+      const bound = binderName(c.binder);
+      if (bound !== null) {
+        envSet(c.env, bound, value);
       } else if (!matchPat(c.binder, value, c.env)) {
         throw new PanicError("let pattern did not match", c.binder.span);
       }

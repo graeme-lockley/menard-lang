@@ -540,9 +540,39 @@ let print-op-from(rest: List Ast, surface: Str, prec: Int, first: Bool, ind: Int
 
 let print-let(rest: List Ast, ind: Int) -> Str =
   match (rest)
-    | name :: expr :: [] -> String.concat("let ", String.concat(print-atom(name), String.concat(" =", placed(expr, ind + 2))))
-    | name :: expr :: body -> print-block(wrap-do(ParenNode([SymNode("let", Span(0, 0, 0, 0)), name, expr], Span(0, 0, 0, 0)) :: body), ind)
+    | binder :: expr :: [] -> print-let-binding(binder, expr, ind)
+    | binder :: expr :: body -> print-block(wrap-do(ParenNode([SymNode("let", Span(0, 0, 0, 0)), binder, expr], Span(0, 0, 0, 0)) :: body), ind)
     | _ -> "let"
+
+let is-local-fn-binder(a: Ast) -> Bool =
+  match (a)
+    | ParenNode([SymNode(_, _), BracketNode(_, _)], _) -> true
+    | _ -> false
+
+let prepend-ast(xs: List Ast, tail: List Ast) -> List Ast =
+  match (xs)
+    | [] -> tail
+    | h :: t -> h :: prepend-ast(t, tail)
+
+let local-fn-tail(expr: Ast) -> Maybe (List Ast) =
+  match (expr)
+    | ParenNode(SymNode("fn", _) :: ParenNode(ps, _) :: arrow :: ret :: body :: _, _) ->
+      match (arrow)
+        | SymNode("->", _) -> Some(prepend-ast(ps, [arrow, ret, body]))
+        | _ -> None
+    | _ -> None
+
+let print-let-binder(a: Ast) -> Str =
+  if (is-local-fn-binder(a)) -> print-defn-name(a) | print-atom(a)
+
+let print-let-binding(binder: Ast, expr: Ast, ind: Int) -> Str =
+  match (local-fn-tail(expr))
+    | Some(tail) ->
+      if (is-local-fn-binder(binder)) -> print-defn-rest(binder, tail, ind) | print-let-normal(binder, expr, ind)
+    | None -> print-let-normal(binder, expr, ind)
+
+let print-let-normal(binder: Ast, expr: Ast, ind: Int) -> Str =
+  String.concat("let ", String.concat(print-let-binder(binder), String.concat(" =", placed(expr, ind + 2))))
 
 let placed(a: Ast, ind: Int) -> Str =
   if (is-head(a, "do")) -> String.concat(" ", print-expr(a, ind - 2)) |
