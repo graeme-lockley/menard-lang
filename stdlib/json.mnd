@@ -2,7 +2,8 @@
 ; otherwise JsonFloat (fraction, exponent, or out-of-range integer).
 ; @module std/json
 ; @stable
-import std/list
+import std/float as Float
+import std/list as List
 import std/map as Map
 import std/string as String
 import std/string-buffer as Buf
@@ -23,6 +24,7 @@ pub type JsonError =
   | BadNumber
   | TrailingJunk
   | Expected(Str)
+  | UnsupportedFloat
 
 ; Overflow ceiling for JsonInt accumulation (fits Menard Int literals).
 let int-max() -> Int =
@@ -110,73 +112,160 @@ let encode-string(sb: StringBuffer, s: Str) -> Unit {
   Buf.append!(sb, "\"")
 }
 
-; encode-array.
-let encode-array(sb: StringBuffer, xs: List Json, first: Bool) -> Unit =
+; append-indent.
+let append-indent(sb: StringBuffer, n: Int) -> Unit =
+  Buf.append!(sb, String.repeat(n, " "))
+
+; append-item-sep.
+let append-item-sep(sb: StringBuffer, pretty: Bool, depth: Int, first: Bool) -> Unit =
+  if (first) ->
+    if (pretty) ->
+      {
+        Buf.append!(sb, "\n")
+        append-indent(sb, (depth + 1) * 2)
+      } | () |
+  if (pretty) ->
+    {
+      Buf.append!(sb, ",\n")
+      append-indent(sb, (depth + 1) * 2)
+    } | Buf.append!(sb, ",")
+
+; encode-array-items.
+let encode-array-items(sb: StringBuffer, xs: List Json, pretty: Bool, depth: Int, first: Bool) -> Result Unit JsonError =
   match (xs)
-    | [] -> ()
+    | [] -> Ok(())
     | h :: t ->
       {
-        if (first) -> () | Buf.append!(sb, ",")
-        encode-into(sb, h)
-        encode-array(sb, t, false)
+        append-item-sep(sb, pretty, depth, first)
+        match (encode-value(sb, h, pretty, depth + 1))
+          | Err(e) -> Err(e)
+          | Ok(_) -> encode-array-items(sb, t, pretty, depth, false)
       }
 
-; encode-object-keys.
-let encode-object-keys(sb: StringBuffer, keys: List Str, m: Map Str Json, first: Bool) -> Unit =
+; encode-object-items.
+let encode-object-items(sb: StringBuffer, keys: List Str, m: Map Str Json, pretty: Bool, depth: Int, first: Bool) -> Result Unit JsonError =
   match (keys)
-    | [] -> ()
+    | [] -> Ok(())
     | k :: rest ->
       {
-        if (first) -> () | Buf.append!(sb, ",")
+        append-item-sep(sb, pretty, depth, first)
         encode-string(sb, k)
-        Buf.append!(sb, ":")
-        encode-into(sb, Map.lookup(k, m) ?? JsonNull)
-        encode-object-keys(sb, rest, m, false)
+        if (pretty) -> Buf.append!(sb, ": ") | Buf.append!(sb, ":")
+        match (encode-value(sb, Map.lookup(k, m) ?? JsonNull, pretty, depth + 1))
+          | Err(e) -> Err(e)
+          | Ok(_) -> encode-object-items(sb, rest, m, pretty, depth, false)
       }
 
-; encode-into.
-let encode-into(sb: StringBuffer, v: Json) -> Unit =
+; encode-value.
+let encode-value(sb: StringBuffer, v: Json, pretty: Bool, depth: Int) -> Result Unit JsonError =
   match (v)
-    | JsonNull -> Buf.append!(sb, "null")
-    | JsonBool(true) -> Buf.append!(sb, "true")
-    | JsonBool(false) -> Buf.append!(sb, "false")
-    | JsonInt(n) -> Buf.append!(sb, String.from-int(n))
-    | JsonFloat(f) -> Buf.append!(sb, show(f))
-    | JsonStr(s) -> encode-string(sb, s)
-    | JsonArray(xs) ->
+    | JsonNull ->
       {
-        Buf.append!(sb, "[")
-        encode-array(sb, xs, true)
-        Buf.append!(sb, "]")
+        Buf.append!(sb, "null")
+        Ok(())
       }
+    | JsonBool(true) ->
+      {
+        Buf.append!(sb, "true")
+        Ok(())
+      }
+    | JsonBool(false) ->
+      {
+        Buf.append!(sb, "false")
+        Ok(())
+      }
+    | JsonInt(n) ->
+      {
+        Buf.append!(sb, String.from-int(n))
+        Ok(())
+      }
+    | JsonFloat(f) ->
+      if (Float.is-finite(f)) ->
+        {
+          Buf.append!(sb, Float.to-str(f))
+          Ok(())
+        } | Err(UnsupportedFloat)
+    | JsonStr(s) ->
+      {
+        encode-string(sb, s)
+        Ok(())
+      }
+    | JsonArray(xs) ->
+      match (xs)
+        | [] ->
+          {
+            Buf.append!(sb, "[]")
+            Ok(())
+          }
+        | _ ->
+          {
+            Buf.append!(sb, "[")
+            match (encode-array-items(sb, xs, pretty, depth, true))
+              | Err(e) -> Err(e)
+              | Ok(_) ->
+                {
+                  if (pretty) ->
+                    {
+                      Buf.append!(sb, "\n")
+                      append-indent(sb, depth * 2)
+                    } | ()
+                  Buf.append!(sb, "]")
+                  Ok(())
+                }
+          }
     | JsonObject(m) ->
       {
-        Buf.append!(sb, "{")
-        encode-object-keys(sb, Map.keys(m), m, true)
-        Buf.append!(sb, "}")
+        let keys = Map.keys(m) |> List.sort()
+        match (keys)
+          | [] ->
+            {
+              Buf.append!(sb, "{}")
+              Ok(())
+            }
+          | _ ->
+            {
+              Buf.append!(sb, "{")
+              match (encode-object-items(sb, keys, m, pretty, depth, true))
+                | Err(e) -> Err(e)
+                | Ok(_) ->
+                  {
+                    if (pretty) ->
+                      {
+                        Buf.append!(sb, "\n")
+                        append-indent(sb, depth * 2)
+                      } | ()
+                    Buf.append!(sb, "}")
+                    Ok(())
+                  }
+            }
       }
 
-; Encode v as JSON text.
-; @test encode(JsonNull) => "null"
-; @test encode(JsonBool(true)) => "true"
-; @test encode(JsonBool(false)) => "false"
-; @test encode(JsonInt(42)) => "42"
-; @test encode(JsonInt(-3)) => "-3"
-; @test encode(JsonInt(0)) => "0"
-; @test encode(JsonStr("hi")) => "\"hi\""
-; @test encode(JsonStr("a\"b")) => "\"a\\\"b\""
-; @test encode(JsonStr("a\\b")) => "\"a\\\\b\""
-; @test encode(JsonStr("a\nb")) => "\"a\\nb\""
-; @test encode(JsonArray([])) => "[]"
-; @test encode(JsonArray([JsonInt(1), JsonInt(2)])) => "[1,2]"
-; @test encode(JsonArray([JsonArray([JsonInt(1)]), JsonNull])) => "[[1],null]"
-; @test encode(JsonObject(Map.empty())) => "{}"
-; @test encode(JsonObject(Map.singleton("a", JsonInt(1)))) => "{\"a\":1}"
-; @test encode(JsonFloat(1.5)) => "1.5"
-pub let encode(v: Json) -> Str {
+; Encode v as compact JSON text. Finite floats use canonical Float.to-str text;
+; non-finite floats are UnsupportedFloat. Object keys are emitted sorted.
+; @test encode(JsonNull) => Ok("null")
+; @test encode(JsonBool(true)) => Ok("true")
+; @test encode(JsonBool(false)) => Ok("false")
+; @test encode(JsonInt(42)) => Ok("42")
+; @test encode(JsonInt(-3)) => Ok("-3")
+; @test encode(JsonInt(0)) => Ok("0")
+; @test encode(JsonStr("hi")) => Ok("\"hi\"")
+; @test encode(JsonStr("a\"b")) => Ok("\"a\\\"b\"")
+; @test encode(JsonStr("a\\b")) => Ok("\"a\\\\b\"")
+; @test encode(JsonStr("a\nb")) => Ok("\"a\\nb\"")
+; @test encode(JsonArray([])) => Ok("[]")
+; @test encode(JsonArray([JsonInt(1), JsonInt(2)])) => Ok("[1,2]")
+; @test encode(JsonArray([JsonArray([JsonInt(1)]), JsonNull])) => Ok("[[1],null]")
+; @test encode(JsonObject(Map.empty())) => Ok("{}")
+; @test encode(JsonObject(Map.singleton("a", JsonInt(1)))) => Ok("{\"a\":1}")
+; @test encode(JsonFloat(1.5)) => Ok("1.5")
+; @test encode(JsonFloat(inf)) => Err(UnsupportedFloat)
+; @test encode(JsonFloat(-inf)) => Err(UnsupportedFloat)
+; @test encode(JsonFloat(nan)) => Err(UnsupportedFloat)
+pub let encode(v: Json) -> Result Str JsonError {
   let sb = Buf.new()
-  encode-into(sb, v)
-  Buf.take-str!(sb)
+  match (encode-value(sb, v, false, 0))
+    | Err(e) -> Err(e)
+    | Ok(_) -> Ok(Buf.take-str!(sb))
 }
 
 ; ---------------------------------------------------------------------------
@@ -464,7 +553,7 @@ let parse-array-items(s: Str, i0: Int, acc: List Json) -> Result (Json * Int) Js
     | Ok(pair) ->
       {
         let j = skip-ws(s, pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(reverse(pair.1 :: acc)), j + 1)) | Err(UnexpectedChar(String.byte(j, s)))
+        if (j >= String.length(s)) -> Err(UnexpectedEnd) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(List.reverse(pair.1 :: acc)), j + 1)) | Err(UnexpectedChar(String.byte(j, s)))
       }
 
 ; parse-object.

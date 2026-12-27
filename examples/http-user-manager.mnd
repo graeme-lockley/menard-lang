@@ -77,7 +77,10 @@ let handle(um: Pid (Ask UserReq UserRes), req: Request) -> Response =
           match (Actor.call(um, Get(id)))
             | Err(_) -> Rest.bad-request("actor error")
             | Ok(Missing) -> Rest.not-found()
-            | Ok(OkUser(u)) -> Rest.ok-json(Json.encode(user-json(u)))
+            | Ok(OkUser(u)) ->
+              match (Json.encode(user-json(u)))
+                | Ok(body) -> Rest.ok-json(body)
+                | Err(_) -> Rest.bad-request("unencodable json")
             | Ok(_) -> Rest.bad-request("unexpected")
         } |
       if (String.starts-with("/search?q=", path)) ->
@@ -85,7 +88,10 @@ let handle(um: Pid (Ask UserReq UserRes), req: Request) -> Response =
           let q = String.drop(10, path)
           match (Actor.call(um, Search(q)))
             | Err(_) -> Rest.bad-request("actor error")
-            | Ok(OkUsers(xs)) -> Rest.ok-json(Json.encode(JsonArray(xs |> List.map(user-json))))
+            | Ok(OkUsers(xs)) ->
+              match (Json.encode(JsonArray(xs |> List.map(user-json))))
+                | Ok(body) -> Rest.ok-json(body)
+                | Err(_) -> Rest.bad-request("unencodable json")
             | Ok(_) -> Rest.bad-request("unexpected")
         } | Rest.not-found()
     | Request(PUT, "/users", _, body) ->
@@ -102,7 +108,10 @@ let handle(um: Pid (Ask UserReq UserRes), req: Request) -> Response =
                   let u = User(i, n, e)
                   match (Actor.call(um, Put(u)))
                     | Err(_) -> Rest.bad-request("actor error")
-                    | Ok(OkUser(u2)) -> Rest.created-json(Json.encode(user-json(u2)))
+                    | Ok(OkUser(u2)) ->
+                      match (Json.encode(user-json(u2)))
+                        | Ok(body) -> Rest.created-json(body)
+                        | Err(_) -> Rest.bad-request("unencodable json")
                     | Ok(_) -> Rest.bad-request("unexpected")
                 }
               | _ -> Rest.bad-request("need id,name,email strings")

@@ -163,7 +163,9 @@ pub let flush-diagnostics-json() -> Unit {
   let items = reverse-diags(deref(json-diags), [])
   set!(json-diags, [])
   let doc = Json.JsonObject(Map.empty() |> Map.set("version", Json.JsonInt(1)) |> Map.set("diagnostics", Json.JsonArray(diags-to-json-list(items, []))))
-  write(stdout, Json.encode(doc))
+  match (Json.encode(doc))
+    | Ok(text) -> write(stdout, text)
+    | Err(_) -> write(stdout, "{\"version\":1,\"diagnostics\":[]}")
   write(stdout, "\n")
   ()
 }
