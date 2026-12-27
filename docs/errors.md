@@ -517,6 +517,37 @@ f(1)
 }
 ```
 
+### `E_TYPE_CLOSURE_ARITY`
+
+- **Severity:** error
+- **Meaning:** A closure parameter list or indirect closure application has more than eight parameters or arguments.
+- **Example:**
+```menard
+let main() -> Int {
+  let f = fn (a: Int, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a + j
+  f(1, 2, 3, 4, 5, 6, 7, 8, 9)
+}
+```
+- **Fix:** Use at most eight closure parameters or arguments, or call a named top-level function directly.
+- **Help:** "use at most 8 closure parameters or arguments, or call a named top-level function directly"
+- **Spec:** [menard-spec.md §2.6](menard-spec.md#26-closures)
+
+```json
+{
+  "code": "E_TYPE_CLOSURE_ARITY",
+  "severity": "error",
+  "message": "closure application supports at most 8 arguments",
+  "help": "use at most 8 closure parameters or arguments, or call a named top-level function directly",
+  "path": "a.mnd",
+  "span": {
+    "start": 98,
+    "end": 104,
+    "line": 2,
+    "column": 79
+  }
+}
+```
+
 ### `E_TYPE_DEFN`
 
 - **Severity:** error

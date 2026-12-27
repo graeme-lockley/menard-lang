@@ -26,6 +26,10 @@ import type { Span } from "../reader/span.ts";
 export type TypeEnv = {
   /** value bindings: name → scheme */
   values: Map<string, Scheme>;
+  /** top-level defn/extern/runtime names (direct calls take any arity) */
+  directFns: Set<string>;
+  /** direct function names brought in by an unqualified import */
+  directValues: Set<string>;
   /** type defs by name */
   types: Map<string, TypeDef>;
   /** variant ctor → type name */
@@ -43,6 +47,8 @@ export type TypeEnv = {
   importedTypes: Set<string>;
   /** return type of the innermost enclosing function/lambda; null at top level */
   returnType: Type | null;
+  /** temporarily suppress generic arity errors for a closure-arity call */
+  suppressArity: boolean;
 };
 
 /** Local bindings: ordinary ones are monomorphic (`params: []`). */
@@ -51,6 +57,8 @@ type Local = Map<string, Scheme>;
 export function emptyEnv(): TypeEnv {
   const env: TypeEnv = {
     values: new Map(),
+    directFns: new Set(),
+    directValues: new Set(),
     types: new Map(),
     ctors: new Map(),
     aliases: new Map(),
@@ -61,6 +69,7 @@ export function emptyEnv(): TypeEnv {
     modules: new Map(),
     importedTypes: new Set(),
     returnType: null,
+    suppressArity: false,
   };
   installBuiltins(env);
   return env;
@@ -502,14 +511,16 @@ function unify(env: TypeEnv, a: Type, b: Type, s: Subst, span: Span): boolean {
   }
   if (ta.tag === "fn" && tb.tag === "fn") {
     if (ta.params.length !== tb.params.length) {
-      err(
-        env,
-        "E_TYPE_ARITY",
-        `function arity mismatch: expected ${ta.params.length}, found ${tb.params.length}`,
-        span,
-        undefined,
-        "check the call: expected and found argument counts must match",
-      );
+      if (!env.suppressArity) {
+        err(
+          env,
+          "E_TYPE_ARITY",
+          `function arity mismatch: expected ${ta.params.length}, found ${tb.params.length}`,
+          span,
+          undefined,
+          "check the call: expected and found argument counts must match",
+        );
+      }
       return false;
     }
     for (let i = 0; i < ta.params.length; i++) {
@@ -730,10 +741,12 @@ export type ImportBundle = {
   types: Map<string, TypeDef>;
   ctors: Map<string, { typeName: string; payloads: Type[]; params: string[] }>;
   aliases: Map<string, Type>;
+  directFns: Set<string>;
 };
 
 function mergeImportBundle(env: TypeEnv, b: ImportBundle): void {
   for (const [k, v] of b.values) env.values.set(k, v);
+  for (const k of b.directFns) env.directValues.add(k);
   mergeImportTypes(env, b);
 }
 
@@ -758,6 +771,7 @@ function bundleExports(env: TypeEnv, exports: Set<string>): ImportBundle {
   const types = new Map<string, TypeDef>();
   const ctors = new Map<string, { typeName: string; payloads: Type[]; params: string[] }>();
   const aliases = new Map<string, Type>();
+  const directFns = new Set<string>();
   for (const name of exports) {
     const s = env.values.get(name);
     if (s) values.set(name, s);
@@ -767,8 +781,9 @@ function bundleExports(env: TypeEnv, exports: Set<string>): ImportBundle {
     if (c) ctors.set(name, c);
     const a = env.aliases.get(name);
     if (a) aliases.set(name, a);
+    if (env.directFns.has(name) || env.directValues.has(name)) directFns.add(name);
   }
-  return { values, types, ctors, aliases };
+  return { values, types, ctors, aliases, directFns };
 }
 
 const BUILTIN_NOMINALS = new Set([
@@ -868,6 +883,7 @@ function collectExternScheme(env: TypeEnv, ast: Ast): void {
     params: parsed.typeParams,
     type: tFn(parsed.paramTypes, parsed.retType),
   });
+  env.directFns.add(parsed.name);
 }
 
 function unwrapPubList(ast: Ast): Ast {
@@ -1110,6 +1126,7 @@ function collectDefnScheme(env: TypeEnv, ast: Ast): void {
     params: parsed.typeParams,
     type: tFn(parsed.paramTypes, parsed.retType),
   });
+  env.directFns.add(parsed.name);
 }
 
 type ParsedDefn = {
@@ -1824,6 +1841,7 @@ function inferExplicitLocalFn(
     return null;
   }
   const paramsAst = expr.elems[1];
+  checkClosureParams(env, paramsAst.elems);
   const arrowIdx = expr.elems.findIndex(
     (e) => e.tag === "sym" && nameEquals(e.name, "->"),
   );
@@ -1945,6 +1963,7 @@ function checkLambdaAgainst(
   const loc = new Map(local);
   const pts: Type[] = [];
   const pelems = parts.params.tag === "list" ? parts.params.elems : [];
+  checkClosureParams(env, pelems);
   if (pelems.length !== exp.params.length) {
     err(
       env,
@@ -2002,6 +2021,7 @@ function inferLambda(
   const loc = new Map(local);
   const pts: Type[] = [];
   const pelems = parts.params.tag === "list" ? parts.params.elems : [];
+  checkClosureParams(env, pelems);
   for (const p of pelems) {
     pts.push(bindLambdaParam(env, p, loc, subst, null));
   }
@@ -2343,6 +2363,55 @@ function isNullaryCtor(env: TypeEnv, name: string | null): boolean {
   return ctor !== undefined && ctor.payloads.length === 0;
 }
 
+/** LANG-08: closure parameter lists take at most eight parameters. */
+function checkClosureParams(env: TypeEnv, pelems: Ast[]): void {
+  if (pelems.length <= 8) return;
+  const ninth = pelems[8]!;
+  err(
+    env,
+    "E_TYPE_CLOSURE_ARITY",
+    "closure application supports at most 8 arguments",
+    ninth.span,
+    undefined,
+    "use at most 8 closure parameters or arguments, or call a named top-level function directly",
+  );
+}
+
+/** Classify a call head for the closure arity limit. */
+function classifyCallHead(
+  env: TypeEnv,
+  head: Ast,
+  local: Local,
+): "direct" | "ctor" | "closure" {
+  if (head.tag === "sym") {
+    const n = symStr(head);
+    if (!n) return "closure";
+    if (local.has(n)) return "closure";
+    if (env.ctors.has(n)) return "ctor";
+    if (env.directFns.has(n) || env.directValues.has(n)) return "direct";
+    return "closure";
+  }
+  if (
+    head.tag === "list" &&
+    head.kind === "paren" &&
+    head.elems.length >= 3 &&
+    symStr(head.elems[0]!) === "project"
+  ) {
+    const obj = head.elems[1]!;
+    const fieldAst = head.elems[2]!;
+    if (obj.tag !== "sym" || fieldAst.tag !== "sym") return "closure";
+    const alias = symStr(obj)!;
+    if (local.has(alias)) return "closure";
+    const field = symStr(fieldAst)!;
+    const bundle = env.modules.get(alias);
+    if (!bundle) return "closure";
+    if (bundle.ctors.has(field)) return "ctor";
+    if (bundle.directFns.has(field)) return "direct";
+    return "closure";
+  }
+  return "closure";
+}
+
 function inferApp(
   env: TypeEnv,
   ast: Ast & { tag: "list" },
@@ -2394,6 +2463,19 @@ function inferApp(
   const callee = infer(env, ast.elems[0]!, local, subst);
   const calleeFn = applySubst(callee, subst);
   const argAsts = ast.elems.slice(1);
+  const closureArity =
+    argAsts.length > 8 && classifyCallHead(env, ast.elems[0]!, local) === "closure";
+  if (closureArity) {
+    const ninth = argAsts[8]!;
+    err(
+      env,
+      "E_TYPE_CLOSURE_ARITY",
+      "closure application supports at most 8 arguments",
+      ninth.span,
+      undefined,
+      "use at most 8 closure parameters or arguments, or call a named top-level function directly",
+    );
+  }
   const args: Type[] = [];
   if (calleeFn.tag === "fn") {
     for (let i = 0; i < argAsts.length; i++) {
@@ -2421,10 +2503,13 @@ function inferApp(
   const ret = calleeFn.tag === "fn" ? applySubst(calleeFn.ret, subst) : freshVar(env);
   // unify callee with fn of arg types when not already a concrete Fn
   if (calleeFn.tag !== "fn") {
+    const prevSuppress = env.suppressArity;
+    if (closureArity) env.suppressArity = true;
     if (!unify(env, callee, tFn(args, ret), subst, ast.span)) {
       // arity or argument mismatch already reported
     }
-  } else if (argAsts.length !== calleeFn.params.length) {
+    env.suppressArity = prevSuppress;
+  } else if (!closureArity && argAsts.length !== calleeFn.params.length) {
     err(
       env,
       "E_TYPE_ARITY",

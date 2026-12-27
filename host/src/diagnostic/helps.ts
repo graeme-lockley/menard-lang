@@ -23,6 +23,7 @@ export const CATALOGUE_HELPS: Record<string, string> = {
   E_TYPE_SPREAD: "use ... only as the last argument of a rest-parameter call",
 
   E_TYPE_ARITY: "check the call: expected and found argument counts must match",
+  E_TYPE_CLOSURE_ARITY: "use at most 8 closure parameters or arguments, or call a named top-level function directly",
   E_TYPE_DEFN: "write defn as name(params) -> Ret = body",
   E_TYPE_DUPLICATE: "rename or remove the duplicate definition",
   E_TYPE_EXHAUSTIVE: "cover every constructor, or add a wildcard arm",

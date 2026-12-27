@@ -55,6 +55,7 @@ pub record TypeError {
 ; growing monotonically instead of being reclaimed.
 record TypeEnv {
   values: Ref (Map Str Scheme)
+  direct-fns: Ref (Map Str Bool)
   types: Ref (Map Str TypeDef)
   ctors: Ref (Map Str CtorInfo)
   aliases: Ref (Map Str Type)
@@ -64,6 +65,7 @@ record TypeEnv {
   loop-bindings: Ref (Maybe (List Type))
   recur-tail: Ref Bool
   ret-type: Ref (Maybe Type)
+  suppress-arity: Ref Bool
 }
 
 ; `?` kind remembered while inferring, consumed when rewriting to match.
@@ -169,6 +171,12 @@ let value-get(env: TypeEnv, name: Str) -> Maybe Scheme =
 
 let value-set(env: TypeEnv, name: Str, s: Scheme) -> Unit =
   set!(env.values, Map.set(name, s, deref(env.values)))
+
+let direct-fn-set(env: TypeEnv, name: Str) -> Unit =
+  set!(env.direct-fns, Map.set(name, true, deref(env.direct-fns)))
+
+let is-direct-fn(env: TypeEnv, name: Str) -> Bool =
+  Map.has(name, deref(env.direct-fns))
 
 let type-get(env: TypeEnv, name: Str) -> Maybe TypeDef =
   Map.lookup(name, deref(env.types))
@@ -327,7 +335,7 @@ let install-builtins(env: TypeEnv) -> Unit {
 }
 
 let empty-env() -> TypeEnv {
-  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false), ref(None))
+  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false), ref(None), ref(false))
   install-builtins(env)
   env
 }
@@ -460,6 +468,7 @@ let unify-fn(env: TypeEnv, pa: List Type, ra: Type, tb: Type, span: Span) -> Boo
 let unify-fn-params(env: TypeEnv, pa: List Type, pb: List Type, ra: Type, rb: Type, span: Span) -> Bool =
   if (length(pa) == length(pb)) ->
     if (unify-list-pairwise(env, pa, pb, span)) -> unify(env, ra, rb, span) | false |
+  if (deref(env.suppress-arity)) -> false |
   {
     err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(pa)), ", found ", show(length(pb))), span, Some("check the call: expected and found argument counts must match"))
     false
@@ -1022,7 +1031,11 @@ let parse-defn(env: TypeEnv, elems: List Ast, whole-span: Span, report: Bool) ->
 ; checked, exactly like host/src/type/check.ts's collectDefnScheme).
 let register-parsed-scheme(env: TypeEnv, p: ParsedDefn) -> Unit =
   match (p)
-    | ParsedDefn(name, tparams, _, ptypes, ret, _) -> value-set(env, name, Scheme(tparams, t-fn(ptypes, ret)))
+    | ParsedDefn(name, tparams, _, ptypes, ret, _) ->
+      {
+        value-set(env, name, Scheme(tparams, t-fn(ptypes, ret)))
+        direct-fn-set(env, name)
+      }
 
 let register-defn-scheme(env: TypeEnv, elems: List Ast, sp: Span) -> Unit =
   match (parse-defn(env, elems, sp, false))
@@ -1281,6 +1294,7 @@ let infer-explicit-local-fn-parse(env: TypeEnv, eb: ExplicitBinder, binder: Ast,
   match (eb)
     | ExplicitBinder(declared-name, _) ->
       {
+        closure-param-check(env, params)
         let synthetic = explicit-append-asts([head, binder], explicit-append-asts(params, suffix))
         match (parse-defn(env, synthetic, sp, true))
           | None -> None
@@ -1685,6 +1699,7 @@ let rev-types(xs: List Type, acc: List Type) -> List Type =
 let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, expected-params: List Type, expected-ret: Maybe Type) -> Type {
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
+  closure-param-check(env, pelems)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
   let prev-loop = deref(env.loop-bindings)
   let prev-ret = deref(env.ret-type)
@@ -1740,6 +1755,7 @@ let check-lambda-against(env: TypeEnv, elems: List Ast, sp: Span, expected: Type
         | Some(parts) ->
           {
             let pelems = lambda-param-elems(parts.params)
+            closure-param-check(env, pelems)
             if (length(pelems) != length(ps)) -> err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(ps)), ", found ", show(length(pelems))), sp, Some("check the call: expected and found argument counts must match"))
             infer-lambda-with(env, parts, local, ps, Some(ret))
           }
@@ -2143,6 +2159,15 @@ let nth-ast(xs: List Ast, i: Int) -> Maybe Ast =
     | x :: rest ->
       if (i == 0) -> Some(x) | nth-ast(rest, i - 1)
 
+; LANG-08: closure parameter lists take at most eight parameters.
+let closure-param-check(env: TypeEnv, pelems: List Ast) -> Unit =
+  match (length(pelems) > 8)
+    | true ->
+      match (nth-ast(pelems, 8))
+        | Some(p) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(p), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
+        | None -> ()
+    | false -> ()
+
 let type-still-open(t: Type) -> Bool =
   match (t)
     | TVar(_, _) -> true
@@ -2200,12 +2225,12 @@ let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, loca
         | p :: prest -> infer-app-args-against(env, rest, prest, local, infer-app-arg(env, a, Some(p), local) :: acc)
         | [] -> infer-app-args-against(env, rest, [], local, infer-app-arg(env, a, None, local) :: acc)
 
-let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type {
+let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme, suppress-arity: Bool) -> Type {
   let callee = apply-subst(env, infer(env, head, local))
   match (callee)
     | TFn(ps, ret) ->
       {
-        if (length(args) != length(ps)) -> err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(ps)), ", found ", show(length(args))), sp, Some("check the call: expected and found argument counts must match"))
+        if (not(suppress-arity) && length(args) != length(ps)) -> err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(ps)), ", found ", show(length(args))), sp, Some("check the call: expected and found argument counts must match"))
         let arg-types = infer-app-args-against(env, args, ps, local, [])
         check-show-compare(env, head, arg-types, args, sp)
         apply-subst(env, ret)
@@ -2214,7 +2239,10 @@ let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map
       {
         let arg-types = infer-args(env, args, local)
         let ret = fresh-var-anon(env)
+        let prev = deref(env.suppress-arity)
+        set!(env.suppress-arity, suppress-arity)
         unify(env, callee, t-fn(arg-types, ret), sp)
+        set!(env.suppress-arity, prev)
         check-show-compare(env, head, arg-types, args, sp)
         apply-subst(env, ret)
       }
@@ -2257,14 +2285,46 @@ let infer-nullary-call(env: TypeEnv, name: Str, sp: Span) -> Type {
   instantiate-nullary-or-fresh(env, name)
 }
 
+let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Bool =
+  match (sym-str(head))
+    | Some(n) ->
+      if (Map.has(n, local)) -> false |
+      match (ctor-get(env, n))
+        | Some(_) -> true
+        | None -> is-direct-fn(env, n)
+    | None ->
+      match (head)
+        | ParenNode(SymNode("project", _) :: SymNode(aname, _) :: SymNode(fname, _) :: _, _) ->
+          if (Map.has(aname, local)) -> false |
+          {
+            let prefixed = String.concat("__import_", aname, "_", fname)
+            match (ctor-get(env, prefixed))
+              | Some(_) -> true
+              | None -> is-direct-fn(env, prefixed)
+          }
+        | _ -> false
+
+let closure-arity-exceeds(env: TypeEnv, head: Ast, args: List Ast, local: Map Str Scheme) -> Bool =
+  if (length(args) <= 8) -> false |
+  if (head-exempt-from-closure-arity(env, head, local)) -> false |
+  {
+    match (nth-ast(args, 8))
+      | Some(a) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(a), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
+      | None -> ()
+    true
+  }
+
 let infer-app-dispatch(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   if (is-sym(head, "print") || is-sym(head, "println")) -> infer-print-args(env, args, local, sp) |
-  match (args)
-    | [] ->
-      match (nullary-ctor-name(env, head, local))
-        | Some(n) -> infer-nullary-call(env, n, sp)
-        | None -> infer-app-core(env, head, args, sp, local)
-    | _ -> infer-app-core(env, head, args, sp, local)
+  {
+    let suppress = closure-arity-exceeds(env, head, args, local)
+    match (args)
+      | [] ->
+        match (nullary-ctor-name(env, head, local))
+          | Some(n) -> infer-nullary-call(env, n, sp)
+          | None -> infer-app-core(env, head, args, sp, local, suppress)
+      | _ -> infer-app-core(env, head, args, sp, local, suppress)
+  }
 
 let infer-app(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
