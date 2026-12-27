@@ -2,6 +2,7 @@
 ; @module std/string
 ; @stable
 ; @test-import std/string-buffer as Buf
+import std/char as Char
 
 ; Byte length of s.
 ; @test length("hi") => 2
@@ -26,6 +27,196 @@ pub runtime concat(a: Str, b: Str) -> Str
 ; @test from-char('A') => "A"
 ; @test from-char('\n') => "\n"
 pub runtime from-char(c: Char) -> Str
+
+; Why s is not valid UTF-8: the first ill-formed sequence starts at InvalidByte(offset),
+; or the sequence starting at Truncated(offset) ends before all required bytes.
+pub type Utf8Error =
+  | InvalidByte(Int)
+  | Truncated(Int)
+
+; A continuation byte is 0x80..0xBF.
+let is-continuation(b: Int) -> Bool =
+  b >= 128 && b <= 191
+
+; Whether b is an allowed second byte for lead, including overlong, surrogate,
+; and out-of-range boundaries.
+let second-byte-ok(lead: Int, b: Int) -> Bool =
+  if (lead == 224) -> b >= 160 && b <= 191 | if (lead == 237) -> b >= 128 && b <= 159 | if (lead == 240) -> b >= 144 && b <= 191 | if (lead == 244) -> b >= 128 && b <= 143 | is-continuation(b)
+
+; The strict UTF-8 error at byte i, or None when the sequence starting there is valid.
+let strict-error-at(s: Str, i: Int, n: Int) -> Maybe Utf8Error {
+  let b0 = byte(i, s)
+  if (b0 < 128) -> None |
+  if (b0 >= 194 && b0 <= 223) ->
+    {
+      if (i + 1 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 1, s))) -> None | Some(InvalidByte(i))
+    } |
+  if (b0 >= 224 && b0 <= 239) ->
+    {
+      if (i + 1 >= n) -> Some(Truncated(i)) |
+      {
+        let b1 = byte(i + 1, s)
+        if (not(second-byte-ok(b0, b1))) -> Some(InvalidByte(i)) | if (i + 2 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 2, s))) -> None | Some(InvalidByte(i))
+      }
+    } |
+  if (b0 >= 240 && b0 <= 244) ->
+    {
+      if (i + 1 >= n) -> Some(Truncated(i)) |
+      {
+        let b1 = byte(i + 1, s)
+        if (not(second-byte-ok(b0, b1))) -> Some(InvalidByte(i)) |
+        if (i + 2 >= n) -> Some(Truncated(i)) |
+        {
+          let b2 = byte(i + 2, s)
+          if (not(is-continuation(b2))) -> Some(InvalidByte(i)) | if (i + 3 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 3, s))) -> None | Some(InvalidByte(i))
+        }
+      }
+    } | Some(InvalidByte(i))
+}
+
+; The byte width of a validated UTF-8 lead byte.
+let utf8-width(b0: Int) -> Int =
+  if (b0 < 128) -> 1 | if (b0 < 224) -> 2 | if (b0 < 240) -> 3 | 4
+
+; The scalar decoded from a sequence already accepted by strict-error-at.
+let decode-codepoint(s: Str, i: Int, b0: Int) -> Int =
+  if (b0 < 128) -> b0 | if (b0 < 224) -> (b0 - 192) * 64 + (byte(i + 1, s) - 128) | if (b0 < 240) -> (b0 - 224) * 4096 + (byte(i + 1, s) - 128) * 64 + (byte(i + 2, s) - 128) | (b0 - 240) * 262144 + (byte(i + 1, s) - 128) * 4096 + (byte(i + 2, s) - 128) * 64 + (byte(i + 3, s) - 128)
+
+; reverse xs onto acc without recursion.
+let reverse-chars-onto(xs: List Char, acc: List Char) -> List Char =
+  loop (rest = xs, out = acc)
+    match (rest)
+      | [] -> out
+      | c :: tail -> recur(tail, c :: out)
+
+; Strictly decode s from byte i, accumulating chars in reverse.
+let chars-strict-from(s: Str, i: Int, n: Int, acc: List Char) -> Result (List Char) Utf8Error =
+  loop (at = i, out = acc)
+    if (at >= n) -> Ok(reverse-chars-onto(out, [])) |
+    match (strict-error-at(s, at, n))
+      | Some(e) -> Err(e)
+      | None ->
+        {
+          let b0 = byte(at, s)
+          match (Char.from-code(decode-codepoint(s, at, b0)))
+            | Some(c) -> recur(at + utf8-width(b0), c :: out)
+            | None -> Err(InvalidByte(at))
+        }
+
+; s decoded as UTF-8 into its Unicode scalars. The first ill-formed sequence
+; or truncation is an error naming its starting byte offset.
+; @test chars("") => Ok([])
+; @test chars("A\u{E9}\u{1F600}") => Ok(['A', '\u{E9}', '\u{1F600}'])
+; @test {
+;   let sb = Buf.new()
+;   Buf.append-byte!(sb, 194)
+;   Buf.append-byte!(sb, 65)
+;   match (chars(Buf.to-str(sb)))
+;     | Err(InvalidByte(0)) -> true
+;     | _ -> false
+; } => true
+; @test {
+;   let sb = Buf.new()
+;   Buf.append-byte!(sb, 226)
+;   Buf.append-byte!(sb, 130)
+;   match (chars(Buf.to-str(sb)))
+;     | Err(Truncated(0)) -> true
+;     | _ -> false
+; } => true
+pub let chars(s: Str) -> Result (List Char) Utf8Error =
+  chars-strict-from(s, 0, length(s), [])
+
+; The Char for a validated scalar, falling back to U+FFFD only defensively.
+let char-of-code(cp: Int) -> Char =
+  match (Char.from-code(cp))
+    | Some(c) -> c
+    | None -> '\u{FFFD}'
+
+; s decoded as UTF-8 with each ill-formed maximal subpart replaced by U+FFFD.
+; Failing continuation bytes are reconsumed as the start of the next sequence.
+; @test chars-replacing("") => []
+; @test chars-replacing("A\u{E9}\u{1F600}") => ['A', '\u{E9}', '\u{1F600}']
+; @test {
+;   let sb = Buf.new()
+;   Buf.append-byte!(sb, 226)
+;   Buf.append-byte!(sb, 130)
+;   Buf.append-byte!(sb, 65)
+;   chars-replacing(Buf.to-str(sb)) == ['\u{FFFD}', 'A']
+; } => true
+pub let chars-replacing(s: Str) -> List Char {
+  let n = length(s)
+  let repl = '\u{FFFD}'
+  loop (at = 0, out = [])
+    if (at >= n) -> reverse-chars-onto(out, []) |
+    {
+      let b0 = byte(at, s)
+      if (b0 < 128) -> recur(at + 1, char-of-code(b0) :: out) |
+      if (b0 >= 194 && b0 <= 223) ->
+        {
+          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+          {
+            let b1 = byte(at + 1, s)
+            if (is-continuation(b1)) -> recur(at + 2, char-of-code((b0 - 192) * 64 + (b1 - 128)) :: out) | recur(at + 1, repl :: out)
+          }
+        } |
+      if (b0 >= 224 && b0 <= 239) ->
+        {
+          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+          {
+            let b1 = byte(at + 1, s)
+            if (not(second-byte-ok(b0, b1))) -> recur(at + 1, repl :: out) |
+            if (at + 2 >= n) -> recur(at + 2, repl :: out) |
+            {
+              let b2 = byte(at + 2, s)
+              if (is-continuation(b2)) -> recur(at + 3, char-of-code((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)) :: out) | recur(at + 2, repl :: out)
+            }
+          }
+        } |
+      if (b0 >= 240 && b0 <= 244) ->
+        {
+          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+          {
+            let b1 = byte(at + 1, s)
+            if (not(second-byte-ok(b0, b1))) -> recur(at + 1, repl :: out) |
+            if (at + 2 >= n) -> recur(at + 2, repl :: out) |
+            {
+              let b2 = byte(at + 2, s)
+              if (not(is-continuation(b2))) -> recur(at + 2, repl :: out) |
+              if (at + 3 >= n) -> recur(at + 3, repl :: out) |
+              {
+                let b3 = byte(at + 3, s)
+                if (is-continuation(b3)) -> recur(at + 4, char-of-code((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)) :: out) | recur(at + 3, repl :: out)
+              }
+            }
+          }
+        } | recur(at + 1, repl :: out)
+    }
+}
+
+; Strictly count scalar characters from byte i.
+let count-strict-from(s: Str, i: Int, n: Int, total: Int) -> Result Int Utf8Error =
+  loop (at = i, count = total)
+    if (at >= n) -> Ok(count) |
+    match (strict-error-at(s, at, n))
+      | Some(e) -> Err(e)
+      | None -> recur(at + utf8-width(byte(at, s)), count + 1)
+
+; Number of Unicode scalar characters in s, counting bytes only through validation.
+; Shares chars's strict error and byte offset for every invalid input.
+; @test char-count("") => Ok(0)
+; @test char-count("A\u{E9}\u{1F600}") => Ok(3)
+; @test length("\u{E9}") => 2
+; @test char-count("\u{E9}") => Ok(1)
+; @test {
+;   let sb = Buf.new()
+;   Buf.append-byte!(sb, 226)
+;   Buf.append-byte!(sb, 130)
+;   match (char-count(Buf.to-str(sb)))
+;     | Err(Truncated(0)) -> true
+;     | _ -> false
+; } => true
+pub let char-count(s: Str) -> Result Int Utf8Error =
+  count-strict-from(s, 0, length(s), 0)
 
 ; Whether s begins with prefix.
 ; @test starts-with("he", "hello") => true
