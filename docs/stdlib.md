@@ -191,7 +191,33 @@ Helpers over the product type `a * b`. Projection is `p.1` / `p.2`.
 
 `import std/string as String`
 
-`Str` is bytes. Indexes are byte indexes. The string is last.
+`Str` is bytes. `length`, `byte`, `slice`, and all indexes are byte-oriented;
+UTF-8 is a convention these functions interpret, never an invariant the type
+carries. A `Str` may be invalid UTF-8 or contain NUL, and it is never normalised.
+The string is last for every function below.
+
+Unicode text is decoded as scalar values, not grapheme clusters: combining
+marks are separate scalars, a BOM is an ordinary scalar, and no normalisation
+runs anywhere. `chars`, `chars-replacing`, `char-count`, and `from-chars` are
+linear, O(n), and tail-recursive, so large inputs do not grow the stack.
+
+`Utf8Error` is the closed variant `InvalidByte(Int) | Truncated(Int)`.
+`InvalidByte(offset)` names the byte index of the first byte of the first
+ill-formed sequence (a lone continuation, invalid lead byte, bad continuation,
+overlong encoding, surrogate, or code point above U+10FFFF). `Truncated(offset)`
+names the lead-byte index when the input ends before the sequence is complete.
+When a present byte is already invalid, `InvalidByte` wins: byte sequence
+`E0 80` is `InvalidByte(0)`, while `E0` and `E2 82` are `Truncated(0)`.
+`chars` and `char-count` validate identically and report the same error and offset.
+
+`chars-replacing(s)` uses the WHATWG/Unicode maximal-subpart replacement
+policy: each ill-formed maximal subpart becomes one U+FFFD and a failing
+continuation byte is re-examined as the start of the next sequence. For
+example, `C2 41` is `[U+FFFD, 'A']`, `E2 82 41` is `[U+FFFD, 'A']`,
+`E0 80 80` and `ED A0 80` are three U+FFFD each, and truncated `E2 82` is one
+U+FFFD. It always succeeds. `from-chars(cs)` encodes each scalar as UTF-8 in
+order, matching `from-char` on each singleton; it does not add or strip a BOM
+and does not normalise.
 
 | Function | |
 | --- | --- |
@@ -200,6 +226,10 @@ Helpers over the product type `a * b`. Projection is `p.1` / `p.2`.
 | `slice(start, len, s)` | `len` bytes from `start`. Bounds outside `s` are clamped. |
 | `concat(a, b)` | `a` and `b` joined. Further arguments nest to the left. |
 | `from-char(c)` | `c` encoded as UTF-8. Use this to embed a character in text; `show(c)` returns a character literal instead. |
+| `chars(s)` | Strict O(n) UTF-8 decode to `Result (List Char) Utf8Error`. `length("\u{E9}")` is 2 bytes and `Ok(chars("\u{E9}"))` has one char. |
+| `chars-replacing(s)` | O(n) lossy UTF-8 decode to `List Char`, replacing each ill-formed maximal subpart with U+FFFD. Deterministic and total. |
+| `char-count(s)` | Strict O(n) scalar count as `Result Int Utf8Error`; scans bytes without allocating a list and shares `chars`'s errors and offsets. `length` stays bytes. |
+| `from-chars(cs)` | O(n) UTF-8 encoding of `List Char` to `Str`; each scalar matches `from-char`. Empty list is `""`. |
 | `from-int(n)` | The decimal spelling of `n`. |
 | `is-digit-byte(b)` | Whether `b` is an ASCII digit byte (`48..57`). |
 | `hex-value(b)` | `0..15` for an ASCII hex digit byte, or `None`. |
@@ -230,17 +260,28 @@ Whitespace for `trim` and `words` is space, tab, newline, and carriage return.
 
 `import std/char as Char`
 
-Predicates and ASCII case, using character literals. There is no conversion between a `Char` and its code point. `show` of a `Char` is a character literal (`'A'`, `'\n'`, …); `String.from-char` embeds the scalar as UTF-8 in a `Str`.
+A `Char` is a Unicode scalar value: a code point from `0` through `0x10FFFF`
+excluding the surrogate range `0xD800`–`0xDFFF`. The predicates and case
+mappings here are **ASCII-only**; they do not consult Unicode tables and do
+not normalise. In particular `Char.to-upper('\u{E9}') == '\u{E9}'` and
+`Char.to-lower('\u{C9}') == '\u{C9}'`: non-ASCII characters are unchanged
+until a Unicode module exists. `Char.to-code` and `Char.from-code` convert
+between a scalar and its code point; `from-code` returns `None` for negative
+values, surrogates, and values above U+10FFFF. `show` of a `Char` is a
+character literal (`'A'`, `'\n'`, …); `String.from-char` embeds the scalar as
+UTF-8 in a `Str`.
 
 | Function | |
 | --- | --- |
-| `is-digit(c)` | `'0'` through `'9'`. |
-| `is-upper(c)` | `'A'` through `'Z'`. |
-| `is-lower(c)` | `'a'` through `'z'`. |
+| `to-code(c)` | The Unicode scalar value of `c` as an `Int` (`0`–`0x10FFFF`). |
+| `from-code(n)` | `Some` of the `Char` for a valid scalar `n`, otherwise `None` (negative, surrogate, or above U+10FFFF). |
+| `is-digit(c)` | `'0'` through `'9'` (ASCII). |
+| `is-upper(c)` | `'A'` through `'Z'` (ASCII). |
+| `is-lower(c)` | `'a'` through `'z'` (ASCII). |
 | `is-alpha(c)` | An ASCII letter. |
-| `is-whitespace(c)` | Space, tab, newline, or carriage return. |
-| `to-upper(c)` | An ASCII lowercase letter as uppercase. Other characters stay. |
-| `to-lower(c)` | An ASCII uppercase letter as lowercase. Other characters stay. |
+| `is-whitespace(c)` | Space, tab, newline, or carriage return (ASCII). |
+| `to-upper(c)` | An ASCII lowercase letter as uppercase. Other characters stay unchanged, so `Char.to-upper('\u{E9}')` is `'\u{E9}'`. |
+| `to-lower(c)` | An ASCII uppercase letter as lowercase. Other characters stay unchanged. |
 
 ## Int
 

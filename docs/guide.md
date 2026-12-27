@@ -483,13 +483,50 @@ spelling, `Set({"a" => (), "b" => ()})`, with entries in key order.
 
 ### Strings and characters
 
-`std/string` works on bytes. The string is last.
+`std/string` works on bytes by default. `length`, `byte`, `slice`, and byte
+indexes count bytes, not characters; the string is last.
 
 ```menard-fragment
 s |> String.drop(2) |> String.trim()
 s |> String.contains("ell")
 String.words("a  b\nc")
 ```
+
+A `Str` may hold invalid UTF-8 or NUL, and it is never normalised. To work with
+Unicode scalar values, use `String.chars`, which validates UTF-8 and returns
+`Result (List Char) String.Utf8Error` (`InvalidByte(offset)` for the first
+ill-formed byte or `Truncated(offset)` when input ends early; a present invalid
+byte wins). The O(n) strict decode and scalar count share the same errors and
+byte offsets: `length` remains bytes, while `char-count` counts scalars without
+building a list. `chars-replacing` is the total O(n) alternative: it replaces
+each ill-formed maximal subpart with U+FFFD (WHATWG policy, deterministic and
+re-consuming a failing byte). `from-chars` encodes a `List Char` back to UTF-8
+in O(n), matching `from-char` per scalar. None of these normalise or strip a
+BOM; a BOM is an ordinary scalar, and combining marks are separate scalars.
+
+```menard-fragment
+import std/string as String
+
+let count-chars(cs: List Char) -> Int =
+  loop (rest = cs, n = 0)
+    match (rest)
+      | [] -> n
+      | _ :: tail -> recur(tail, n + 1)
+
+let scalar-count(s: Str) -> Int =
+  match (String.chars(s))
+    | Ok(cs) -> count-chars(cs)
+    | Err(_) -> -1
+
+let lossy-count(s: Str) -> Int =
+  count-chars(String.chars-replacing(s))
+
+let roundtrip(s: Str) -> Str =
+  String.from-chars(String.chars-replacing(s))
+```
+
+`String.char-count(s)` returns `Ok(scalar count)` or the same strict error as
+`chars`; `String.chars` is O(n) and safe on 1 MiB inputs without stack growth.
 
 `Int.from-str` parses a string to `Maybe Int`: `Some` only when the whole
 string is an optional leading `-` followed by one or more ASCII digits inside
@@ -503,8 +540,13 @@ overflow are `None`. Use `?? 0` where a default is intended, or
 `Float.to-int` goes back and returns `None` out of range. See
 [`std/float`](stdlib.md#float).
 
-`std/char` is ASCII case and a few predicates, written with character
-literals: `Char.is-digit('5')`, `Char.to-upper('q')`.
+`std/char` is ASCII-only predicates and case mapping, written with character
+literals: `Char.is-digit('5')`, `Char.to-upper('q')`. `Char` is a Unicode
+scalar; `Char.to-code(c)` returns its code point and `Char.from-code(n)` gives
+`None` for negatives, surrogates (`0xD800`–`0xDFFF`), and values above
+U+10FFFF. Case mapping does not consult Unicode tables:
+`Char.to-upper('\u{E9}') == '\u{E9}'` (it returns `'é'`, not `'É'`) until a
+Unicode module exists. See [`std/char`](stdlib.md#char).
 
 ### Paths, JSON, and time
 
