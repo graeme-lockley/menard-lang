@@ -81,6 +81,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-31 — Seeded SplitMix64 randomness and generative tests (LIB-13)](#d-2026-12-31-lib-13)
 - [2026-12-31 — Collection API fills to Elm parity and deliberate divergences (LIB-07)](#d-2026-12-31-lib-07)
 - [2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)](#d-2026-12-31-lib-09)
 - [2026-12-31 — JSON encoding is fallible and JSON floats use canonical text (LIB-05)](#d-2026-12-31-lib-05)
@@ -209,6 +210,85 @@ in each runtime.
   `tests/unit/repo/list-dir-callers.test.ts`,
   `tests/unit/repo/list-dir-docs.test.ts`, and
   `tests/unit/repo/list-dir-decision.test.ts`.
+
+---
+
+<a id="d-2026-12-31-lib-13" name="d-2026-12-31-lib-13"></a>
+
+## 2026-12-31 — Seeded SplitMix64 randomness and generative tests (LIB-13)
+
+**Status:** current
+
+### The decision
+
+`std/random` is a pure-Menard explicit-seed SplitMix64 PRNG. A `Random` handle
+is a `pub record` of four little-endian 16-bit limbs held in `Ref` cells; each
+draw advances only that handle. `seed(n)` sign-extends the signed 63-bit `Int`
+to 64 bits. The module exports `seed`, `int` (signed 63-bit bits 63..1),
+`int-between` (inclusive rejection sampling over bits 63..2), `float` (top 53
+bits divided by `2^53`), `bool` (bit 63), `choice`, and `shuffle` (descending
+Fisher-Yates returning a new list). The names carry no `!` because the review
+fixes them that way even though every draw advances the handle. The handle has
+no derived `show` or `compare` because its fields are `Ref`s. The module has no
+`extern`, no runtime op, and no OS-entropy source, and is **not for
+cryptography**.
+
+`std/test` adds `TestResult` (`passed`, `iterations`, `seed`, `failing`,
+`message`), `default-seed() = 0`, `run-seed()`, `derive-seed(run, name)`,
+`seed(name)`, and `for-all(seed, iterations, gen, prop)`. The test runner passes
+`show(default-seed())` as the suite binary's `arg(0)`; `run-seed()` parses that
+argument with `Int.from-str` and falls back to `default-seed()` when it is
+absent or invalid. Per-test derivation folds the name bytes with
+`h = (h * 131 + byte) % 1000000007` and takes the first `Rng.int` draw from a
+fresh `Rng.seed(run + h)`, so no hidden global RNG state leaks between tests.
+`for-all` seeds its own handle, stops on the first failing property, records the
+failing value with `show` (requiring a showable value type), and reports the
+seed and iteration; negative iterations panic and zero iterations pass.
+Shrinking and a full property framework are deferred.
+
+### Why
+
+Generative tests need reproducible draws and a run/test seed that is a pure
+function of explicit inputs. SplitMix64 is small, has published test vectors,
+and is expressible with ordinary 63-bit integer arithmetic over normalized
+16-bit limbs, so the interpreter and native build run the same Menard source
+without a new runtime symbol or emitter change. Four `Ref` cells keep the state
+in a handle rather than a global, and per-name derivation keeps tests
+independent.
+
+### Rejected
+
+A new C/runtime `mn_random_*` intrinsic was rejected: it would touch the runtime
+ABI, extern tables, LLVM lowering, bitcode records, and host mirror for no
+behavioural gain over pure Menard limbs. Writing SplitMix64 with Menard bitwise
+or shift operators was rejected because `Int` is signed 63-bit and JavaScript
+bitwise operations are 32-bit; normalized limbs avoid both hazards. OS entropy
+or a time/`getenv` seed was rejected because the review requires a deterministic
+default unless explicitly seeded. A hidden global RNG was rejected in favour of
+an explicit handle plus pure `Test.seed(name)` derivation. A shrinker now was
+rejected because the review defers a full property framework with shrinking;
+`TestResult` already carries the first failing value and seed. A runtime-bearing
+`std/random` was rejected for the ABI/bitcode churn. Adding `mn test --seed N`,
+failure-seed printing, and the JSON seed/skipped fields was rejected for this
+card because TOOL-06 owns those CLI and diagnostic surfaces; this card wires
+only the fixed default seed slot.
+
+### Consequences
+
+- `stdlib/random.mnd` is a new `@stable` module and `stdlib/test.mnd` gains the
+  generative API, its imports (`std/random`, `std/int`, `std/sys`), doctests,
+  and colocated tests in `stdlib/random.test.mnd` and `stdlib/test.test.mnd`.
+- `src/test/run.mnd` passes the fixed default seed as `arg(0)`; `src/mn.mnd`,
+  `src/cache/sep.mnd`, and `src/test/doctest.mnd` are unchanged. TOOL-06 can
+  replace the fixed default in `run-files` without changing `Test`'s seed
+  derivations.
+- The stability tier map, its tests, and §2.8.3 include `std/random` as stable.
+- There is no runtime ABI entry, C file, `mn_random` symbol, or host interpreter
+  change; `docs/runtime-abi.md` stays unchanged.
+- `tests/corpus/random-draws.mnd` compares interpreter and native output over
+  10,000 draws, and `tests/phase2/random-runner.test.ts` proves the runner seed
+  argument and generated-module use of `Random`; `tests/unit/repo/random-docs.test.ts`
+  pins the documentation to the live exports and source predicates.
 
 ---
 
