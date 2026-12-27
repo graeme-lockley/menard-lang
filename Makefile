@@ -43,7 +43,7 @@ MENARD_VERSION := $(shell cat VERSION)
 
 .DEFAULT_GOAL := mn
 
-.PHONY: mn bootstrap test typecheck decisions-nav-check docs-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
+.PHONY: mn bootstrap test typecheck decisions-nav-check stability-lint docs-check ci memory-checks native-test runtime-smoke runtime-sb-gc runtime-clean hello-native ret-native sqlite-native check-fixed-point float-text-wasm float-text-bench
 
 # Build B FFI proving ground: SQLite (cross-platform).
 # Dedicated link target — does not bake libsqlite3 into ./mn.
@@ -82,7 +82,7 @@ mn: VERSION
 
 # Functional suite. The collector bound lives in memory-checks so a leak
 # does not sit inside the agreement tests.
-test:
+test: stability-lint
 	cd host && bun test --timeout 30000 --path-ignore-patterns '**/gc-stress/**' ../tests
 
 # `tsc` needs @types/bun from host/node_modules, which is gitignored: a fresh
@@ -96,6 +96,11 @@ typecheck:
 # docs lint until that item lands.
 decisions-nav-check:
 	bun run tools/decisions-nav-check.ts
+
+# Standard-library stability tiers, docs/spec sync, and the internal-import
+# refusal (LIB-10).
+stability-lint:
+	bun run tools/stability-lint.ts
 
 docs-check:
 	cd host && bun test --timeout 30000 ../tests/docs
