@@ -183,8 +183,8 @@ is `BadNumber`, and a leading `+` is `UnexpectedChar(pos, 43)`), and every decod
 expected token or grammar.
 
 **Codemod.** `mn fix --rule json-encode` (TOOL-12) is deferred to Phase 4.
-Until it lands, rewrite each `Json.encode(...)` use by hand from
-`f(Json.encode(v))` to a `match` on the result:
+Until it lands, rewrite each `encode(...)` to `match encode(...)` on the
+result by hand (`match (Json.encode(v))`), turning `f(Json.encode(v))` into:
 
 ```menard
 match (Json.encode(v))

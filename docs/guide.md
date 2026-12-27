@@ -554,11 +554,7 @@ Unicode module exists. See [`std/char`](stdlib.md#char).
 operations (`join`, `normalize`, `split`), URL parsing and building
 (`parse-url`, `build-url`), and percent/query helpers (`percent-encode`,
 `percent-decode`, `query-params`, `with-query`) using `Component` or `FullUrl`
-policies. Windows paths are out of scope. `std/json` encodes and decodes a
-dedicated `Json` ADT. `std/time` is wall clock, durations, civil time, and
-calendar helpers with fixed UTC offsets — the OS clock is `Time.now-ms()`;
-filesystem `mtime` stays on `std/fs`. Offsets are fixed: there is no IANA zone
-database, DST handling, or time-zone conversion.
+policies. Windows paths are out of scope.
 
 ```menard
 import std/path as Path
@@ -574,30 +570,31 @@ let main() -> Int {
   0
 }
 ```
-`Json.encode(v)` and `Json.encode-pretty(v)` return `Result Str JsonError`:
-finite floats use the canonical `Float.to-str` text, non-finite floats (`nan`,
-`inf`, `-inf`) return `Err(UnsupportedFloat)` before any text is emitted, and
-object keys are sorted. `Json.decode` uses a strict RFC 8259 number scanner
-with `Int.from-str` and `Float.from-str`; every decoder error carries a
-`JsonPos(offset, line, column)` (0-based byte offset, 1-based byte line and
-column), and `Json.error-message(e)` formats `line L, column C (byte O):
-<detail>` naming the expected token or number grammar. See
-[the LIB-05 migration](migration.md#lib-05).
 
-```menard
-import std/json
+`std/json` encodes and decodes a dedicated `Json` ADT. Both `Json.encode(v)`
+and `Json.encode-pretty(v)` return `Result Str JsonError`: finite floats use
+the canonical `Float.to-str` text, non-finite floats (`nan`, `inf`, `-inf`)
+return `Err(UnsupportedFloat)` before any text is emitted, and object keys are
+sorted.
 
-let main() -> Int {
-  let v = JsonObject(Map.from-list([("b", JsonInt(2)), ("a", JsonFloat(1.0))]))
-  let text = match (Json.encode(v)) {
+```menard-fragment
+import std/json as Json
+
+let render(v: Json.Json) -> Str =
+  match (Json.encode(v))
     | Ok(text) -> text
-    | Err(Json.UnsupportedFloat) -> "unencodable"
-    | Err(e) -> Json.error-message(e)
-  }
-  println(text)
-  0
-}
+    | Err(_) -> "{\"error\":\"unencodable\"}"
 ```
+
+`Json.decode` uses a strict RFC 8259 number scanner with `Int.from-str` and
+`Float.from-str`; every decoder error carries a `JsonPos(offset, line, column)`
+(0-based byte offset, 1-based byte line and column), and
+`Json.error-message(e)` formats `line L, column C (byte O): <detail>` naming
+the expected token or number grammar. See
+[the LIB-05 migration](migration.md#lib-05). `std/time` is wall clock,
+durations, civil time, and calendar helpers with fixed UTC offsets — the OS
+clock is `Time.now-ms()`; filesystem `mtime` stays on `std/fs`. Offsets are
+fixed: there is no IANA zone database, DST handling, or time-zone conversion.
 
 ```menard
 import std/time

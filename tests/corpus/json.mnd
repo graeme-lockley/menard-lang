@@ -1,0 +1,114 @@
+; LIB-05 corpus: std/json encode/decode, canonical finite float text,
+; UnsupportedFloat, sorted keys, deterministic pretty output, decoder number
+; grammar, positioned JsonError values and error-message. The interpreter and
+; native builds must agree on stdout and exit status.
+import std/float as Float
+import std/json as Json
+import std/map as Map
+import std/string as String
+
+let encode-is(v: Json.Json, want: Str) -> Bool =
+  match (Json.encode(v))
+    | Ok(text) -> text == want
+    | Err(_) -> false
+
+let pretty-is(v: Json.Json, want: Str) -> Bool =
+  match (Json.encode-pretty(v))
+    | Ok(text) -> text == want
+    | Err(_) -> false
+
+let encode-unsupported(v: Json.Json) -> Bool =
+  match (Json.encode(v))
+    | Err(Json.UnsupportedFloat) -> true
+    | _ -> false
+
+let pretty-unsupported(v: Json.Json) -> Bool =
+  match (Json.encode-pretty(v))
+    | Err(Json.UnsupportedFloat) -> true
+    | _ -> false
+
+let roundtrips(v: Json.Json) -> Bool =
+  match (Json.encode(v))
+    | Ok(text) -> Json.decode(text) == Ok(v)
+    | Err(_) -> false
+
+let pretty-roundtrips(v: Json.Json) -> Bool =
+  match (Json.encode-pretty(v))
+    | Ok(text) -> Json.decode(text) == Ok(v)
+    | Err(_) -> false
+
+let main() -> Int {
+  ; AC1: finite floats use canonical text and round-trip to the same bits.
+  if (encode-is(Json.JsonFloat(f/(1.0, 3.0)), "0.3333333333333333")) -> () | panic("encode 1/3")
+  if (encode-is(Json.JsonFloat(1e+21), "1e+21")) -> () | panic("encode 1e21")
+  if (encode-is(Json.JsonFloat(-0.0), "-0.0")) -> () | panic("encode -0.0")
+  if (encode-is(Json.JsonFloat(Float.max()), "1.7976931348623157e+308")) -> () | panic("encode max")
+  if (encode-is(Json.JsonFloat(Float.min()), "2.2250738585072014e-308")) -> () | panic("encode min")
+  if (encode-is(Json.JsonFloat(5e-324), "5e-324")) -> () | panic("encode min subnormal")
+  if (roundtrips(Json.JsonFloat(f/(1.0, 3.0)))) -> () | panic("roundtrip 1/3")
+  if (roundtrips(Json.JsonFloat(1e+21))) -> () | panic("roundtrip 1e21")
+  if (roundtrips(Json.JsonFloat(-0.0))) -> () | panic("roundtrip -0.0")
+  if (roundtrips(Json.JsonFloat(Float.max()))) -> () | panic("roundtrip max")
+  if (roundtrips(Json.JsonFloat(Float.min()))) -> () | panic("roundtrip min")
+  if (roundtrips(Json.JsonFloat(5e-324))) -> () | panic("roundtrip min subnormal")
+  ; AC2: non-finite floats are rejected by both encoders.
+  if (encode-unsupported(Json.JsonFloat(inf))) -> () | panic("encode inf")
+  if (encode-unsupported(Json.JsonFloat(-inf))) -> () | panic("encode -inf")
+  if (encode-unsupported(Json.JsonFloat(nan))) -> () | panic("encode nan")
+  if (pretty-unsupported(Json.JsonFloat(inf))) -> () | panic("pretty inf")
+  if (pretty-unsupported(Json.JsonFloat(-inf))) -> () | panic("pretty -inf")
+  if (pretty-unsupported(Json.JsonFloat(nan))) -> () | panic("pretty nan")
+  ; AC5: explicit sorted keys, including nested objects.
+  let sorted = Json.JsonObject(Map.empty() |> Map.set("c", Json.JsonInt(3)) |> Map.set("a", Json.JsonInt(1)) |> Map.set("b", Json.JsonInt(2)))
+  let nested = Json.JsonObject(Map.empty() |> Map.set("z", Json.JsonInt(1)) |> Map.set("a", Json.JsonObject(Map.empty() |> Map.set("y", Json.JsonInt(2)) |> Map.set("b", Json.JsonInt(3)))))
+  if (encode-is(sorted, "{\"a\":1,\"b\":2,\"c\":3}")) -> () | panic("sorted compact")
+  if (Json.encode(sorted) == Json.encode(sorted)) -> () | panic("compact deterministic")
+  if (encode-is(nested, "{\"a\":{\"b\":3,\"y\":2},\"z\":1}")) -> () | panic("nested sorted compact")
+  if (pretty-is(nested, "{\n  \"a\": {\n    \"b\": 3,\n    \"y\": 2\n  },\n  \"z\": 1\n}")) -> () | panic("nested sorted pretty")
+  ; AC6: deterministic two-space pretty layout and empty containers.
+  if (pretty-is(Json.JsonArray([]), "[]")) -> () | panic("pretty empty array")
+  if (pretty-is(Json.JsonObject(Map.empty()), "{}")) -> () | panic("pretty empty object")
+  if (pretty-is(Json.JsonArray([Json.JsonInt(1), Json.JsonInt(2)]), "[\n  1,\n  2\n]")) -> () | panic("pretty array")
+  if (pretty-is(sorted, "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}")) -> () | panic("pretty object")
+  let nested-array = Json.JsonObject(Map.singleton("a", Json.JsonArray([Json.JsonInt(1), Json.JsonObject(Map.singleton("b", Json.JsonBool(true)))])))
+  if (pretty-is(nested-array, "{\n  \"a\": [\n    1,\n    {\n      \"b\": true\n    }\n  ]\n}")) -> () | panic("pretty nested array/object")
+  if (Json.encode-pretty(nested-array) == Json.encode-pretty(nested-array)) -> () | panic("pretty deterministic")
+  ; AC4: every Json constructor, escaped strings, nested values.
+  let mixed = Json.JsonObject(Map.empty() |> Map.set("z", Json.JsonArray([Json.JsonNull, Json.JsonBool(true), Json.JsonBool(false), Json.JsonInt(-7), Json.JsonFloat(f/(1.0, 3.0)), Json.JsonStr("line\nquote\"slash\\")])) |> Map.set("a", Json.JsonObject(Map.singleton("b", Json.JsonBool(false)))))
+  if (encode-is(Json.JsonStr("a\"b\\c\n\r\t"), "\"a\\\"b\\\\c\\n\\r\\t\"")) -> () | panic("escaped string")
+  if (roundtrips(mixed)) -> () | panic("decode encode mixed")
+  if (pretty-roundtrips(mixed)) -> () | panic("decode encode-pretty mixed")
+  if (encode-is(Json.JsonNull, "null")) -> () | panic("null")
+  if (encode-is(Json.JsonBool(true), "true")) -> () | panic("true")
+  if (encode-is(Json.JsonBool(false), "false")) -> () | panic("false")
+  if (encode-is(Json.JsonInt(-7), "-7")) -> () | panic("int")
+  if (encode-is(Json.JsonArray([Json.JsonInt(1), Json.JsonInt(2)]), "[1,2]")) -> () | panic("array")
+  ; AC3: every JsonError constructor, positioned errors and error-message.
+  if (Json.decode("") == Err(Json.UnexpectedEnd(Json.JsonPos(0, 1, 1)))) -> () | panic("unexpected end")
+  if (Json.decode("[\n  1") == Err(Json.UnexpectedEnd(Json.JsonPos(5, 2, 4)))) -> () | panic("unexpected end multiline")
+  if (Json.decode("[\n  x\n]") == Err(Json.UnexpectedChar(Json.JsonPos(4, 2, 3), 120))) -> () | panic("unexpected char multiline")
+  if (Json.decode("\"\\uD800\"") == Err(Json.BadEscape(Json.JsonPos(2, 1, 3)))) -> () | panic("bad escape")
+  if (Json.decode("[\n  01]") == Err(Json.BadNumber(Json.JsonPos(4, 2, 3)))) -> () | panic("bad number leading zero multiline")
+  if (Json.decode("01") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number leading zero")
+  if (Json.decode("1.") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number trailing dot")
+  if (Json.decode("1e+") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number exponent")
+  if (Json.decode("-") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number minus")
+  if (Json.decode("1e999") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number overflow")
+  if (show(Json.decode("4611686018427387903")) == "Ok(JsonInt(4611686018427387903))") -> () | panic("int max")
+  if (show(Json.decode("-4611686018427387904")) == "Ok(JsonInt(-4611686018427387904))") -> () | panic("int min")
+  if (Json.decode("4611686018427387904") == Ok(Json.JsonFloat(4611686018427388000.0))) -> () | panic("int overflow float")
+  if (Json.decode("-4611686018427387905") == Ok(Json.JsonFloat(-4611686018427388000.0))) -> () | panic("negative int overflow float")
+  if (Json.decode("+1") == Err(Json.UnexpectedChar(Json.JsonPos(0, 1, 1), 43))) -> () | panic("leading plus")
+  if (Json.decode("1\n x") == Err(Json.TrailingJunk(Json.JsonPos(3, 2, 2)))) -> () | panic("trailing junk")
+  if (Json.decode("{\"a\" 1}") == Err(Json.Expected(Json.JsonPos(5, 1, 6), ":"))) -> () | panic("expected colon")
+  if (Json.decode("truX") == Err(Json.Expected(Json.JsonPos(0, 1, 1), "true"))) -> () | panic("expected true")
+  if (Json.error-message(Json.UnexpectedEnd(Json.JsonPos(3, 1, 4))) == "line 1, column 4 (byte 3): unexpected end of input while expecting a JSON value") -> () | panic("message unexpected end")
+  if (String.starts-with("line 2, column 3 (byte 4):", Json.error-message(Json.UnexpectedChar(Json.JsonPos(4, 2, 3), 120))) && String.contains("unexpected character (byte 120)", Json.error-message(Json.UnexpectedChar(Json.JsonPos(4, 2, 3), 120)))) -> () | panic("message unexpected char")
+  if (String.starts-with("line 1, column 3 (byte 2):", Json.error-message(Json.BadEscape(Json.JsonPos(2, 1, 3)))) && String.contains("bad escape; expected", Json.error-message(Json.BadEscape(Json.JsonPos(2, 1, 3))))) -> () | panic("message bad escape")
+  if (String.starts-with("line 2, column 3 (byte 4):", Json.error-message(Json.BadNumber(Json.JsonPos(4, 2, 3)))) && String.contains("bad number; expected JSON number grammar", Json.error-message(Json.BadNumber(Json.JsonPos(4, 2, 3))))) -> () | panic("message bad number")
+  if (Json.error-message(Json.TrailingJunk(Json.JsonPos(3, 2, 2))) == "line 2, column 2 (byte 3): trailing non-whitespace after the value") -> () | panic("message trailing junk")
+  if (String.starts-with("line 1, column 6 (byte 5):", Json.error-message(Json.Expected(Json.JsonPos(5, 1, 6), ":"))) && String.contains("expected :", Json.error-message(Json.Expected(Json.JsonPos(5, 1, 6), ":")))) -> () | panic("message expected")
+  if (Json.error-message(Json.UnsupportedFloat) == "non-finite float (nan, inf, -inf) cannot be encoded as JSON") -> () | panic("message unsupported float")
+  println("ok")
+  0
+}

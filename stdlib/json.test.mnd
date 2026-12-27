@@ -1,0 +1,124 @@
+; Colocated LIB-05 tests for std/json.
+import std/float as Float
+import std/json as Json
+import std/map as Map
+
+let enc-ok(v: Json.Json, want: Str) -> Bool =
+  match (Json.encode(v))
+    | Ok(text) -> text == want
+    | Err(_) -> false
+
+let pretty-ok(v: Json.Json, want: Str) -> Bool =
+  match (Json.encode-pretty(v))
+    | Ok(text) -> text == want
+    | Err(_) -> false
+
+let enc-unsupported(v: Json.Json) -> Bool =
+  match (Json.encode(v))
+    | Err(Json.UnsupportedFloat) -> true
+    | _ -> false
+
+let pretty-unsupported(v: Json.Json) -> Bool =
+  match (Json.encode-pretty(v))
+    | Err(Json.UnsupportedFloat) -> true
+    | _ -> false
+
+let roundtrips(v: Json.Json) -> Bool =
+  match (Json.encode(v))
+    | Ok(text) -> Json.decode(text) == Ok(v)
+    | Err(_) -> false
+
+let pretty-roundtrips(v: Json.Json) -> Bool =
+  match (Json.encode-pretty(v))
+    | Ok(text) -> Json.decode(text) == Ok(v)
+    | Err(_) -> false
+
+let mixed = Json.JsonObject(Map.empty() |> Map.set("z", Json.JsonArray([Json.JsonNull, Json.JsonBool(true), Json.JsonBool(false), Json.JsonInt(-7), Json.JsonFloat(f/(1.0, 3.0)), Json.JsonStr("line\nquote\"slash\\")])) |> Map.set("a", Json.JsonObject(Map.singleton("b", Json.JsonBool(false)))))
+
+let sorted = Json.JsonObject(Map.empty() |> Map.set("c", Json.JsonInt(3)) |> Map.set("a", Json.JsonInt(1)) |> Map.set("b", Json.JsonInt(2)))
+
+let nested-array = Json.JsonObject(Map.singleton("a", Json.JsonArray([Json.JsonInt(1), Json.JsonObject(Map.singleton("b", Json.JsonBool(true)))])))
+
+test "encode null" = enc-ok(Json.JsonNull, "null")
+
+test "encode bool" = enc-ok(Json.JsonBool(true), "true") && enc-ok(Json.JsonBool(false), "false")
+
+test "encode int" = enc-ok(Json.JsonInt(-7), "-7") && enc-ok(Json.JsonInt(0), "0")
+
+test "encode escaped string" = enc-ok(Json.JsonStr("a\"b\\c\n\r\t"), "\"a\\\"b\\\\c\\n\\r\\t\"")
+
+test "encode array" = enc-ok(Json.JsonArray([Json.JsonInt(1), Json.JsonInt(2)]), "[1,2]") && enc-ok(Json.JsonArray([]), "[]")
+
+test "encode finite float 1/3" = enc-ok(Json.JsonFloat(f/(1.0, 3.0)), "0.3333333333333333")
+
+test "encode finite float 1e21" = enc-ok(Json.JsonFloat(1e+21), "1e+21")
+
+test "encode finite float -0.0" = enc-ok(Json.JsonFloat(-0.0), "-0.0")
+
+test "encode finite float max" = enc-ok(Json.JsonFloat(Float.max()), "1.7976931348623157e+308")
+
+test "encode finite float min" = enc-ok(Json.JsonFloat(Float.min()), "2.2250738585072014e-308")
+
+test "encode finite float min subnormal" = enc-ok(Json.JsonFloat(5e-324), "5e-324")
+
+test "decode encode finite floats" = roundtrips(Json.JsonFloat(f/(1.0, 3.0))) && roundtrips(Json.JsonFloat(1e+21)) && roundtrips(Json.JsonFloat(-0.0)) && roundtrips(Json.JsonFloat(Float.max())) && roundtrips(Json.JsonFloat(Float.min())) && roundtrips(Json.JsonFloat(5e-324))
+
+test "encode inf is UnsupportedFloat" = enc-unsupported(Json.JsonFloat(inf))
+
+test "encode -inf is UnsupportedFloat" = enc-unsupported(Json.JsonFloat(-inf))
+
+test "encode nan is UnsupportedFloat" = enc-unsupported(Json.JsonFloat(nan))
+
+test "encode-pretty inf is UnsupportedFloat" = pretty-unsupported(Json.JsonFloat(inf))
+
+test "encode-pretty -inf is UnsupportedFloat" = pretty-unsupported(Json.JsonFloat(-inf))
+
+test "encode-pretty nan is UnsupportedFloat" = pretty-unsupported(Json.JsonFloat(nan))
+
+test "sorted keys compact" = enc-ok(sorted, "{\"a\":1,\"b\":2,\"c\":3}") && Json.encode(sorted) == Json.encode(sorted)
+
+test "sorted keys nested compact" = enc-ok(Json.JsonObject(Map.empty() |> Map.set("z", Json.JsonInt(1)) |> Map.set("a", Json.JsonObject(Map.empty() |> Map.set("y", Json.JsonInt(2)) |> Map.set("b", Json.JsonInt(3))))), "{\"a\":{\"b\":3,\"y\":2},\"z\":1}")
+
+test "sorted keys nested pretty" = pretty-ok(Json.JsonObject(Map.empty() |> Map.set("z", Json.JsonInt(1)) |> Map.set("a", Json.JsonObject(Map.empty() |> Map.set("y", Json.JsonInt(2)) |> Map.set("b", Json.JsonInt(3))))), "{\n  \"a\": {\n    \"b\": 3,\n    \"y\": 2\n  },\n  \"z\": 1\n}")
+
+test "encode-pretty empty array" = pretty-ok(Json.JsonArray([]), "[]")
+
+test "encode-pretty empty object" = pretty-ok(Json.JsonObject(Map.empty()), "{}")
+
+test "encode-pretty array" = pretty-ok(Json.JsonArray([Json.JsonInt(1), Json.JsonInt(2)]), "[\n  1,\n  2\n]")
+
+test "encode-pretty object" = pretty-ok(sorted, "{\n  \"a\": 1,\n  \"b\": 2,\n  \"c\": 3\n}")
+
+test "encode-pretty nested" = pretty-ok(nested-array, "{\n  \"a\": [\n    1,\n    {\n      \"b\": true\n    }\n  ]\n}") && Json.encode-pretty(nested-array) == Json.encode-pretty(nested-array)
+
+test "decode int 63-bit boundaries" = show(Json.decode("4611686018427387903")) == "Ok(JsonInt(4611686018427387903))" && show(Json.decode("-4611686018427387904")) == "Ok(JsonInt(-4611686018427387904))" && Json.decode("4611686018427387904") == Ok(Json.JsonFloat(4611686018427388000.0)) && Json.decode("-4611686018427387905") == Ok(Json.JsonFloat(-4611686018427388000.0))
+
+test "decode encode every constructor" = roundtrips(mixed)
+
+test "decode encode-pretty every constructor" = pretty-roundtrips(mixed)
+
+test "UnexpectedEnd carries JsonPos" = Json.decode("[\n  1") == Err(Json.UnexpectedEnd(Json.JsonPos(5, 2, 4))) && Json.decode("") == Err(Json.UnexpectedEnd(Json.JsonPos(0, 1, 1)))
+
+test "UnexpectedEnd error-message" = Json.error-message(Json.UnexpectedEnd(Json.JsonPos(3, 1, 4))) == "line 1, column 4 (byte 3): unexpected end of input while expecting a JSON value"
+
+test "UnexpectedChar carries JsonPos" = Json.decode("[\n  x\n]") == Err(Json.UnexpectedChar(Json.JsonPos(4, 2, 3), 120)) && Json.decode("+1") == Err(Json.UnexpectedChar(Json.JsonPos(0, 1, 1), 43))
+
+test "UnexpectedChar error-message" = Json.error-message(Json.UnexpectedChar(Json.JsonPos(4, 2, 3), 120)) == "line 2, column 3 (byte 4): unexpected character (byte 120)"
+
+test "BadEscape carries JsonPos" = Json.decode("\"\\uD800\"") == Err(Json.BadEscape(Json.JsonPos(2, 1, 3)))
+
+test "BadEscape error-message" = Json.error-message(Json.BadEscape(Json.JsonPos(2, 1, 3))) == "line 1, column 3 (byte 2): bad escape; expected \\\" \\\\ \\/ \\b \\f \\n \\r \\t or \\uXXXX"
+
+test "BadNumber carries JsonPos" = Json.decode("[\n  01]") == Err(Json.BadNumber(Json.JsonPos(4, 2, 3))) && Json.decode("01") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1))) && Json.decode("1.") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1))) && Json.decode("1e+") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1))) && Json.decode("-") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1))) && Json.decode("1e999") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))
+
+test "BadNumber error-message" = Json.error-message(Json.BadNumber(Json.JsonPos(0, 1, 1))) == "line 1, column 1 (byte 0): bad number; expected JSON number grammar (optional '-', digits with no leading zero, optional fraction, optional exponent)"
+
+test "TrailingJunk carries JsonPos" = Json.decode("1\n x") == Err(Json.TrailingJunk(Json.JsonPos(3, 2, 2)))
+
+test "TrailingJunk error-message" = Json.error-message(Json.TrailingJunk(Json.JsonPos(3, 2, 2))) == "line 2, column 2 (byte 3): trailing non-whitespace after the value"
+
+test "Expected carries JsonPos" = Json.decode("{\"a\" 1}") == Err(Json.Expected(Json.JsonPos(5, 1, 6), ":")) && Json.decode("truX") == Err(Json.Expected(Json.JsonPos(0, 1, 1), "true"))
+
+test "Expected error-message" = Json.error-message(Json.Expected(Json.JsonPos(5, 1, 6), ":")) == "line 1, column 6 (byte 5): expected :"
+
+test "UnsupportedFloat error-message" = Json.error-message(Json.UnsupportedFloat) == "non-finite float (nan, inf, -inf) cannot be encoded as JSON"

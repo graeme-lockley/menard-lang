@@ -105,17 +105,19 @@ let append-indent(sb: StringBuffer, n: Int) -> Unit =
 
 ; append-item-sep.
 let append-item-sep(sb: StringBuffer, pretty: Bool, depth: Int, first: Bool) -> Unit =
-  if (first) ->
-    if (pretty) ->
+  match ((pretty, first))
+    | (false, true) -> ()
+    | (true, true) ->
       {
         Buf.append!(sb, "\n")
         append-indent(sb, (depth + 1) * 2)
-      } | () |
-  if (pretty) ->
-    {
-      Buf.append!(sb, ",\n")
-      append-indent(sb, (depth + 1) * 2)
-    } | Buf.append!(sb, ",")
+      }
+    | (false, false) -> Buf.append!(sb, ",")
+    | (true, false) ->
+      {
+        Buf.append!(sb, ",\n")
+        append-indent(sb, (depth + 1) * 2)
+      }
 
 ; encode-array-items.
 let encode-array-items(sb: StringBuffer, xs: List Json, pretty: Bool, depth: Int, first: Bool) -> Result Unit JsonError =
@@ -195,7 +197,7 @@ let encode-value(sb: StringBuffer, v: Json, pretty: Bool, depth: Int) -> Result 
                     {
                       Buf.append!(sb, "\n")
                       append-indent(sb, depth * 2)
-                    } | ()
+                    }
                   Buf.append!(sb, "]")
                   Ok(())
                 }
@@ -220,7 +222,7 @@ let encode-value(sb: StringBuffer, v: Json, pretty: Bool, depth: Int) -> Result 
                       {
                         Buf.append!(sb, "\n")
                         append-indent(sb, depth * 2)
-                      } | ()
+                      }
                     Buf.append!(sb, "}")
                     Ok(())
                   }
@@ -437,8 +439,7 @@ let scan-number-after-int(s: Str, i0: Int, int-end: Int) -> Result (Json * Int) 
         let j = frac-end + 1
         let j2 =
           if (j < n && (String.byte(j, s) == 43 || String.byte(j, s) == 45)) -> j + 1 | j
-        if (j2 >= n || not(String.is-digit-byte(String.byte(j2, s)))) -> Err(BadNumber(pos-at(s, i0))) |
-        finish-number(s, i0, scan-digits(s, j2), has-frac, true)
+        if (j2 >= n || not(String.is-digit-byte(String.byte(j2, s)))) -> Err(BadNumber(pos-at(s, i0))) | finish-number(s, i0, scan-digits(s, j2), has-frac, true)
       } | finish-number(s, i0, frac-end, has-frac, false)
   }
 }
@@ -455,10 +456,8 @@ let parse-number(s: Str, i0: Int) -> Result (Json * Int) JsonError {
     if (first == 48) ->
       {
         let int-end = start + 1
-        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber(pos-at(s, i0))) |
-        scan-number-after-int(s, i0, int-end)
-      } |
-    if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber(pos-at(s, i0)))
+        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber(pos-at(s, i0))) | scan-number-after-int(s, i0, int-end)
+      } | if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber(pos-at(s, i0)))
   }
 }
 
@@ -539,9 +538,10 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
 ; @test decode("1E-1") => Ok(JsonFloat(0.1))
 ; @test decode("-0.0") => Ok(JsonFloat(-0.0))
 ; @test decode("1e-300") => Ok(JsonFloat(1e-300))
-; @test decode("9223372036854775807") => Ok(JsonInt(9223372036854775807))
-; @test decode("9223372036854775808") => Ok(JsonFloat(9223372036854776000.0))
-; @test decode("-9223372036854775809") => Ok(JsonFloat(-9223372036854776000.0))
+; @test show(decode("4611686018427387903")) => "Ok(JsonInt(4611686018427387903))"
+; @test show(decode("-4611686018427387904")) => "Ok(JsonInt(-4611686018427387904))"
+; @test decode("4611686018427387904") => Ok(JsonFloat(4611686018427388000.0))
+; @test decode("-4611686018427387905") => Ok(JsonFloat(-4611686018427388000.0))
 ; @test decode("01") => Err(BadNumber(JsonPos(0, 1, 1)))
 ; @test decode("1.") => Err(BadNumber(JsonPos(0, 1, 1)))
 ; @test decode("1e") => Err(BadNumber(JsonPos(0, 1, 1)))
