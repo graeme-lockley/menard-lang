@@ -259,23 +259,50 @@ pub let member[a](x: a, xs: List a) -> Bool =
     | h :: t ->
       if (h == x) -> true | member(x, t)
 
-; Insert x into an already sorted list.
-let insert[a](x: a, xs: List a) -> List a =
-  match (xs)
-    | [] -> [x]
-    | y :: rest ->
-      if (compare(x, y) <= 0) -> x :: xs | y :: insert(x, rest)
+; Merge two lists already in the derived order, taking the left element on
+; equality so equal elements keep their earlier position.
+let merge[a](left: List a, right: List a, acc: List a) -> List a =
+  match (left)
+    | [] -> reverse-onto(acc, right)
+    | l :: lt ->
+      match (right)
+        | [] -> reverse-onto(acc, left)
+        | r :: rt ->
+          if (compare(l, r) <= 0) -> merge(lt, right, l :: acc) | merge(left, rt, r :: acc)
 
-; Insert each element of xs into the sorted accumulator.
-let sort-onto[a](xs: List a, acc: List a) -> List a =
+; Number of elements in xs, accumulated.
+let list-length[a](xs: List a, acc: Int) -> Int =
   match (xs)
     | [] -> acc
-    | x :: rest -> sort-onto(rest, insert(x, acc))
+    | _ :: t -> list-length(t, acc + 1)
 
-; xs in the derived order of compare.
+; Split xs after n elements into (prefix, rest).
+let split-at[a](xs: List a, n: Int, acc: List a) -> List a * List a =
+  match (xs)
+    | [] -> (reverse-onto(acc, []), [])
+    | h :: t ->
+      if (n <= 0) -> (reverse-onto(acc, []), xs) | split-at(t, n - 1, h :: acc)
+
+; Top-down merge sort, recursion depth O(log n).
+let sort-list[a](xs: List a) -> List a =
+  match (xs)
+    | [] -> []
+    | [_] -> xs
+    | _ ->
+      match (split-at(xs, list-length(xs, 0) / 2, []))
+        | (left, right) -> merge(sort-list(left), sort-list(right), [])
+
+; xs in the derived order of compare. The sort is stable, O(n log n), and
+; equal elements keep their earlier position.
+; @test sort([]) => []
+; @test sort([7]) => [7]
+; @test sort([2, 1]) => [1, 2]
+; @test sort([1, 2, 3]) => [1, 2, 3]
+; @test sort([3, 2, 1]) => [1, 2, 3]
+; @test sort([4, 4, 4]) => [4, 4, 4]
 ; @test sort([3, 1, 2]) => [1, 2, 3]
 pub let sort[a](xs: List a) -> List a =
-  sort-onto(xs, [])
+  sort-list(xs)
 
 ; The first element for which f returns true.
 ; @test find(fn (n) = n > 1, [1, 2, 3]) => Some(2)
@@ -338,20 +365,47 @@ let drop-some[a](n: Int, xs: List a) -> List a =
     | [] -> []
     | _ :: t -> drop(n - 1, t)
 
-; Insert x by the order of key into an already sorted list.
-let insert-by[a, b](key: (a) -> b, x: a, xs: List a) -> List a =
+; Decorate each element with its key, preserving order.
+let decorate-onto[a, b](key: (a) -> b, xs: List a, acc: List (b * a)) -> List (b * a) =
   match (xs)
-    | [] -> [x]
-    | y :: rest ->
-      if (compare(key(x), key(y)) < 0) -> x :: xs | y :: insert-by(key, x, rest)
+    | [] -> reverse-onto(acc, [])
+    | h :: t -> decorate-onto(key, t, (key(h), h) :: acc)
 
-; Insert each element of xs by key into the sorted accumulator.
-let sort-by-onto[a, b](key: (a) -> b, xs: List a, acc: List a) -> List a =
-  match (xs)
-    | [] -> acc
-    | x :: rest -> sort-by-onto(key, rest, insert-by(key, x, acc))
+; Merge two keyed lists already in key order, comparing keys only and taking
+; the left element on equality so equal keys keep their earlier position.
+let merge-keyed[a, b](left: List (b * a), right: List (b * a), acc: List (b * a)) -> List (b * a) =
+  match (left)
+    | [] -> reverse-onto(acc, right)
+    | (lk, lv) :: lt ->
+      match (right)
+        | [] -> reverse-onto(acc, left)
+        | (rk, rv) :: rt ->
+          if (compare(lk, rk) <= 0) -> merge-keyed(lt, right, (lk, lv) :: acc) | merge-keyed(left, rt, (rk, rv) :: acc)
 
-; xs ordered by key. Equal keys keep the earlier element first.
+; Top-down merge sort of keyed pairs, recursion depth O(log n).
+let sort-keyed[a, b](pairs: List (b * a)) -> List (b * a) =
+  match (pairs)
+    | [] -> []
+    | [_] -> pairs
+    | _ ->
+      match (split-at(pairs, list-length(pairs, 0) / 2, []))
+        | (left, right) -> merge-keyed(sort-keyed(left), sort-keyed(right), [])
+
+; Original elements of sorted keyed pairs, in order.
+let extract-values[a, b](pairs: List (b * a), acc: List a) -> List a =
+  match (pairs)
+    | [] -> reverse-onto(acc, [])
+    | (_, v) :: rest -> extract-values(rest, v :: acc)
+
+; xs ordered by key. The sort is stable, O(n log n), and equal keys keep
+; the earlier element first.
+; @test sort-by(fn (n) = 0 - n, []) => []
+; @test sort-by(fn (n) = 0 - n, [7]) => [7]
+; @test sort-by(fn (n) = 0 - n, [1, 2]) => [2, 1]
+; @test sort-by(fn (n) = 0 - n, [1, 2, 3]) => [3, 2, 1]
+; @test sort-by(fn (n) = 0 - n, [3, 2, 1]) => [3, 2, 1]
+; @test sort-by(fn (_) = 0, [1, 2, 3]) => [1, 2, 3]
+; @test sort-by(fn (p: Int * Int) -> Int = p.1, [(1, 0), (1, 1), (1, 2)]) => [(1, 0), (1, 1), (1, 2)]
 ; @test sort-by(fn (n) = 0 - n, [1, 3, 2]) => [3, 2, 1]
 pub let sort-by[a, b](key: (a) -> b, xs: List a) -> List a =
-  sort-by-onto(key, xs, [])
+  extract-values(sort-keyed(decorate-onto(key, xs, [])), [])
