@@ -92,6 +92,7 @@ typedef struct MnTimer {
 #define MN_TIMER_CAP 256
 
 static MnTask *all_tasks = NULL;
+static MnTask *free_tasks = NULL;
 static int next_id = 1;
 
 static MnWaitCell *all_cells = NULL;
@@ -131,6 +132,8 @@ static void notify_cell(MnWaitCell *c);
 static void notify_all_cell(MnWaitCell *c);
 static void finish_task(MnTask *t, MnTaskStatus st, MnWord result);
 static void release_exec(MnTask *t);
+static void maybe_retire_task(MnTask *t);
+static void runnable_remove(MnTask *t);
 static void wake_joiners(MnTask *done);
 static void joiner_enqueue(MnTask *target, MnTask *j);
 static void joiner_remove(MnTask *target, MnTask *j);
@@ -200,13 +203,71 @@ static MnWaitCell *cell_by_id(int id) {
 }
 
 static MnTask *alloc_task(void) {
-  MnTask *t = (MnTask *)calloc(1, sizeof(MnTask));
-  if (t == NULL) {
-    mn_panic("mn_task: oom");
+  MnTask *t;
+  if (free_tasks != NULL) {
+    t = free_tasks;
+    free_tasks = t->all_next;
+    memset(t, 0, sizeof(*t));
+  } else {
+    t = (MnTask *)calloc(1, sizeof(MnTask));
+    if (t == NULL) {
+      mn_panic("mn_task: oom");
+    }
   }
   t->all_next = all_tasks;
   all_tasks = t;
   return t;
+}
+
+static void runnable_remove(MnTask *t) {
+  MnTask *prev = NULL;
+  for (MnTask *p = runnable_head; p != NULL; p = p->next_runnable) {
+    if (p == t) {
+      if (prev == NULL) {
+        runnable_head = p->next_runnable;
+      } else {
+        prev->next_runnable = p->next_runnable;
+      }
+      if (runnable_tail == p) {
+        runnable_tail = prev;
+      }
+      p->next_runnable = NULL;
+      return;
+    }
+    prev = p;
+  }
+}
+
+/* Remove a spent terminal record after its fiber/shadow/stack/defers are
+ * released and every joiner has drained. Memory returns to the task pool;
+ * the id stays monotonic and is never reused. */
+static void maybe_retire_task(MnTask *t) {
+  if (t == NULL || t->is_main || !t->released || !is_terminal(t) ||
+      t->active_joiners > 0 || !t->exec_released) {
+    return;
+  }
+  MnTask **pp = &all_tasks;
+  while (*pp != NULL && *pp != t) {
+    pp = &(*pp)->all_next;
+  }
+  if (*pp == NULL) {
+    return;
+  }
+  *pp = t->all_next;
+  runnable_remove(t);
+  MnWaitCell *dc = t->done_cell;
+  t->done_cell = NULL;
+  cell_release_internal(dc);
+  t->result = MN_EMPTY;
+  t->closure = MN_EMPTY;
+  t->next_runnable = NULL;
+  t->join_waiters_head = NULL;
+  t->join_waiters_tail = NULL;
+  t->join_next = NULL;
+  t->joining_target = NULL;
+  t->waiting_on = NULL;
+  t->all_next = free_tasks;
+  free_tasks = t;
 }
 
 static MnWaitCell *alloc_cell(void) {
@@ -474,6 +535,7 @@ static void finish_task(MnTask *t, MnTaskStatus st, MnWord result) {
   t->result = result;
   t->status = st;
   t->cancel_requested = 0;
+  runnable_remove(t);
   notify_all_cell(t->done_cell);
   wake_joiners(t);
 }
@@ -585,6 +647,7 @@ static void run_one(MnTask *t) {
   }
   if (is_terminal(t)) {
     release_exec(t);
+    maybe_retire_task(t);
   }
 }
 
@@ -1132,6 +1195,7 @@ static void join_wait_until_terminal(MnTask *target) {
     while (!is_terminal(target)) {
       if (self->cancel_requested) {
         target->active_joiners--;
+        maybe_retire_task(target);
         join_abort_self();
       }
       if (runnable_head != NULL) {
@@ -1172,6 +1236,15 @@ static void join_wait_until_terminal(MnTask *target) {
     }
   } else {
     while (!is_terminal(target)) {
+      if (self->cancel_requested) {
+        if (self->joining_target == target) {
+          joiner_remove(target, self);
+        }
+        self->joining_target = NULL;
+        target->active_joiners--;
+        maybe_retire_task(target);
+        join_abort_self();
+      }
       if (target->status == MN_TASK_SUSPENDED && target->waiting_on == NULL &&
           target->joining_target == NULL && runnable_head == NULL) {
         enqueue(target);
@@ -1183,6 +1256,7 @@ static void join_wait_until_terminal(MnTask *target) {
         }
         self->joining_target = NULL;
         target->active_joiners--;
+        maybe_retire_task(target);
         join_abort_self();
       }
     }
@@ -1213,6 +1287,7 @@ MnWord mn_task_join(MnWord id_tagged) {
   } else {
     out = mn_ok(target->result);
   }
+  maybe_retire_task(target);
   mn_root_pop();
   return out;
 }
@@ -1242,6 +1317,7 @@ MnWord mn_task_join_timeout(MnWord id_tagged, MnWord ms_tagged) {
       inner = mn_ok(target->result);
     }
     out = mn_ok(inner);
+    maybe_retire_task(target);
     mn_root_pop();
     mn_root_pop();
     return out;
@@ -1275,6 +1351,7 @@ MnWord mn_task_join_timeout(MnWord id_tagged, MnWord ms_tagged) {
     out = mn_ok(inner);
     mn_root_pop();
   }
+  maybe_retire_task(target);
   mn_root_pop();
   return out;
 }
@@ -1335,6 +1412,7 @@ MnWord mn_task_cancel(MnWord id_tagged) {
   finish_task(t, MN_TASK_CANCELLED, MN_UNIT);
   if (is_terminal(t) && !t->started) {
     release_exec(t);
+    maybe_retire_task(t);
   }
 
   if (current != NULL && current->is_main && host_ctx == NULL) {
@@ -1347,10 +1425,19 @@ MnWord mn_task_release(MnWord id_tagged) {
   ensure_main_task();
   int id = (int)mn_word_to_int(id_tagged);
   MnTask *t = task_by_id(id);
-  if (t == NULL) {
+  if (t == NULL || t->is_main) {
     return MN_UNIT;
   }
   t->released = 1;
+  if (!is_terminal(t)) {
+    /* Live handle: cancel and orphan; retirement waits for terminal swap-back
+     * and any active joiners. task_by_id is re-read because cancel can retire. */
+    (void)mn_task_cancel(mn_int_to_word((int64_t)id));
+    t = task_by_id(id);
+  }
+  if (t != NULL) {
+    maybe_retire_task(t);
+  }
   return MN_UNIT;
 }
 

@@ -2084,7 +2084,7 @@ function applyBuiltin(
     case "mn_task_release": {
       const id = args[0]!;
       if (id.tag !== "int") throw new PanicError("mn_task_release: expected Int", span);
-      return taskRelease(id.value);
+      return taskRelease(id.value, host);
     }
     case "mn_task_status": {
       const id = args[0]!;

@@ -56,7 +56,7 @@ export type InterpTask = {
   released: boolean;
   /** Execution resources released after terminal unwind. */
   execReleased: boolean;
-  doneCell: InterpWaitCell;
+  doneCell: InterpWaitCell | null;
   waitingOn: InterpWaitCell | null;
   waitNext: InterpTask | null;
   /** FIFO of parked fiber joiners; completion broadcast wakes every one. */
@@ -72,6 +72,9 @@ export type InterpTask = {
   runningDefers: boolean;
   /** Set by timer fire; consumed by waitUntil. */
   waitTimedOut: boolean;
+  /** Shape of the park point so composite waits resume with the right value. */
+  waitPurpose: "wait" | "wait-until" | "sleep" | "join-timeout";
+  joinTimeoutTarget: InterpTask | null;
 };
 
 type InterpTimer = {
@@ -232,6 +235,8 @@ export function taskEnsureMain(): InterpTask {
     deferDepth: 0,
     runningDefers: false,
     waitTimedOut: false,
+    waitPurpose: "wait",
+    joinTimeoutTarget: null,
   };
   all.push(t);
   current = t;
@@ -267,6 +272,37 @@ function activate(t: InterpTask): void {
 
 function isTerminal(t: InterpTask): boolean {
   return t.status === "done" || t.status === "cancelled";
+}
+
+function maybeRetireTask(t: InterpTask | null): void {
+  if (
+    !t ||
+    t.isMain ||
+    !t.released ||
+    !isTerminal(t) ||
+    t.activeJoiners > 0 ||
+    !t.execReleased
+  ) {
+    return;
+  }
+  const i = all.indexOf(t);
+  if (i < 0) return;
+  all[i] = all[all.length - 1]!;
+  all.pop();
+  runnable = runnable.filter((x) => x !== t);
+  const dc = t.doneCell;
+  t.doneCell = null;
+  if (dc) cellReleaseInternal(dc);
+  t.thunk = null;
+  t.stack = null;
+  t.resumeValue = null;
+  t.result = vUnit();
+  t.defers = [];
+  t.waitingOn = null;
+  t.joinWaitersHead = null;
+  t.joinWaitersTail = null;
+  t.joinNext = null;
+  t.joiningTarget = null;
 }
 
 function joinerEnqueue(target: InterpTask, j: InterpTask): void {
@@ -320,12 +356,52 @@ function joinEnter(target: InterpTask, self: InterpTask): void {
   }
 }
 
+function joinTimeoutOuter(target: InterpTask): Value {
+  const inner =
+    target.status === "cancelled"
+      ? vVariant("Err", [vUnit()])
+      : vVariant("Ok", [target.result]);
+  return vVariant("Ok", [inner]);
+}
+
+/** Complete a parked join-timeout: drop the joiner and wrap the result. */
+function finishJoinTimeoutWait(t: InterpTask, timedOut: boolean): void {
+  const target = t.joinTimeoutTarget;
+  t.waitPurpose = "wait";
+  t.joinTimeoutTarget = null;
+  if (!target) {
+    t.resumeValue = timedOut
+      ? vVariant("Err", [vVariant("JoinTimeout")])
+      : vVariant("Ok", [vVariant("Err", [vUnit()])]);
+    return;
+  }
+  if (target.activeJoiners > 0) target.activeJoiners--;
+  if (timedOut && !isTerminal(target)) {
+    t.resumeValue = vVariant("Err", [vVariant("JoinTimeout")]);
+  } else {
+    t.resumeValue = joinTimeoutOuter(target);
+  }
+  maybeRetireTask(target);
+}
+
 function wakeOneWaiter(w: InterpTask): void {
+  const c = w.waitingOn;
+  const purpose = w.waitPurpose;
   w.waitNext = null;
   w.waitingOn = null;
   timerDisarmTask(w);
-  /* Cont resume does not re-enter waitOnCell — result is in resumeValue. */
-  w.resumeValue = vVariant("Ok", [vUnit()]);
+  if (c && c.autoRelease) {
+    c.released = true;
+    maybeFreeCell(c);
+  }
+  /* Cont resume does not re-enter the wait — the result is in resumeValue. */
+  if (purpose === "join-timeout") {
+    finishJoinTimeoutWait(w, false);
+  } else {
+    w.waitPurpose = "wait";
+    w.joinTimeoutTarget = null;
+    w.resumeValue = vVariant("Ok", [vUnit()]);
+  }
   if (!w.isMain) enqueue(w);
 }
 
@@ -361,8 +437,18 @@ function timersFireDue(): void {
     waiterUnlink(c, t);
     t.waitingOn = null;
     t.waitTimedOut = true;
-    t.resumeValue = vVariant("Err", [vInt(1n)]);
     if (c.autoRelease) c.released = true;
+    if (t.waitPurpose === "sleep") {
+      t.waitPurpose = "wait";
+      t.joinTimeoutTarget = null;
+      t.resumeValue = vVariant("Ok", [vUnit()]);
+    } else if (t.waitPurpose === "join-timeout") {
+      finishJoinTimeoutWait(t, true);
+    } else {
+      t.waitPurpose = "wait";
+      t.joinTimeoutTarget = null;
+      t.resumeValue = vVariant("Err", [vInt(1n)]);
+    }
     if (!t.isMain) enqueue(t);
     maybeFreeCell(c);
   }
@@ -464,9 +550,11 @@ function finishTask(t: InterpTask, status: "done" | "cancelled", result: Value, 
   t.result = result;
   t.status = status;
   t.cancelRequested = false;
-  notifyAllCell(t.doneCell);
+  runnable = runnable.filter((x) => x !== t);
+  if (t.doneCell) notifyAllCell(t.doneCell);
   wakeJoiners(t);
   releaseExec(t);
+  maybeRetireTask(t);
 }
 
 function parkCurrent(resumeValue: Value = vUnit()): void {
@@ -697,6 +785,8 @@ export function taskSpawn(thunk: Value): Value {
     deferDepth: 0,
     runningDefers: false,
     waitTimedOut: false,
+    waitPurpose: "wait",
+    joinTimeoutTarget: null,
   };
   all.push(t);
   enqueue(t);
@@ -748,14 +838,26 @@ export function taskWait(cellId: bigint, host: Host): Value {
   taskEnsureMain();
   const c = findCell(Number(cellId));
   if (!c || c.released) throw new Error("mn_task_wait: bad cell");
-  return waitOnCell(c, host);
+  const self = current!;
+  self.waitPurpose = "wait";
+  self.joinTimeoutTarget = null;
+  const r = waitOnCell(c, host);
+  self.waitPurpose = "wait";
+  self.joinTimeoutTarget = null;
+  return r;
 }
 
 export function taskWaitUntil(cellId: bigint, deadline: bigint, host: Host): Value {
   taskEnsureMain();
   const c = findCell(Number(cellId));
   if (!c || c.released) throw new Error("mn_task_wait_until: bad cell");
-  return waitOnCellUntil(c, deadline, host);
+  const self = current!;
+  self.waitPurpose = "wait-until";
+  self.joinTimeoutTarget = null;
+  const r = waitOnCellUntil(c, deadline, host);
+  self.waitPurpose = "wait";
+  self.joinTimeoutTarget = null;
+  return r;
 }
 
 export function taskSleepMs(ms: bigint, host: Host): Value {
@@ -765,7 +867,12 @@ export function taskSleepMs(ms: bigint, host: Host): Value {
   const c = allocCell();
   c.autoRelease = true;
   const deadline = monoMs + m;
+  const self = current!;
+  self.waitPurpose = "sleep";
+  self.joinTimeoutTarget = null;
   const r = waitOnCellUntil(c, deadline, host);
+  self.waitPurpose = "wait";
+  self.joinTimeoutTarget = null;
   /* Main/non-parking path returns here; parked wake/cancel released already. */
   cellReleaseInternal(c);
   if (r.tag === "variant" && r.ctor === "Err") {
@@ -793,11 +900,20 @@ export function taskJoinTimeout(id: bigint, ms: bigint, host: Host): Value {
   };
 
   if (isTerminal(target)) {
-    return wrapInner();
+    const out = wrapInner();
+    maybeRetireTask(target);
+    return out;
   }
 
+  const self = current!;
+  const done = target.doneCell;
+  if (!done) throw new Error("mn_task_join_timeout: bad id");
   target.activeJoiners++;
-  const r = waitOnCellUntil(target.doneCell, deadline, host);
+  self.waitPurpose = "join-timeout";
+  self.joinTimeoutTarget = target;
+  const r = waitOnCellUntil(done, deadline, host);
+  self.waitPurpose = "wait";
+  self.joinTimeoutTarget = null;
   target.activeJoiners--;
   if (r.tag === "variant" && r.ctor === "Err") {
     const payload = r.payloads[0];
@@ -820,7 +936,9 @@ export function taskJoinTimeout(id: bigint, ms: bigint, host: Host): Value {
       }
     }
   }
-  return wrapInner();
+  const out = wrapInner();
+  maybeRetireTask(target);
+  return out;
 }
 
 export function taskNotify(cellId: bigint, host: Host): Value {
@@ -856,6 +974,7 @@ export function taskJoin(id: bigint, host: Host): Value {
     while (!isTerminal(target)) {
       if (self.cancelRequested) {
         target.activeJoiners--;
+        maybeRetireTask(target);
         finishTask(self, "cancelled", vUnit(), host);
         throw new Error("mn_task_join: main cancelled");
       }
@@ -889,17 +1008,21 @@ export function taskJoin(id: bigint, host: Host): Value {
     }
     target.activeJoiners--;
     activate(self);
-    if (target.status === "cancelled") {
-      return vVariant("Err", [vUnit()]);
-    }
-    return vVariant("Ok", [target.result]);
+    const out =
+      target.status === "cancelled"
+        ? vVariant("Err", [vUnit()])
+        : vVariant("Ok", [target.result]);
+    maybeRetireTask(target);
+    return out;
   }
 
   if (isTerminal(target)) {
-    if (target.status === "cancelled") {
-      return vVariant("Err", [vUnit()]);
-    }
-    return vVariant("Ok", [target.result]);
+    const out =
+      target.status === "cancelled"
+        ? vVariant("Err", [vUnit()])
+        : vVariant("Ok", [target.result]);
+    maybeRetireTask(target);
+    return out;
   }
   /* Fiber join: FIFO registration; completion broadcast sets resumeValue. */
   joinEnter(target, self);
@@ -929,6 +1052,7 @@ export function taskCancel(id: bigint, host: Host): Value {
     joinerRemove(target, t);
     t.joiningTarget = null;
     if (target.activeJoiners > 0) target.activeJoiners--;
+    maybeRetireTask(target);
     finishTask(t, "cancelled", vUnit(), host);
     if (current?.isMain) {
       pump(host);
@@ -938,14 +1062,23 @@ export function taskCancel(id: bigint, host: Host): Value {
 
   if (t.waitingOn) {
     const c = t.waitingOn;
+    const purpose = t.waitPurpose;
     waiterUnlink(c, t);
     t.waitingOn = null;
     timerDisarmTask(t);
     if (c.autoRelease) c.released = true;
+    if (purpose === "join-timeout") {
+      finishJoinTimeoutWait(t, true);
+    } else {
+      /* Soft cancel: resume wait with Err; do not consume sticky notify. */
+      t.waitPurpose = "wait";
+      t.joinTimeoutTarget = null;
+      t.resumeValue =
+        purpose === "wait-until"
+          ? vVariant("Err", [vInt(0n)])
+          : vVariant("Err", [vUnit()]);
+    }
     maybeFreeCell(c);
-    /* Soft cancel: resume wait with Err; do not consume sticky notify.
-     * Err(0) so wait_until can distinguish cancel from timeout. */
-    t.resumeValue = vVariant("Err", [vInt(0n)]);
     if (!t.isMain) enqueue(t);
     if (current?.isMain) {
       pump(host);
@@ -997,10 +1130,16 @@ export function taskDictGet(key: Value): Value {
   return vVariant("Some", [v]);
 }
 
-export function taskRelease(id: bigint): Value {
+export function taskRelease(id: bigint, host: Host): Value {
   taskEnsureMain();
   const t = find(Number(id));
-  if (t) t.released = true;
+  if (!t || t.isMain) return vUnit();
+  t.released = true;
+  if (!isTerminal(t)) {
+    taskCancel(id, host);
+  }
+  const left = find(Number(id));
+  if (left) maybeRetireTask(left);
   return vUnit();
 }
 

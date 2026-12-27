@@ -2,6 +2,7 @@
 ; Suspend points: join, yield, and scope exit (cancel+join children).
 ; Seam calls go through internal std/sched (this module is not a seam).
 ; @module std/task
+import std/list as List
 import std/sched as Sched
 
 pub type Cancelled =
@@ -79,6 +80,42 @@ pub let yield() -> Unit =
 pub let cancel[a](t: Task a) -> Unit =
   Sched.cancel(id(t))
 
+; Spend a task handle. Terminal children retire now; a live task is cancelled
+; and retires when terminal and its active joiners drain. Stale ids are no-ops.
+; @test {
+;   let t = spawn(fn () = 8)
+;   join(t)
+;   release(t)
+; } => ()
+pub let release[a](t: Task a) -> Unit =
+  Sched.release(id(t))
+
+; Retire completed children from a scope list, keeping live entries in order.
+; Calls release for each completed child; scope list is rewritten once.
+let prune-loop(ids: List Int, kept: List Int) -> List Int =
+  match (ids)
+    | [] -> List.reverse(kept)
+    | n :: rest ->
+      if (Sched.is-terminal(n)) ->
+        {
+          Sched.release(n)
+          prune-loop(rest, kept)
+        } | prune-loop(rest, n :: kept)
+
+; @test {
+;   let s = ref([])
+;   let t = spawn-in(s, fn () = 1)
+;   join(t)
+;   prune(s)
+;   match (deref(s))
+;     | [] -> true
+;     | _ -> false
+; } => true
+pub let prune(s: Scope) -> Unit {
+  let kept = prune-loop(deref(s), [])
+  set!(s, kept)
+}
+
 ; Cancel then join each child. Persist the list tail in a Ref before each
 ; join so nursery collection cannot invalidate the recursive spine.
 let join-drain(ids: List Int) -> Unit {
@@ -95,12 +132,26 @@ let join-drain(ids: List Int) -> Unit {
         }
 }
 
-; Run body with a scope. On exit, cancel unfinished children and join all.
+; Release every child id after the exit join has made them terminal.
+let release-all(ids: List Int) -> Unit =
+  match (ids)
+    | [] -> ()
+    | n :: rest ->
+      {
+        Sched.release(n)
+        release-all(rest)
+      }
+
+; Run body with a scope. On exit, cancel unfinished children, join all,
+; release their records, and clear the scope.
 ; @test scope(fn (_) = 3) => 3
 pub let scope[r](body: (Scope) -> r) -> r {
   let s = ref([])
   let result = body(s)
-  join-drain(deref(s))
+  let ids = deref(s)
+  join-drain(ids)
+  release-all(ids)
+  set!(s, [])
   result
 }
 

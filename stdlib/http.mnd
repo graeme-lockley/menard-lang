@@ -425,6 +425,7 @@ pub let serve-on(listener: Int, conn-ms: Int, limits: Limits, handler: (Request)
     fn (scope) {
       loop ()
         {
+          Task.prune(scope)
           match (Net.accept(listener))
             | Err(_) -> ()
             | Ok(conn) ->
