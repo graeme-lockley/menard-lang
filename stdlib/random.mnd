@@ -3,7 +3,7 @@
 ; Not for cryptography.
 ; @module std/random
 ; @stable
-import std/int
+import std/int as Int
 import std/list
 
 ; A SplitMix64 cursor: four little-endian 16-bit unsigned limbs in Ref cells.
@@ -24,8 +24,8 @@ let low-limb(n: Int) -> Int {
 
 ; A fresh handle for the signed 63-bit seed n, sign-extended to 64 bits.
 ; @test int(seed(0)) => -1076267828525472041
-; @test int(seed(1)) => (from-str("-3997763847254364576") ?? 0)
-; @test int(seed(42)) => (from-str("-2383643270477138102") ?? 0)
+; @test int(seed(1)) => (Int.from-str("-3997763847254364576") ?? 0)
+; @test int(seed(42)) => (Int.from-str("-2383643270477138102") ?? 0)
 pub let seed(n: Int) -> Random {
   let a0 = low-limb(n)
   let q1 = (n - a0) / 65536
@@ -137,8 +137,8 @@ let draw-mod(rng: Random, width: Int) -> Int {
 
 ; The next signed 63-bit integer draw, in [-2^62, 2^62 - 1].
 ; @test int(seed(0)) => -1076267828525472041
-; @test int(seed(1)) => (from-str("-3997763847254364576") ?? 0)
-; @test int(seed(42)) => (from-str("-2383643270477138102") ?? 0)
+; @test int(seed(1)) => (Int.from-str("-3997763847254364576") ?? 0)
+; @test int(seed(42)) => (Int.from-str("-2383643270477138102") ?? 0)
 pub let int(rng: Random) -> Int {
   let z = next-limbs(rng)
   int-of-z(z.1, z.2, z.3, z.4)
@@ -165,7 +165,7 @@ pub let float(rng: Random) -> Float {
   let z = next-limbs(rng)
   let w = shift-right-64(z.1, z.2, z.3, z.4, 11)
   let u = w.1 + w.2 * 65536 + w.3 * 4294967296 + w.4 * 281474976710656
-  f/(to-float(u), 9007199254740992.0)
+  f/(Int.to-float(u), 9007199254740992.0)
 }
 
 ; The next Bool, from bit 63 of z.

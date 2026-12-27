@@ -4,7 +4,7 @@
 ; @stable
 import std/console
 import std/fs
-import std/int
+import std/int as Int
 import std/io
 import std/list
 import std/path as Path
@@ -37,10 +37,10 @@ pub let default-seed() -> Int =
 
 ; The run seed: arg(0) parsed as an integer when present and valid, else
 ; default-seed. A future --seed flag supplies arg(0) through this slot.
-; @test if (arg-count() == 0) -> run-seed() == default-seed() | from-str(arg(0)) == Some(run-seed())
+; @test if (arg-count() == 0) -> run-seed() == default-seed() | Int.from-str(arg(0)) == Some(run-seed())
 pub let run-seed() -> Int =
   if (arg-count() == 0) -> default-seed() |
-  match (from-str(arg(0)))
+  match (Int.from-str(arg(0)))
     | Some(n) -> n
     | None -> default-seed()
 
