@@ -43,7 +43,6 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | concurrency | [2026-10-24 — Build F: defer, net, HTTP, OpenSSL, bounded mailboxes](#d-2026-10-24-build-f) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-11-04 — Security policy docs and seam list includes `sched` / `net` (OTH-05)](#d-2026-11-04-oth-05) |
-| stdlib | [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01) |
 
 ## Topic index
 
