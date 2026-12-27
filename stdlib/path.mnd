@@ -1,5 +1,5 @@
-; POSIX filesystem paths and URL-shaped strings. Pure Menard; no Windows rules.
-; Path is last so pipes work: `"/usr" |> join("bin")`.
+; POSIX-only filesystem paths and URL-shaped strings; Windows paths are out of
+; scope. Pure Menard. Path is last so pipes work: `"/usr" |> join("bin")`.
 ; @module std/path
 ; @stable
 import std/list

@@ -1422,7 +1422,7 @@ close operations are inert.
 | `std/io` | `@stable` | the host-seam standard streams and file reads/writes (§2.15) |
 | `std/fs` | `@stable` | path predicates and rename (§2.15 host-seam wrapper) |
 | `std/time` | `@stable` | clock and Menard calendar helpers (§2.15 host-seam wrapper) |
-| `std/path` | `@stable` | POSIX path and URL-shaped string helpers (Menard) |
+| `std/path` | `@stable` | POSIX-only path and URL-shaped string helpers (Menard); Windows paths are out of scope |
 | `std/json` | `@stable` | JSON encode/decode (Menard) |
 | `std/proc` | `@stable` | argv process spawning and exit-status helpers (§2.15 host-seam wrapper) |
 | `std/sys` | `@stable` | environment and process helpers (§2.15 host-seam wrapper) |

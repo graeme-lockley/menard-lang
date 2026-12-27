@@ -425,16 +425,23 @@ implied.
 
 `import std/path`
 
-POSIX path strings and URL-shaped strings. Pure Menard; path is last for pipes.
+POSIX-only path strings and URL-shaped strings; Windows paths are out of scope.
+Pure Menard; path is last for pipes.
 
-| Function | |
+| Name | |
 | --- | --- |
 | `is-absolute` / `is-relative` | Leading `/` or not. |
 | `join(segment, path)` | Join; absolute `segment` replaces `path`. |
 | `dirname` / `basename` / `extname` | Split components. |
 | `normalize` | Resolve `.` / `..` (no symlinks). |
 | `split` | Path segments as a list. |
-| `parse-url` / `build-url` | `scheme://host/path?query#fragment`. |
+| `Url` | `record Url { scheme, userinfo, host, path, query, fragment }`. |
+| `parse-url` / `build-url` | `scheme://[userinfo@]host/path?query#fragment`. The authority splits at its last `@`; host keeps `[IPv6]` brackets and any `:port`. Missing parts are `""`; `build-url` omits empty userinfo, query and fragment markers. |
+| `PercentPolicy` | `Component` leaves only RFC 3986 unreserved bytes (`A-Za-z0-9-._~`); `FullUrl` also leaves the reserved delimiters `:/?#[]@!$&'()*+,;=`. |
+| `percent-encode(policy, s)` | Byte-wise uppercase `%XX`; `%` and every byte >= 0x80 always encode. |
+| `percent-decode(policy, s)` | Total decode. Lowercase hex is accepted; malformed or truncated `%` stays literal. `FullUrl` decodes only escapes whose byte is not a reserved delimiter, so `%2F` stays `%2F`. |
+| `query-params(query)` | Ordered `List (Str * Str)` pairs. An optional leading `?` is allowed; split on `&`, empty pieces are skipped, each pair splits at its first `=` (no `=` gives `""`), `+` decodes to a space, and keys and values use `Component` percent-decoding. Empty input yields `[]`. |
+| `with-query(params, url)` | Replace the query, keeping any `#fragment`. Keys and values use `Component` encoding, pairs join with `&` and `=`; an empty list omits `?`. Scheme, authority and path are unchanged, and it is total without parsing a URL. |
 
 ## Json
 
