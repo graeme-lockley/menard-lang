@@ -238,6 +238,34 @@ describe("floats", () => {
     if (ninf.tag === "float") expect(ninf.value).toBe(-Infinity);
   });
 
+  test("nan and inf are accepted as declaration and projection names (LIB-01)", () => {
+    const decl = "pub let nan() -> Float = nan\npub let inf() -> Float = inf\nlet read(x: T) -> Float = x.nan\nlet read-inf(x: T) -> Float = x.inf\n";
+    const parsed = readAll(decl);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) expect(parsed.forms.length).toBe(4);
+
+    for (const field of ["nan", "inf"]) {
+      const a = mustRead(`x.${field}`);
+      expect(a.tag).toBe("list");
+      if (a.tag !== "list") continue;
+      expect(a.elems[0]?.tag).toBe("sym");
+      if (a.elems[0]?.tag === "sym") {
+        expect(new TextDecoder().decode(a.elems[0].name)).toBe("project");
+      }
+      expect(a.elems[2]?.tag).toBe("sym");
+      if (a.elems[2]?.tag === "sym") {
+        expect(new TextDecoder().decode(a.elems[2].name)).toBe(field);
+      }
+    }
+
+    const nan = mustRead("nan");
+    expect(nan.tag).toBe("float");
+    if (nan.tag === "float") expect(Number.isNaN(nan.value)).toBe(true);
+    const inf = mustRead("inf");
+    expect(inf.tag).toBe("float");
+    if (inf.tag === "float") expect(inf.value).toBe(Infinity);
+  });
+
   test("f< / f<= / f> / f>= are single idents (LANG-03)", () => {
     for (const name of ["f<", "f<=", "f>", "f>="]) {
       const a = mustRead(`${name}(1.0, 2.0)`);

@@ -180,10 +180,15 @@ class P {
     return { ok: true, ast: paren(names, join(open.span, close.span)) };
   }
 
+  /** `nan`/`inf` lex as float literals; accept them only in name positions. */
+  isNameTok(t: Tok): boolean {
+    return t.kind === "ident" || (t.kind === "float" && (t.text === "nan" || t.text === "inf"));
+  }
+
   parseExtern(): R {
     const kw = this.toks[this.i++]!;
     const name = this.cur();
-    if (name.kind !== "ident") return this.err(name, "expected an extern name");
+    if (!this.isNameTok(name)) return this.err(name, "expected an extern name");
     this.i++;
     const tparams = this.parseTParamsOpt();
     if (!tparams.ok) return tparams;
@@ -202,7 +207,7 @@ class P {
   parseRuntime(): R {
     const kw = this.toks[this.i++]!;
     const name = this.cur();
-    if (name.kind !== "ident") return this.err(name, "expected a runtime name");
+    if (!this.isNameTok(name)) return this.err(name, "expected a runtime name");
     this.i++;
     const tparams = this.parseTParamsOpt();
     if (!tparams.ok) return tparams;
@@ -221,7 +226,7 @@ class P {
   parseAlias(): R {
     const kw = this.toks[this.i++]!;
     const name = this.cur();
-    if (name.kind !== "ident") return this.err(name, "expected an alias name");
+    if (!this.isNameTok(name)) return this.err(name, "expected an alias name");
     this.i++;
     if (!this.eat("=")) return this.err(this.cur(), "expected =");
     const ty = this.parseType();
@@ -308,8 +313,8 @@ class P {
       };
     }
     const name = this.cur();
-    if (name.kind !== "ident" && name.kind !== "kw") return this.err(name, "expected a name");
     if (name.kind === "kw") return this.err(name, "expected a name");
+    if (!this.isNameTok(name)) return this.err(name, "expected a name");
     this.i++;
     const tparams = this.parseTParamsOpt();
     if (!tparams.ok) return tparams;
@@ -462,7 +467,7 @@ class P {
   parseNameWithParams(upper: boolean): R {
     void upper;
     const name = this.cur();
-    if (name.kind !== "ident") return this.err(name, "expected a name");
+    if (!this.isNameTok(name)) return this.err(name, "expected a name");
     this.i++;
     const tp = this.parseTParamsOpt();
     if (!tp.ok) return tp;
@@ -677,7 +682,7 @@ class P {
   parseProject(target: Ast): R {
     const dot = this.toks[this.i++]!;
     const field = this.cur();
-    if (field.kind === "ident") {
+    if (this.isNameTok(field)) {
       this.i++;
       return {
         ok: true,

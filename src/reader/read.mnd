@@ -920,7 +920,7 @@ let parse-project(ps: Ps, target: Ast) -> Result Ast ParseError {
   let dot = peek(ps)
   advance(ps)
   let field = peek(ps)
-  if (field.kind == "ident") -> parse-project-field(ps, target, dot, field) | if (field.kind == "int") -> parse-project-index(ps, target, dot, field) | perr(field, "expected a field name or tuple index")
+  if (is-name-tok(field)) -> parse-project-field(ps, target, dot, field) | if (field.kind == "int") -> parse-project-index(ps, target, dot, field) | perr(field, "expected a field name or tuple index")
 }
 
 ; The name after the dot is the field or the export.
@@ -1955,9 +1955,13 @@ let parse-tparam(ps: Ps) -> Result Ast ParseError {
   }
 }
 
+; `nan`/`inf` lex as float literals; accept them only in name positions.
+let is-name-tok(t: Tok) -> Bool =
+  t.kind == "ident" || t.kind == "float" && (t.text == "nan" || t.text == "inf")
+
 let parse-name(ps: Ps) -> Result Ast ParseError {
   let name = peek(ps)
-  if (name.kind != "ident") -> perr(name, "expected a name") |
+  if (not(is-name-tok(name))) -> perr(name, "expected a name") |
   {
     advance(ps)
     match (parse-tparams-opt(ps))
@@ -2052,7 +2056,7 @@ let parse-let-tuple-expr(ps: Ps, kw: Tok, pat: Ast) -> Result Ast ParseError =
 
 let parse-let-named(ps: Ps, kw: Tok, indent: Int) -> Result Ast ParseError {
   let name = peek(ps)
-  if (name.kind != "ident") -> perr(name, "expected a name") |
+  if (not(is-name-tok(name))) -> perr(name, "expected a name") |
   {
     advance(ps)
     match (parse-tparams-opt(ps))
@@ -2207,7 +2211,7 @@ let parse-extern(ps: Ps) -> Result Ast ParseError {
   let kw = peek(ps)
   advance(ps)
   let name = peek(ps)
-  if (name.kind != "ident") -> perr(name, "expected an extern name") |
+  if (not(is-name-tok(name))) -> perr(name, "expected an extern name") |
   {
     advance(ps)
     match (parse-tparams-opt(ps))
@@ -2229,7 +2233,7 @@ let parse-runtime(ps: Ps) -> Result Ast ParseError {
   let kw = peek(ps)
   advance(ps)
   let name = peek(ps)
-  if (name.kind != "ident") -> perr(name, "expected a runtime name") |
+  if (not(is-name-tok(name))) -> perr(name, "expected a runtime name") |
   {
     advance(ps)
     match (parse-tparams-opt(ps))
@@ -2254,7 +2258,7 @@ let parse-alias(ps: Ps) -> Result Ast ParseError {
   let kw = peek(ps)
   advance(ps)
   let name = peek(ps)
-  if (name.kind != "ident") -> perr(name, "expected an alias name") |
+  if (not(is-name-tok(name))) -> perr(name, "expected an alias name") |
   {
     advance(ps)
     match (eat(ps, "="))
