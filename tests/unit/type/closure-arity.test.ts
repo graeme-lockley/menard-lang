@@ -224,6 +224,36 @@ let main() -> Int =
     }
   });
 
+  test("a nine-parameter lambda passed for an expected function type reports once", () => {
+    const src = `let apply(g: (Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Int) -> Int =
+  g(1, 2, 3, 4, 5, 6, 7, 8, 9)
+let main() -> Int =
+  apply(fn (a, b, c, d, e, f2, g, h, i) = a)
+`;
+    const diags = diagnose(src);
+    const ds = diags.filter((d) => d.code === CODE);
+    expect(ds).toHaveLength(2);
+    expect(diags.some((d) => d.code === "E_TYPE_ARITY")).toBe(false);
+    const callArg = src.indexOf("9)\nlet main");
+    const ninthParam = src.indexOf("i)");
+    expect(ds[0]!.span).toEqual({ start: callArg, end: callArg + 1 });
+    expect(ds[1]!.span).toEqual({ start: ninthParam, end: ninthParam + 1 });
+  });
+
+  test("an inline nine-parameter lambda head reports the parameter before the argument", () => {
+    const src = `let main() -> Int =
+  (fn (a, b, c, d, e, f2, g, h, i) = a)(1, 2, 3, 4, 5, 6, 7, 8, 9)
+`;
+    const diags = diagnose(src);
+    const ds = diags.filter((d) => d.code === CODE);
+    expect(ds).toHaveLength(2);
+    expect(diags.some((d) => d.code === "E_TYPE_ARITY")).toBe(false);
+    const ninthParam = src.indexOf("i)");
+    const ninthArg = src.lastIndexOf("9)");
+    expect(ds[0]!.span).toEqual({ start: ninthParam, end: ninthParam + 1 });
+    expect(ds[1]!.span).toEqual({ start: ninthArg, end: ninthArg + 1 });
+  });
+
   test("a closure arity call still infers arguments for downstream errors", () => {
     const src = `let main() -> Int {
   let f = fn (a: Str, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a

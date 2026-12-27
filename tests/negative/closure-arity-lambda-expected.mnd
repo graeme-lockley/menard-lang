@@ -1,0 +1,5 @@
+; LANG-08: a nine-parameter lambda passed where a function type is expected.
+let apply(g: (Int, Int, Int, Int, Int, Int, Int, Int, Int) -> Int) -> Int =
+  g(1, 2, 3, 4, 5, 6, 7, 8, 9)
+let main() -> Int =
+  apply(fn (a, b, c, d, e, f2, g, h, i) = a)

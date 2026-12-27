@@ -1699,7 +1699,6 @@ let rev-types(xs: List Type, acc: List Type) -> List Type =
 let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, expected-params: List Type, expected-ret: Maybe Type) -> Type {
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
-  closure-param-check(env, pelems)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
   let prev-loop = deref(env.loop-bindings)
   let prev-ret = deref(env.ret-type)
@@ -1741,7 +1740,11 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, e
 
 let infer-lambda(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (lambda-parts(elems))
-    | Some(parts) -> infer-lambda-with(env, parts, local, [], None)
+    | Some(parts) ->
+      {
+        closure-param-check(env, lambda-param-elems(parts.params))
+        infer-lambda-with(env, parts, local, [], None)
+      }
     | None ->
       {
         err!(env, "E_TYPE_FN", "fn requires params and body", sp)
@@ -2225,8 +2228,38 @@ let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, loca
         | p :: prest -> infer-app-args-against(env, rest, prest, local, infer-app-arg(env, a, Some(p), local) :: acc)
         | [] -> infer-app-args-against(env, rest, [], local, infer-app-arg(env, a, None, local) :: acc)
 
-let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme, suppress-arity: Bool) -> Type {
+let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Bool =
+  match (sym-str(head))
+    | Some(n) ->
+      if (Map.has(n, local)) -> false |
+      match (ctor-get(env, n))
+        | Some(_) -> true
+        | None -> is-direct-fn(env, n)
+    | None ->
+      match (head)
+        | ParenNode(SymNode("project", _) :: SymNode(aname, _) :: SymNode(fname, _) :: _, _) ->
+          if (Map.has(aname, local)) -> false |
+          {
+            let prefixed = String.concat("__import_", aname, "_", fname)
+            match (ctor-get(env, prefixed))
+              | Some(_) -> true
+              | None -> is-direct-fn(env, prefixed)
+          }
+        | _ -> false
+
+let closure-arity-exceeds(env: TypeEnv, head: Ast, args: List Ast, local: Map Str Scheme) -> Bool =
+  if (length(args) <= 8) -> false |
+  if (head-exempt-from-closure-arity(env, head, local)) -> false |
+  {
+    match (nth-ast(args, 8))
+      | Some(a) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(a), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
+      | None -> ()
+    true
+  }
+
+let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type {
   let callee = apply-subst(env, infer(env, head, local))
+  let suppress-arity = closure-arity-exceeds(env, head, args, local)
   match (callee)
     | TFn(ps, ret) ->
       {
@@ -2285,46 +2318,14 @@ let infer-nullary-call(env: TypeEnv, name: Str, sp: Span) -> Type {
   instantiate-nullary-or-fresh(env, name)
 }
 
-let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Bool =
-  match (sym-str(head))
-    | Some(n) ->
-      if (Map.has(n, local)) -> false |
-      match (ctor-get(env, n))
-        | Some(_) -> true
-        | None -> is-direct-fn(env, n)
-    | None ->
-      match (head)
-        | ParenNode(SymNode("project", _) :: SymNode(aname, _) :: SymNode(fname, _) :: _, _) ->
-          if (Map.has(aname, local)) -> false |
-          {
-            let prefixed = String.concat("__import_", aname, "_", fname)
-            match (ctor-get(env, prefixed))
-              | Some(_) -> true
-              | None -> is-direct-fn(env, prefixed)
-          }
-        | _ -> false
-
-let closure-arity-exceeds(env: TypeEnv, head: Ast, args: List Ast, local: Map Str Scheme) -> Bool =
-  if (length(args) <= 8) -> false |
-  if (head-exempt-from-closure-arity(env, head, local)) -> false |
-  {
-    match (nth-ast(args, 8))
-      | Some(a) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(a), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
-      | None -> ()
-    true
-  }
-
 let infer-app-dispatch(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   if (is-sym(head, "print") || is-sym(head, "println")) -> infer-print-args(env, args, local, sp) |
-  {
-    let suppress = closure-arity-exceeds(env, head, args, local)
-    match (args)
-      | [] ->
-        match (nullary-ctor-name(env, head, local))
-          | Some(n) -> infer-nullary-call(env, n, sp)
-          | None -> infer-app-core(env, head, args, sp, local, suppress)
-      | _ -> infer-app-core(env, head, args, sp, local, suppress)
-  }
+  match (args)
+    | [] ->
+      match (nullary-ctor-name(env, head, local))
+        | Some(n) -> infer-nullary-call(env, n, sp)
+        | None -> infer-app-core(env, head, args, sp, local)
+    | _ -> infer-app-core(env, head, args, sp, local)
 
 let infer-app(env: TypeEnv, elems: List Ast, sp: Span, local: Map Str Scheme) -> Type =
   match (elems)
