@@ -1,0 +1,285 @@
+; CONC-15: task record, execution resource, wait cell and scope lifetime.
+import std/list as List
+import std/sched as Sched
+import std/string as String
+import std/task as Task
+
+let spawn-in[a](scope: Ref (List Int), thunk: () -> a) -> Task.Task a {
+  let t = Task.spawn(thunk)
+  let n = Task.id(t)
+  let tail = deref(scope)
+  set!(scope, n :: tail)
+  t
+}
+
+let unwrap(r: Result Int (Task.Cancelled)) -> Int =
+  match (r)
+    | Ok(n) -> n
+    | Err(_) -> -1
+
+let wait-ref(r: Ref Int, want: Int) -> Unit {
+  loop ()
+    if (deref(r) >= want) -> () |
+    {
+      Task.yield()
+      recur()
+    }
+}
+
+let yield-n(n: Int) -> Unit {
+  loop (i = 0)
+    if (i >= n) -> () |
+    {
+      Task.yield()
+      recur(i + 1)
+    }
+}
+
+let case1() -> Unit {
+  let t = Task.spawn(fn () = 41)
+  let first = unwrap(Task.join(t))
+  let second = unwrap(Task.join(t))
+  let before = Sched.status(Task.id(t))
+  Task.release(t)
+  let after = Sched.status(Task.id(t))
+  Task.release(t)
+  let again = Sched.status(Task.id(t))
+  println(String.concat("case1:", String.from-int(first), ":", String.from-int(second), ":", String.from-int(before), ":", String.from-int(after), ":", String.from-int(again)))
+}
+
+let gate-result(gate: Int) -> Int {
+  match (Sched.wait(gate))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  9
+}
+
+let joiner-report(target: Task.Task Int) -> Int {
+  match (Task.join(target))
+    | Ok(n) -> n
+    | Err(_) -> -1
+}
+
+let case2() -> Unit {
+  let gate = Sched.wait-new()
+  let started = ref(0)
+  let target =
+    Task.spawn(
+      fn () {
+        set!(started, 1)
+        gate-result(gate)
+      }
+    )
+  wait-ref(started, 1)
+  let j1 = Task.spawn(fn () = joiner-report(target))
+  let j2 = Task.spawn(fn () = joiner-report(target))
+  let j3 = Task.spawn(fn () = joiner-report(target))
+  yield-n(6)
+  Sched.notify(gate)
+  let a = unwrap(Task.join(j1))
+  let b = unwrap(Task.join(j2))
+  let c = unwrap(Task.join(j3))
+  let direct = unwrap(Task.join(target))
+  Sched.release-cell(gate)
+  Task.release(j1)
+  Task.release(j2)
+  Task.release(j3)
+  Task.release(target)
+  println(String.concat("case2:", String.from-int(a), ":", String.from-int(b), ":", String.from-int(c), ":", String.from-int(direct)))
+}
+
+let quick-result(gate: Int) -> Int {
+  match (Sched.wait(gate))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  11
+}
+
+let case3() -> Unit {
+  let gate = Sched.wait-new()
+  let started = ref(0)
+  let slower =
+    Task.spawn(
+      fn () {
+        set!(started, 1)
+        quick-result(gate)
+      }
+    )
+  wait-ref(started, 1)
+  let timed-out =
+    match (Task.join-timeout(slower, 1))
+      | Err(_) -> 1
+      | Ok(_) -> 0
+  Sched.notify(gate)
+  let value = unwrap(Task.join(slower))
+  let before-release = Sched.status(Task.id(slower))
+  Task.release(slower)
+  let after-release = Sched.status(Task.id(slower))
+  Sched.release-cell(gate)
+  let cancel-gate = Sched.wait-new()
+  let cancel-started = ref(0)
+  let cancelled =
+    Task.spawn(
+      fn () {
+        set!(cancel-started, 1)
+        quick-result(cancel-gate)
+      }
+    )
+  wait-ref(cancel-started, 1)
+  Task.yield()
+  Task.cancel(cancelled)
+  let first = unwrap(Task.join(cancelled))
+  let second = unwrap(Task.join(cancelled))
+  let status-before = Sched.status(Task.id(cancelled))
+  Task.release(cancelled)
+  let status-after = Sched.status(Task.id(cancelled))
+  Sched.release-cell(cancel-gate)
+  println(String.concat("case3:", String.from-int(timed-out), ":", String.from-int(value), ":", String.from-int(before-release), ":", String.from-int(after-release), ":", String.from-int(first), ":", String.from-int(second), ":", String.from-int(status-before), ":", String.from-int(status-after)))
+}
+
+let park-forever(cell: Int, started: Ref Int) -> Int {
+  set!(started, 1)
+  match (Sched.wait(cell))
+    | Ok(_) -> 1
+    | Err(_) -> 2
+}
+
+let case4() -> Unit {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let done = Task.spawn(fn () = 3)
+  Task.join(done)
+  Task.release(done)
+  Task.release(done)
+  let done-retired =
+    if (Sched.status(Task.id(done)) == -1 && Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec) -> 1 | 0
+  let cell = Sched.wait-new()
+  let started = ref(0)
+  let live = Task.spawn(fn () = park-forever(cell, started))
+  wait-ref(started, 1)
+  Task.yield()
+  Task.release(live)
+  Task.yield()
+  let live-retired =
+    if (Sched.status(Task.id(live)) == -1 && Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec) -> 1 | 0
+  Sched.release-cell(cell)
+  println(String.concat("case4:", String.from-int(done-retired), ":", String.from-int(live-retired)))
+}
+
+let slow-child(saw: Ref Int) -> Int {
+  defer set!(saw, 1)
+  match (Task.sleep-ms(1000))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  99
+}
+
+let case5() -> Unit {
+  let scope = ref([])
+  let done = spawn-in(scope, fn () = 5)
+  let joined =
+    match (Task.join(done))
+      | Ok(5) -> 1
+      | _ -> 0
+  let gate = Sched.wait-new()
+  let started = ref(0)
+  let live = spawn-in(scope, fn () = park-forever(gate, started))
+  wait-ref(started, 1)
+  Task.yield()
+  Task.prune(scope)
+  let kept-live = List.length(deref(scope))
+  let done-status = Sched.status(Task.id(done))
+  Task.cancel(live)
+  let live-cancelled = unwrap(Task.join(live))
+  Task.prune(scope)
+  let left = List.length(deref(scope))
+  let live-status = Sched.status(Task.id(live))
+  Sched.release-cell(gate)
+  let saw = ref(0)
+  let child-id = ref(0)
+  let saved =
+    Task.scope(
+      fn (s) {
+        let slow = spawn-in(s, fn () = slow-child(saw))
+        set!(child-id, Task.id(slow))
+        Task.yield()
+        s
+      }
+    )
+  let scope-len = List.length(deref(saved))
+  let exit-status = Sched.status(deref(child-id))
+  println(String.concat("case5:", String.from-int(joined), ":", String.from-int(kept-live), ":", String.from-int(done-status), ":", String.from-int(live-cancelled), ":", String.from-int(left), ":", String.from-int(live-status), ":", String.from-int(deref(saw)), ":", String.from-int(scope-len), ":", String.from-int(exit-status)))
+}
+
+let timed-child() -> Int {
+  match (Task.sleep-ms(50))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  9
+}
+
+let batch-step(i: Int, scope: Ref (List Int)) -> Unit {
+  let t = Task.spawn(fn () = i)
+  Task.join(t)
+  Task.release(t)
+  let sleeper =
+    Task.spawn(
+      fn () {
+        match (Task.sleep-ms(1))
+          | Ok(_) -> ()
+          | Err(_) -> ()
+        i
+      }
+    )
+  Task.join(sleeper)
+  Task.release(sleeper)
+  let child = spawn-in(scope, fn () = i + 1)
+  Task.join(child)
+  Task.prune(scope)
+  let cell = Sched.wait-new()
+  Sched.notify(cell)
+  match (Sched.wait(cell))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  Sched.release-cell(cell)
+  let slow = Task.spawn(fn () = timed-child())
+  match (Task.join-timeout(slow, 1))
+    | _ -> ()
+  Task.cancel(slow)
+  Task.join(slow)
+  Task.release(slow)
+}
+
+let case6() -> Unit {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let base-cells = Sched.count-cells()
+  let base-timers = Sched.count-timers()
+  let scope = ref([])
+  loop (i = 0)
+    if (i >= 12) -> () |
+    {
+      batch-step(i, scope)
+      recur(i + 1)
+    }
+  Task.yield()
+  let same-tasks =
+    if (Sched.count-live-tasks() == base-tasks) -> 1 | 0
+  let same-exec =
+    if (Sched.count-exec() == base-exec) -> 1 | 0
+  let same-cells =
+    if (Sched.count-cells() == base-cells) -> 1 | 0
+  let same-timers =
+    if (Sched.count-timers() == base-timers) -> 1 | 0
+  println(String.concat("case6:", String.from-int(same-tasks), ":", String.from-int(same-exec), ":", String.from-int(same-cells), ":", String.from-int(same-timers)))
+}
+
+let main() -> Int {
+  case1()
+  case2()
+  case3()
+  case4()
+  case5()
+  case6()
+  0
+}

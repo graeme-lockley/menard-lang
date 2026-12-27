@@ -418,6 +418,16 @@ let handle-conn(conn: Int, deadline: Int, limits: Limits, handler: (Request) -> 
                   }
 }
 
+; Local spawn-in avoids the cross-module generic spawn-in rooting edge under
+; MENARD_GC_STRESS (same shape as Task.spawn-in, monomorphised here).
+let spawn-handler(scope: Task.Scope, conn: Int, deadline: Int, limits: Limits, handler: (Request) -> Response) -> Unit {
+  let t = Task.spawn(fn () = handle-conn(conn, deadline, limits, handler))
+  let n = Task.id(t)
+  let tail = deref(scope)
+  set!(scope, n :: tail)
+  ()
+}
+
 ; Accept loop on an already-listening fd (caller owns close). Native only.
 ; @test-native
 pub let serve-on(listener: Int, conn-ms: Int, limits: Limits, handler: (Request) -> Response) -> Result Unit HttpError {
@@ -431,7 +441,7 @@ pub let serve-on(listener: Int, conn-ms: Int, limits: Limits, handler: (Request)
             | Ok(conn) ->
               {
                 let deadline = Sched.mono-ms() + conn-ms
-                Task.spawn-in(scope, fn () = handle-conn(conn, deadline, limits, handler))
+                spawn-handler(scope, conn, deadline, limits, handler)
                 recur()
               }
         }

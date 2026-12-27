@@ -1,0 +1,114 @@
+; CONC-15: released execution state (captured closures + fiber stacks) and
+; scheduler records/cells stay bounded across batches while results remain
+; joinable. Run under MENARD_GC_STRESS, MENARD_HEAP_VERIFY and MENARD_GC_TRACE.
+import std/list as List
+import std/sched as Sched
+import std/string as String
+import std/string-buffer as Buf
+import std/task as Task
+
+let fill-buf(n: Int) -> Str {
+  let sb = Buf.new()
+  loop (i = 0)
+    if (i == n) -> Buf.take-str!(sb) |
+    {
+      Buf.append-byte!(sb, 97)
+      recur(i + 1)
+    }
+}
+
+let spawn-in[a](scope: Ref (List Int), thunk: () -> a) -> Task.Task a {
+  let t = Task.spawn(thunk)
+  let n = Task.id(t)
+  let tail = deref(scope)
+  set!(scope, n :: tail)
+  t
+}
+
+let unwrap(r: Result Int (Task.Cancelled)) -> Int =
+  match (r)
+    | Ok(n) -> n
+    | Err(_) -> -1
+
+let captured-job(captured: Str, i: Int) -> Int {
+  let local = fill-buf(65536 + i)
+  String.length(captured) + String.length(local)
+}
+
+let make-job(i: Int) -> Task.Task Int {
+  let captured = fill-buf(32768 + i)
+  Task.spawn(fn () = captured-job(captured, i))
+}
+
+let batch-step(i: Int) -> Unit {
+  let t = Task.spawn(fn () = i)
+  Task.join(t)
+  Task.release(t)
+  let sleeper =
+    Task.spawn(
+      fn () {
+        match (Task.sleep-ms(1))
+          | Ok(_) -> ()
+          | Err(_) -> ()
+        i
+      }
+    )
+  Task.join(sleeper)
+  Task.release(sleeper)
+  Task.scope(
+    fn (scope) {
+      let child = spawn-in(scope, fn () = i + 1)
+      Task.join(child)
+      scope
+    }
+  )
+  let cell = Sched.wait-new()
+  Sched.notify(cell)
+  match (Sched.wait(cell))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  Sched.release-cell(cell)
+}
+
+let main() -> Int {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let base-cells = Sched.count-cells()
+  let base-timers = Sched.count-timers()
+  let kept = ref([])
+  let sum =
+    loop (i = 0, acc = 0)
+      if (i >= 16) -> acc |
+      {
+        let t = make-job(i)
+        let v = unwrap(Task.join(t))
+        set!(kept, t :: deref(kept))
+        recur(i + 1, acc + v)
+      }
+  let second-join = List.fold(fn (acc, t) = acc + unwrap(Task.join(t)), 0, deref(kept))
+  let live-extra = Sched.count-live-tasks() - base-tasks
+  let joinable-ok =
+    if (sum == 1573104 && second-join == sum && live-extra == 16 && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells + 16) -> 1 | 0
+  List.for-each(fn (t) = Task.release(t), deref(kept))
+  Task.yield()
+  let released-ok =
+    if (Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells) -> 1 | 0
+  loop (i = 0)
+    if (i >= 24) -> () |
+    {
+      batch-step(i)
+      recur(i + 1)
+    }
+  Task.yield()
+  let same-tasks =
+    if (Sched.count-live-tasks() == base-tasks) -> 1 | 0
+  let same-exec =
+    if (Sched.count-exec() == base-exec) -> 1 | 0
+  let same-cells =
+    if (Sched.count-cells() == base-cells) -> 1 | 0
+  let same-timers =
+    if (Sched.count-timers() == base-timers) -> 1 | 0
+  println(String.concat("joinable:", String.from-int(joinable-ok), ":", String.from-int(released-ok)))
+  println(String.concat("batches:", String.from-int(same-tasks), ":", String.from-int(same-exec), ":", String.from-int(same-cells), ":", String.from-int(same-timers)))
+  0
+}

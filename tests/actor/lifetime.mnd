@@ -1,0 +1,167 @@
+; CONC-15: mailbox close and actor finish release wait cells; counts stay at baseline.
+import std/actor as Actor
+import std/list as List
+import std/sched as Sched
+import std/task as Task
+
+let bump(r: Ref Int) -> Unit =
+  set!(r, deref(r) + 1)
+
+let spawn-in[a](scope: Ref (List Int), thunk: () -> a) -> Task.Task a {
+  let t = Task.spawn(thunk)
+  let n = Task.id(t)
+  let tail = deref(scope)
+  set!(scope, n :: tail)
+  t
+}
+
+let await-count(r: Ref Int, want: Int) -> Unit {
+  loop ()
+    if (deref(r) >= want) -> () |
+    {
+      Task.yield()
+      recur()
+    }
+}
+
+let yield-n(n: Int) -> Unit {
+  loop (i = 0)
+    if (i >= n) -> () |
+    {
+      Task.yield()
+      recur(i + 1)
+    }
+}
+
+let recv-counted(mb: Actor.Mailbox Int, ready: Ref Int, dead: Ref Int, other: Ref Int) -> Int {
+  bump(ready)
+  match (Actor.receive(mb))
+    | Err(Actor.ActorDead) ->
+      {
+        bump(dead)
+        1
+      }
+    | Err(_) ->
+      {
+        bump(other)
+        0
+      }
+    | Ok(_) ->
+      {
+        bump(other)
+        0
+      }
+}
+
+let close-round() -> Int {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let base-cells = Sched.count-cells()
+  let scope = ref([])
+  let handles = ref([])
+  let mb = Actor.mailbox-new-bounded(1)
+  let ready = ref(0)
+  let dead = ref(0)
+  let other = ref(0)
+  loop (i = 0)
+    if (i >= 8) -> () |
+    {
+      let t = spawn-in(scope, fn () = recv-counted(mb, ready, dead, other))
+      set!(handles, t :: deref(handles))
+      recur(i + 1)
+    }
+  await-count(ready, 8)
+  yield-n(8)
+  let parked-extra = Sched.count-cells() - base-cells
+  Actor.close(mb)
+  Actor.close(mb)
+  List.for-each(
+    fn (t) {
+      match (Task.join(t))
+        | Ok(_) -> ()
+        | Err(_) -> bump(other)
+    },
+    deref(handles)
+  )
+  let after-join-cells = Sched.count-cells()
+  let after-join-tasks = Sched.count-live-tasks()
+  Task.prune(scope)
+  yield-n(2)
+  let kept = List.length(deref(scope))
+  let ok =
+    if (parked-extra >= 2 && deref(dead) == 8 && deref(other) == 0 && after-join-cells == base-cells + 8 && after-join-tasks == base-tasks + 8 && kept == 0 && Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells) -> 1 | 0
+  ok
+}
+
+let finish-round() -> Int {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let base-cells = Sched.count-cells()
+  let ready = ref(0)
+  let handled = ref(0)
+  let pid =
+    Actor.spawn(
+      fn (mb) {
+        set!(ready, 1)
+        loop (n = 0)
+          if (n >= 4) -> () |
+          {
+            match (Actor.receive(mb))
+              | Ok(_) ->
+                {
+                  bump(handled)
+                  recur(n + 1)
+                }
+              | Err(_) -> ()
+          }
+      }
+    )
+  await-count(ready, 1)
+  loop (i = 0)
+    if (i >= 4) -> () |
+    {
+      match (Actor.cast(pid, i))
+        | Ok(_) -> ()
+        | Err(_) -> bump(handled)
+      recur(i + 1)
+    }
+  await-count(handled, 4)
+  match (Actor.join(pid))
+    | Ok(_) -> ()
+    | Err(_) -> ()
+  let after-finish-cells = Sched.count-cells()
+  let after-finish-tasks = Sched.count-live-tasks()
+  Sched.release(Actor.id(pid))
+  yield-n(2)
+  let handled-count = deref(handled)
+  let ok =
+    if (after-finish-cells == base-cells + 1 && after-finish-tasks == base-tasks + 1 && handled-count == 4 && Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells) -> 1 | 0
+  ok
+}
+
+let main() -> Int {
+  let base-tasks = Sched.count-live-tasks()
+  let base-exec = Sched.count-exec()
+  let base-cells = Sched.count-cells()
+  let close-ok =
+    loop (i = 0, acc = 1)
+      if (i >= 8) -> acc |
+      recur(
+        i + 1,
+        if (close-round() == 1) -> acc | 0
+      )
+  let finish-ok =
+    loop (i = 0, acc = 1)
+      if (i >= 8) -> acc |
+      recur(
+        i + 1,
+        if (finish-round() == 1) -> acc | 0
+      )
+  yield-n(2)
+  let final =
+    if (Sched.count-live-tasks() == base-tasks && Sched.count-exec() == base-exec && Sched.count-cells() == base-cells) -> 1 | 0
+  println(close-ok)
+  println(finish-ok)
+  println(final)
+  0
+}

@@ -982,7 +982,7 @@ export function taskJoin(id: bigint, host: Host): Value {
         pump(host);
         continue;
       }
-      if (target.status === "runnable" || target.stack !== null || target.thunk) {
+      if (target.status === "runnable") {
         enqueue(target);
         pump(host);
         continue;

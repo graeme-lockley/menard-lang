@@ -1410,7 +1410,9 @@ MnWord mn_task_cancel(MnWord id_tagged) {
   }
 
   finish_task(t, MN_TASK_CANCELLED, MN_UNIT);
-  if (is_terminal(t) && !t->started) {
+  if (is_terminal(t)) {
+    /* The fiber has already swapped back (or never started), so its stack,
+     * shadow stack, closure and defers can be released immediately. */
     release_exec(t);
     maybe_retire_task(t);
   }
