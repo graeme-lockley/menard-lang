@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import { checkLinks, fences, section, stripFences } from "./harness.ts";
 
 const root = join(import.meta.dir, "..", "..");
@@ -143,21 +148,33 @@ describe("CONTRIBUTING", () => {
   });
 
   test("every command in CONTRIBUTING resolves to a live Makefile target, CLI mode or CI step", () => {
-    const commands: string[] = [];
+    const commands: { command: string; cwd: string }[] = [];
 
     for (const fence of fences(contributing)) {
       if (fence.lang !== "bash") continue;
+      let cwd = root;
       for (const raw of fence.body.split("\n")) {
         const line = raw.trim();
         if (line === "" || line.startsWith("#")) continue;
-        commands.push(line);
+        for (const segment of line.split("&&")) {
+          const part = segment.trim();
+          if (part === "") continue;
+          if (part.startsWith("cd ")) {
+            const target = part.slice(3).trim().replace(/^["']|["']$/g, "");
+            cwd = resolve(cwd, target);
+            expect(existsSync(cwd)).toBe(true);
+            expect(statSync(cwd).isDirectory()).toBe(true);
+            continue;
+          }
+          commands.push({ command: part, cwd });
+        }
       }
     }
 
     const matrixSection = section(contributing, "## Test matrix");
     for (const line of matrixSection.split("\n")) {
       const match = line.match(/^\|\s*`([^`]+)`\s*\|/);
-      if (match) commands.push(match[1]!);
+      if (match) commands.push({ command: match[1]!, cwd: root });
     }
 
     for (const token of backticked(stripFences(contributing))) {
@@ -166,7 +183,7 @@ describe("CONTRIBUTING", () => {
           token,
         )
       ) {
-        commands.push(token);
+        commands.push({ command: token, cwd: root });
       }
     }
     expect(commands.length).toBeGreaterThan(0);
@@ -209,15 +226,19 @@ describe("CONTRIBUTING", () => {
     );
 
     const unresolved: string[] = [];
-    const classify = (command: string): boolean => {
-      if (command === "cd host && bun install --frozen-lockfile") return true;
+    const classify = (command: string, cwd: string): boolean => {
+      if (command === "bun install --frozen-lockfile") {
+        return cwd === join(root, "host");
+      }
 
       const words = command.split(/\s+/);
       if (words[0] === "make") {
+        if (!existsSync(join(cwd, "Makefile"))) return false;
         const target = words[1] ?? defaultGoal![1]!;
         return targets.has(target);
       }
       if (words[0] === "./mn" || words[0] === "mn") {
+        if (words[0] === "./mn" && cwd !== root) return false;
         const mode = words[1] ?? "";
         return knownModes.has(mode);
       }
@@ -226,18 +247,22 @@ describe("CONTRIBUTING", () => {
         words[1] === "run" &&
         words[2] === "host/src/cli/menard.ts"
       ) {
+        if (!existsSync(resolve(cwd, "host/src/cli/menard.ts"))) return false;
         const mode = words[3] ?? "";
         if (!hostModes.has(mode)) return false;
         if (mode === "run" && words[4] === "src/tools/docs.mnd") {
-          return docsUsage!.includes(command);
+          return (
+            existsSync(resolve(cwd, "src/tools/docs.mnd")) &&
+            docsUsage!.includes(command)
+          );
         }
         return true;
       }
       return false;
     };
 
-    for (const command of commands) {
-      if (!classify(command)) unresolved.push(command);
+    for (const { command, cwd } of commands) {
+      if (!classify(command, cwd)) unresolved.push(command);
     }
     expect(unresolved).toEqual([]);
 

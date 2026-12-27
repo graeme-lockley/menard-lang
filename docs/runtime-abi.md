@@ -1,6 +1,6 @@
 # Runtime ABI (`mn_*`)
 
-Map: [docs/architecture.md](architecture.md).
+Map: [docs/architecture.md](architecture.md#runtime-invariants-stated-here-once).
 
 **Status:** informal inventory for Build A — enrich as the seam grows.  
 **Contracts:** Runtime ABI ≠ Platform API; Runtime ABI ≠ foreign C FFI ABI.

@@ -16,8 +16,8 @@ Menard has one language and three implementations:
   source, and it is the oracle that runs the compiler source during bootstrap.
 - **The compiler** in `src/` is Menard source. It compiles user programs and
   itself, lowering Menard through the front end and emitting LLVM bitcode.
-- **The runtime** in `runtime/src` is C. It implements the `mn_*` seam used by
-  emitted code and the TypeScript host.
+- **The runtime** in `runtime/src` is C. It implements the `mn_*` seam called
+  by emitted code and mirrored by the TypeScript host's builtins.
 
 The three are kept on one language: a language change moves both front ends and
 both evaluators together, per the success criteria in

@@ -24,7 +24,7 @@ Install the host dependencies and make sure the checked-in compiler builds
 from source. Nothing prebuilt is committed:
 
 ```bash
-cd host && bun install --frozen-lockfile
+cd host && bun install --frozen-lockfile && cd ..
 make
 make bootstrap
 ```
