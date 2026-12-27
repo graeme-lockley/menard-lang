@@ -1256,7 +1256,7 @@ extern mn_foo() -> Int
 ```menard
 runtime foo() -> Int
 ```
-- **Fix:** Move it into string, map, or string-buffer.
+- **Fix:** Move it into string, map, string-buffer, or float.
 - **Help:** "move the runtime form into an allowed stdlib module"
 - **Spec:** [menard-spec.md §2.7](menard-spec.md#27-modules-exports-and-foreign-functions)
 
@@ -1264,7 +1264,7 @@ runtime foo() -> Int
 {
   "code": "E_RUNTIME_MODULE",
   "severity": "error",
-  "message": "runtime is confined to stdlib string, map, and string-buffer",
+  "message": "runtime is confined to stdlib string, map, string-buffer, and float",
   "help": "move the runtime form into an allowed stdlib module",
   "path": "a.mnd",
   "span": {

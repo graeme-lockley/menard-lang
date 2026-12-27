@@ -624,6 +624,16 @@ let write-extern-decls!(m: BitSink, ma: Int) -> Unit {
   write-extern-decl!(m, func-type-idx-for-arity(3))
   ; LANG-10: mn_show_char (abs +141)
   write-extern-decl!(m, func-type-idx-for-arity(1))
+  ; LIB-01: float runtime intrinsics (abs +142 .. +150)
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
+  write-extern-decl!(m, func-type-idx-for-arity(1))
 }
 
 ; mn_char_to_str, mn_sb_clear, mn_apply_3..8, mn_task_*, mn_tcp_*, mn_tls_*
@@ -991,6 +1001,16 @@ let write-extern-vst-entries!(v: BitSink, num-strings: Int) -> Unit {
   write-record!(v, vst-code-entry, extern-tls-client-insecure-abs(num-strings) :: str-byte-ops("mn_tls_client_insecure"))
   write-record!(v, vst-code-entry, extern-tls-client-insecure-timeout-abs(num-strings) :: str-byte-ops("mn_tls_client_insecure_timeout"))
   write-record!(v, vst-code-entry, extern-show-char-abs(num-strings) :: str-byte-ops("mn_show_char"))
+  ; LIB-01: float runtime intrinsics (abs +142 .. +150)
+  write-record!(v, vst-code-entry, extern-float-parse-abs(num-strings) :: str-byte-ops("mn_float_parse"))
+  write-record!(v, vst-code-entry, extern-float-is-nan-abs(num-strings) :: str-byte-ops("mn_float_is_nan"))
+  write-record!(v, vst-code-entry, extern-float-is-infinite-abs(num-strings) :: str-byte-ops("mn_float_is_infinite"))
+  write-record!(v, vst-code-entry, extern-float-to-int-trunc-abs(num-strings) :: str-byte-ops("mn_float_to_int_trunc"))
+  write-record!(v, vst-code-entry, extern-float-sqrt-abs(num-strings) :: str-byte-ops("mn_float_sqrt"))
+  write-record!(v, vst-code-entry, extern-float-floor-abs(num-strings) :: str-byte-ops("mn_float_floor"))
+  write-record!(v, vst-code-entry, extern-float-ceil-abs(num-strings) :: str-byte-ops("mn_float_ceil"))
+  write-record!(v, vst-code-entry, extern-float-round-abs(num-strings) :: str-byte-ops("mn_float_round"))
+  write-record!(v, vst-code-entry, extern-float-trunc-abs(num-strings) :: str-byte-ops("mn_float_trunc"))
 }
 
 let lfunc-list-length(fs: List LFunc) -> Int =

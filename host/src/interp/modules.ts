@@ -50,6 +50,7 @@ const RUNTIME_SUFFIXES = [
   "/stdlib/string.mnd",
   "/stdlib/map.mnd",
   "/stdlib/string-buffer.mnd",
+  "/stdlib/float.mnd",
 ];
 
 export function isSeamModule(path: string): boolean {
@@ -310,7 +311,7 @@ export function loadModuleGraph(
             category: "semantic",
             code: "E_RUNTIME_MODULE",
             message:
-              "runtime is confined to stdlib string, map, and string-buffer",
+              "runtime is confined to stdlib string, map, string-buffer, and float",
             span: pub.form.span,
           }),
         );

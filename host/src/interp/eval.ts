@@ -32,6 +32,17 @@ import type { Host } from "../host/host.ts";
 import { ExitSignal, type IoError, type SpawnError, type SpawnStatus } from "../host/host.ts";
 import { showValue, equalValue, compareValue, dumpValue } from "./derive.ts";
 import { canonicalFloat } from "./float-order.ts";
+import {
+  parseDecimal,
+  isNan,
+  isInfinite,
+  toIntTrunc,
+  floatSqrt,
+  floatFloor,
+  floatCeil,
+  floatRound,
+  floatTrunc,
+} from "./float-ops.ts";
 import { registerUserCtor } from "./ctor-tags.ts";
 import { decodeSymBytes, specialFormOf, Sf } from "./resolve.ts";
 import { accelFor, getAccel, runAccel, setAccel } from "./accel.ts";
@@ -267,11 +278,24 @@ const BUFFER_RUNTIME: Record<string, string> = {
   "take-str!": "sb-take-str!",
 };
 
+const FLOAT_RUNTIME: Record<string, string> = {
+  "parse-decimal": "float-parse-decimal",
+  "is-nan": "float-is-nan",
+  "is-infinite": "float-is-infinite",
+  "to-int-trunc": "float-to-int-trunc",
+  sqrt: "float-sqrt",
+  floor: "float-floor",
+  ceil: "float-ceil",
+  round: "float-round",
+  trunc: "float-trunc",
+};
+
 function runtimeBuiltin(path: string, name: string): string | null {
   const p = path.startsWith("/") ? path : `/${path}`;
   if (p.endsWith("/stdlib/string.mnd")) return STRING_RUNTIME[name] ?? null;
   if (p.endsWith("/stdlib/map.mnd")) return MAP_RUNTIME[name] ?? null;
   if (p.endsWith("/stdlib/string-buffer.mnd")) return BUFFER_RUNTIME[name] ?? null;
+  if (p.endsWith("/stdlib/float.mnd")) return FLOAT_RUNTIME[name] ?? null;
   return null;
 }
 
@@ -1878,6 +1902,24 @@ function applyBuiltin(
         name === "f<" ? c < 0 : name === "f<=" ? c <= 0 : name === "f>" ? c > 0 : c >= 0;
       return vBool(ok);
     }
+    case "float-parse-decimal":
+      return { tag: "float", value: parseDecimal((args[0] as { bytes: Uint8Array }).bytes) };
+    case "float-is-nan":
+      return vBool(isNan((args[0] as { value: number }).value));
+    case "float-is-infinite":
+      return vBool(isInfinite((args[0] as { value: number }).value));
+    case "float-to-int-trunc":
+      return vInt(toIntTrunc((args[0] as { value: number }).value));
+    case "float-sqrt":
+      return { tag: "float", value: floatSqrt((args[0] as { value: number }).value) };
+    case "float-floor":
+      return { tag: "float", value: floatFloor((args[0] as { value: number }).value) };
+    case "float-ceil":
+      return { tag: "float", value: floatCeil((args[0] as { value: number }).value) };
+    case "float-round":
+      return { tag: "float", value: floatRound((args[0] as { value: number }).value) };
+    case "float-trunc":
+      return { tag: "float", value: floatTrunc((args[0] as { value: number }).value) };
     case "write-file": {
       const path = new TextDecoder().decode((args[0] as { bytes: Uint8Array }).bytes);
       const data = (args[1] as { bytes: Uint8Array }).bytes;

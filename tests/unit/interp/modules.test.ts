@@ -199,4 +199,41 @@ pub let make(n: Int) -> Hidden =
     const diags = diagnose(src.bytes, { path: "/main.mnd", host });
     expect(diags.some((d) => d.code === "E_IMPORT")).toBe(true);
   });
-});
+
+  test("runtime is allowed in stdlib/float and mirrors native float ops", () => {
+    const host = hostWith({
+      "/stdlib/float.mnd": `pub runtime parse-decimal(s: Str) -> Float
+pub runtime is-nan(f: Float) -> Bool
+pub runtime sqrt(f: Float) -> Float
+pub runtime round(f: Float) -> Float
+pub runtime to-int-trunc(f: Float) -> Int
+`,
+      "/main.mnd": `import "./stdlib/float.mnd" as Float
+Float.sqrt(9.0) == 3.0 && Float.round(-2.5) == -3.0 && Float.is-nan(Float.parse-decimal("nan")) && Float.to-int-trunc(Float.parse-decimal("-3.9")) == -3
+`,
+    });
+    const src = host.readFile("/main.mnd");
+    expect(src.ok).toBe(true);
+    if (!src.ok) return;
+    const diags = diagnose(src.bytes, { path: "/main.mnd", host });
+    expect(diags).toEqual([]);
+    const r = run(src.bytes, { path: "/main.mnd", host });
+    expect(r.ok).toBe(true);
+    if (r.ok && r.value.tag === "bool") expect(r.value.value).toBe(true);
+  });
+
+  test("runtime outside an allowed module names float in the diagnostic", () => {
+    const host = hostWith({
+      "/user.mnd": `runtime foo() -> Int
+`,
+    });
+    const src = host.readFile("/user.mnd");
+    if (!src.ok) return;
+    const diags = diagnose(src.bytes, { path: "/user.mnd", host });
+    const d = diags.find((x) => x.code === "E_RUNTIME_MODULE");
+    expect(d).toBeDefined();
+    expect(d!.message).toBe(
+      "runtime is confined to stdlib string, map, string-buffer, and float",
+    );
+  });
+ });

@@ -236,7 +236,7 @@ pub let pool-extra-constants(objs: List PoolObj) -> Int =
 ; How many module-scope value ids the fixed runtime externs occupy.
 ; Defined here so the id helpers below can see it. The order those
 ; externs are declared in is documented with `extern-write-stdout-abs`.
-pub let extern-count = 142
+pub let extern-count = 151
 
 ; Cstring globals, then two globals per emitted object (shape, object),
 ; then the fixed runtime singletons. Function externs begin at this id.
@@ -719,6 +719,34 @@ pub let extern-tls-client-insecure-timeout-abs(num-strings: Int) -> Int =
 ; LANG-10: typed Char show (character literal spelling).
 pub let extern-show-char-abs(num-strings: Int) -> Int =
   num-strings + 141
+
+; LIB-01: std/float runtime intrinsics (strict parse, predicates, cast, math).
+pub let extern-float-parse-abs(num-strings: Int) -> Int =
+  num-strings + 142
+
+pub let extern-float-is-nan-abs(num-strings: Int) -> Int =
+  num-strings + 143
+
+pub let extern-float-is-infinite-abs(num-strings: Int) -> Int =
+  num-strings + 144
+
+pub let extern-float-to-int-trunc-abs(num-strings: Int) -> Int =
+  num-strings + 145
+
+pub let extern-float-sqrt-abs(num-strings: Int) -> Int =
+  num-strings + 146
+
+pub let extern-float-floor-abs(num-strings: Int) -> Int =
+  num-strings + 147
+
+pub let extern-float-ceil-abs(num-strings: Int) -> Int =
+  num-strings + 148
+
+pub let extern-float-round-abs(num-strings: Int) -> Int =
+  num-strings + 149
+
+pub let extern-float-trunc-abs(num-strings: Int) -> Int =
+  num-strings + 150
 
 ; Builtin constructor tags — must match runtime/src/variants.c.
 pub let tag-nil = 0

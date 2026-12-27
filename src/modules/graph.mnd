@@ -1109,20 +1109,23 @@ let map-op(name: Str) -> Maybe Str =
 let buffer-op(name: Str) -> Maybe Str =
   if (name == "new") -> Some("sb-new") | if (name == "append!") -> Some("sb-append!") | if (name == "append-byte!") -> Some("sb-append-byte!") | if (name == "length") -> Some("sb-length") | if (name == "clear!") -> Some("sb-clear!") | if (name == "to-str") -> Some("sb-to-str") | if (name == "take-str!") -> Some("sb-take-str!") | None
 
+let float-op(name: Str) -> Maybe Str =
+  if (name == "parse-decimal") -> Some("parse-decimal") | if (name == "is-nan") -> Some("is-nan") | if (name == "is-infinite") -> Some("is-infinite") | if (name == "to-int-trunc") -> Some("to-int-trunc") | if (name == "sqrt") -> Some("sqrt") | if (name == "floor") -> Some("floor") | if (name == "ceil") -> Some("ceil") | if (name == "round") -> Some("round") | if (name == "trunc") -> Some("trunc") | None
+
 let runtime-module(path: Str) -> Bool =
-  path-ends(path, "/stdlib/string.mnd") || path-ends(path, "/stdlib/map.mnd") || path-ends(path, "/stdlib/string-buffer.mnd")
+  path-ends(path, "/stdlib/string.mnd") || path-ends(path, "/stdlib/map.mnd") || path-ends(path, "/stdlib/string-buffer.mnd") || path-ends(path, "/stdlib/float.mnd")
 
 let runtime-misplaced-list(forms: List Ast) -> Maybe Str =
   match (forms)
     | [] -> None
     | f :: rest ->
-      if (is-runtime-form(f)) -> Some("runtime is confined to stdlib string, map, and string-buffer") | runtime-misplaced-list(rest)
+      if (is-runtime-form(f)) -> Some("runtime is confined to stdlib string, map, string-buffer, and float") | runtime-misplaced-list(rest)
 
 pub let runtime-misplaced(path: Str, forms: List Ast) -> Maybe Str =
   if (runtime-module(path)) -> None | runtime-misplaced-list(forms)
 
 let runtime-binding(path: Str, name: Str) -> Maybe Str =
-  if (path-ends(path, "/stdlib/string.mnd")) -> string-op(name) | if (path-ends(path, "/stdlib/map.mnd")) -> map-op(name) | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> buffer-op(name) | None
+  if (path-ends(path, "/stdlib/string.mnd")) -> string-op(name) | if (path-ends(path, "/stdlib/map.mnd")) -> map-op(name) | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> buffer-op(name) | if (path-ends(path, "/stdlib/float.mnd")) -> float-op(name) | None
 
 let note-runtime!(symbol: Str, op: Str) -> Unit =
   set!(runtime-ops, Map.set(symbol, op, deref(runtime-ops)))
@@ -1165,7 +1168,7 @@ let note-local-runtime-list!(path: Str, forms: List Ast) -> Unit =
       }
 
 let runtime-names(path: Str) -> List Str =
-  if (path-ends(path, "/stdlib/string.mnd")) -> ["length", "byte", "slice", "concat", "from-char"] | if (path-ends(path, "/stdlib/map.mnd")) -> ["empty", "size", "keys"] | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> ["new", "append!", "append-byte!", "length", "clear!", "to-str", "take-str!"] | []
+  if (path-ends(path, "/stdlib/string.mnd")) -> ["length", "byte", "slice", "concat", "from-char"] | if (path-ends(path, "/stdlib/map.mnd")) -> ["empty", "size", "keys"] | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> ["new", "append!", "append-byte!", "length", "clear!", "to-str", "take-str!"] | if (path-ends(path, "/stdlib/float.mnd")) -> ["parse-decimal", "is-nan", "is-infinite", "to-int-trunc", "sqrt", "floor", "ceil", "round", "trunc"] | []
 
 let note-names!(path: Str, prefix: Str, names: List Str) -> Unit =
   match (names)

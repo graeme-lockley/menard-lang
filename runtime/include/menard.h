@@ -271,6 +271,17 @@ MnWord mn_fadd(MnWord a, MnWord b);
 MnWord mn_fsub(MnWord a, MnWord b);
 MnWord mn_fmul(MnWord a, MnWord b);
 MnWord mn_fdiv(MnWord a, MnWord b);
+
+/* Float intrinsics (LIB-01): strict decimal parse, predicates, cast, math. */
+MnWord mn_float_parse(MnWord s);
+MnWord mn_float_is_nan(MnWord f);
+MnWord mn_float_is_infinite(MnWord f);
+MnWord mn_float_to_int_trunc(MnWord f);
+MnWord mn_float_sqrt(MnWord f);
+MnWord mn_float_floor(MnWord f);
+MnWord mn_float_ceil(MnWord f);
+MnWord mn_float_round(MnWord f);
+MnWord mn_float_trunc(MnWord f);
 /* `(dump v)` is a diagnostic builtin. The fixed-point emit never calls it;
  * a Unit no-op keeps the call lowerable without an AST printer. */
 MnWord mn_dump(MnWord v);
