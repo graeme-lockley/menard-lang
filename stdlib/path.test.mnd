@@ -1,0 +1,26 @@
+; POSIX edge-case tables and URL round-trips for std/path.
+import std/path
+
+let holds(xs: List Bool) -> Bool =
+  match (xs)
+    | [] -> true
+    | b :: rest -> b && holds(rest)
+
+let url-round-trip(url: Str) -> Bool =
+  match (parse-url(url))
+    | Some(u) -> build-url(u) == url
+    | None -> false
+
+test "join POSIX edge cases" = holds([join("bin", "/usr") == "/usr/bin", join("bin", "/") == "/bin", join("/usr", "/etc") == "/usr", join("b", "") == "b", join("", "/a") == "/a/", join("", "/") == "/", join("", "") == "", join("b", ".") == "b", join(".", "a") == "a/.", join("..", "a") == "a/..", join("b", "a/") == "a//b", join(".", "/") == "/.", join("..", "/") == "/.."])
+
+test "normalize POSIX edge cases" = holds([normalize("/") == "/", normalize("//") == "/", normalize(".") == ".", normalize("./") == ".", normalize("..") == "..", normalize("../..") == "..", normalize("/a/") == "/a", normalize("a//b") == "a/b", normalize("/a/./b/../c") == "/a/c", normalize("/../../a") == "/a", normalize("a/../../b") == "b", normalize("") == "."])
+
+test "dirname POSIX edge cases" = holds([dirname("/") == "/", dirname("//") == "/", dirname(".") == ".", dirname("..") == ".", dirname("a") == ".", dirname("/a") == "/", dirname("/a/") == "/a", dirname("a/b") == "a", dirname("a/b/") == "a/b", dirname("") == "."])
+
+test "basename POSIX edge cases" = holds([basename("/") == "", basename("//") == "", basename(".") == ".", basename("..") == "..", basename("a") == "a", basename("/a") == "a", basename("/a/") == "", basename("a/b") == "b", basename("a/b/") == "", basename("") == ""])
+
+test "extname POSIX edge cases" = holds([extname("a.tar.gz") == ".gz", extname("a") == "", extname("/a/.hidden") == "", extname(".hidden") == "", extname("a.") == ".", extname("a/b.c/d") == "", extname("a/b.c/") == "", extname("/") == ""])
+
+test "split POSIX edge cases" = holds([split("/") == [], split("//") == [], split(".") == ["."], split("..") == [".."], split("/a/b/") == ["a", "b"], split("a//b") == ["a", "b"], split("") == [], split("///a///b///") == ["a", "b"]])
+
+test "URL round-trip table" = holds([url-round-trip("https://ex.com"), url-round-trip("https://ex.com/a?b=1#z"), url-round-trip("https://user:pass@ex.com/a"), url-round-trip("https://a@b@ex.com/x"), url-round-trip("http://[2001:db8::1]:8080/p?q=1#f"), url-round-trip("https://user@[::1]/"), url-round-trip("http://localhost"), url-round-trip("https://ex.com?only=q"), url-round-trip("https://ex.com#frag"), parse-url("https://ex.com") == Some(Url("https", "", "ex.com", "", "", "")), parse-url("https://ex.com?only=q") == Some(Url("https", "", "ex.com", "", "only=q", "")), parse-url("https://ex.com#frag") == Some(Url("https", "", "ex.com", "", "", "frag")), parse-url("https://user:pass@ex.com/a") == Some(Url("https", "user:pass", "ex.com", "/a", "", "")), parse-url("http://[2001:db8::1]:8080/p?q=1#f") == Some(Url("http", "", "[2001:db8::1]:8080", "/p", "q=1", "f")), parse-url("nope") == None, parse-url("http:/x") == None, parse-url("") == None])
