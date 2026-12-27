@@ -127,16 +127,18 @@ rejected as keys at compile time.
 
 ## Set
 
-`import std/set as Set`
+`import std/set` brings the functions into scope; `import std/set as Set`
+qualifies them under `Set` (`Set.empty`, `Set.from-list`, …).
 
 A set is a nominal record wrapping a persistent `Map a Unit`: the `Set` record
 has one field, `entries`. Keys are therefore in `Map`'s language `compare`
 order, and `to-list`, `fold`, and `map` walk the elements in that order.
 Updating a set returns a new set.
 
-`show` of a set has one defined spelling: `show(Set.singleton("a"))` is
-`Set({"a" => ()})` — entries in key order with `Unit` payloads as `()`. For a
-plain `List a`, use `to-list`; `show` is not the display path for elements.
+`show` of a set has one defined spelling: with `import std/set`,
+`show(singleton("a"))` is `Set({"a" => ()})` — entries in key order with
+`Unit` payloads as `()`. For a plain `List a`, use `to-list`; `show` is not the
+display path for elements.
 
 | Function | |
 | --- | --- |

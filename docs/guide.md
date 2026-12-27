@@ -478,8 +478,8 @@ let unique(xs: List Str) -> List Str =
   xs |> Set.from-list() |> Set.to-list()
 ```
 
-Use `to-list` for a plain `List a`. `show` of a set has one defined spelling:
-`show(Set.from-list(["b", "a"]))` is `Set({"a" => (), "b" => ()})`.
+Use `to-list` for a plain `List a`. A set's derived `show` has one defined
+spelling, `Set({"a" => (), "b" => ()})`, with entries in key order.
 
 ### Strings and characters
 

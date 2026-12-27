@@ -98,7 +98,7 @@ describe("LIB-02 documentation sync", () => {
     expect(setSection).toContain("language `compare`");
     expect(setSection).toContain('Set({"a" => ()})');
     expect(setSection).toContain("to-list");
-    expect(setSection).toContain("For a\nplain `List a`, use `to-list`");
+    expect(setSection).toContain("For a plain `List a`, use `to-list`");
   });
 
   test("docs/menard-spec.md §2.8.3 prelude table lists std/set and every export", () => {
