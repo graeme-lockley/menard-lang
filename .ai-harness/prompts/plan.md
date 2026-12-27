@@ -10,10 +10,10 @@ do not search the tree for the card — the path is right there.
 
 ## What “done” means here
 
-When you finish, a human will read this card and decide whether to **release** it to
-development. Write the plan as if they were about to paste it into Cursor as the plan for an
-agent: complete enough that the builder must not invent the problem, the design, or the commit
-graph.
+When you finish, the gates below check the card and the `release` column auto-approves it
+straight to `deps`, with no human reading it first. Write the plan as if it were about to be
+pasted into Cursor as the plan for an agent: complete enough that the builder must not invent
+the problem, the design, or the commit graph.
 
 Fill every section the shape gate requires. Replace `…` (the gate treats that as empty).
 Do **not** tick Tasks or Quality — those gates run later.
@@ -68,7 +68,7 @@ Do **not** tick Tasks or Quality — those gates run later.
    review item names; those belong in Scope's `Builds on:` line. A drafted card's list is the
    author's assumption: add or drop entries when the plan shows it is wrong, and record every
    change in **Approach** (`Dependencies: added <id> because …; dropped <id> because …`) so
-   release can judge it. Never name a `closed` card. The shape gate verifies every id resolves.
+   the next agent can see why. Never name a `closed` card. The shape gate verifies every id resolves.
    The appendix carries each dependency's Solution and Task graph: read them before designing.
 7. **Tasks** is the graph in checklist form, same text, in an order that respects the edges.
    Leave every box unticked.

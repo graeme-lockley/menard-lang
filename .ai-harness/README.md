@@ -7,9 +7,9 @@ once it is pushed (and the server reloads the board).
 | Path | Role |
 |---|---|
 | `harness.yaml` | Project binding: `integration: branch`, board `build` |
-| `boards/build.board.yaml` | Delivery path (plan → release → deps → branch → build → rebase → review → pr → land) |
+| `boards/build.board.yaml` | Delivery path (plan → auto-release → deps → branch → build → rebase → review → pr → land) |
 | `templates/story.md` | Card shape: `item`, `issue`, `phase`, kind, estimate, AC table, plan/build/review sections |
-| `prompts/` | Agent and human instructions per column, and `session.md` for the operator's interactive session (self-contained: they carry the skill rules, so board agents do not re-read skill files) |
+| `prompts/` | Agent instructions per column, and `session.md` for the operator's interactive session (self-contained: they carry the skill rules, so board agents do not re-read skill files) |
 | `gates/` | Deterministic command gates, `create-branch.sh`, `rebase-onto-main.sh`, `rebase-before-review.sh`, `fixup.sh`, `cardlib.py` |
 
 Pi skills live in [`.pi/skills/`](../.pi/skills/). Models `reasoning` and `fast` must be mapped
@@ -34,8 +34,8 @@ delivers a review item sets:
   review's checkboxes; it is a point-in-time document.
 - `issue` — the GitHub issue, when there is one. The `closes-issue` gate requires a commit that
   says `Closes #<issue>`, so landing closes it.
-- `phase` — the review's phase (§9). The human release column is the phase gate: release a
-  card ahead of its phase only on purpose.
+- `phase` — the review's phase (§9). The `release` column auto-approves a planned card to
+  `deps`; the phase is advisory and the planner keeps the order in the review's own sequence.
 - `depends_on` — the cards for the item's prerequisites. The `deps` column holds the card until
   every one is `closed`; the plan `shape` gate also verifies the ids resolve.
 
@@ -82,7 +82,7 @@ needs from git must already be on `origin/<facts.branch>`.
 | Column | Who | Model | What | After |
 |---|---|---|---|---|
 | `plan` | agent | `fast` | Cursor-grade Solution, Approach, mermaid Task graph, unticked Tasks, AC evidence table | `shape` (incl. resolved deps), `task-graph`, `named-tests`, `acceptance`, `pr-title` |
-| `release` | **human** | — | Pass only if you would execute the plan as-is (`prompts/release.md`) | rework to `plan` |
+| `release` | auto-approve | — | No action: a planned card passes straight through to `deps` | — |
 | `deps` | coordinator | — | Wait until every card in `depends_on` is `closed` | `dependencies` |
 | `branch` | command | — | Branch `card/<slug>-<idprefix>` from `origin/main`, push, `facts.branch` | `on-branch` |
 | `build` | agent | `fast`, then one `reasoning` retry | Rebase onto main, walk the Task graph as conventional commits | see below |

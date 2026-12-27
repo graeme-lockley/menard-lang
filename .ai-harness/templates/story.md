@@ -10,7 +10,7 @@ fields:
     guidance: "The GitHub issue number this card closes (e.g. `81`), or empty. A commit must say `Closes #<issue>`."
   - name: phase
     type: string
-    guidance: "The review phase (1–5, §9 of the review). The release column releases a card ahead of its phase only on purpose."
+    guidance: "The review phase (1–5, §9 of the review)."
   - name: kind
     type: enum
     values: [defect, refactor, gap, improvement]
