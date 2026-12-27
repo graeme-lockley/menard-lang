@@ -37,6 +37,11 @@ let pretty-roundtrips(v: Json.Json) -> Bool =
     | Ok(text) -> Json.decode(text) == Ok(v)
     | Err(_) -> false
 
+let decoded-int-is(s: Str, want: Str) -> Bool =
+  match (Json.decode(s))
+    | Ok(Json.JsonInt(n)) -> String.from-int(n) == want
+    | _ -> false
+
 let main() -> Int {
   ; AC1: finite floats use canonical text and round-trip to the same bits.
   if (encode-is(Json.JsonFloat(f/(1.0, 3.0)), "0.3333333333333333")) -> () | panic("encode 1/3")
@@ -94,8 +99,8 @@ let main() -> Int {
   if (Json.decode("1e+") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number exponent")
   if (Json.decode("-") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number minus")
   if (Json.decode("1e999") == Err(Json.BadNumber(Json.JsonPos(0, 1, 1)))) -> () | panic("bad number overflow")
-  if (show(Json.decode("4611686018427387903")) == "Ok(JsonInt(4611686018427387903))") -> () | panic("int max")
-  if (show(Json.decode("-4611686018427387904")) == "Ok(JsonInt(-4611686018427387904))") -> () | panic("int min")
+  if (decoded-int-is("4611686018427387903", "4611686018427387903")) -> () | panic("int max")
+  if (decoded-int-is("-4611686018427387904", "-4611686018427387904")) -> () | panic("int min")
   if (Json.decode("4611686018427387904") == Ok(Json.JsonFloat(4611686018427388000.0))) -> () | panic("int overflow float")
   if (Json.decode("-4611686018427387905") == Ok(Json.JsonFloat(-4611686018427388000.0))) -> () | panic("negative int overflow float")
   if (Json.decode("+1") == Err(Json.UnexpectedChar(Json.JsonPos(0, 1, 1), 43))) -> () | panic("leading plus")
