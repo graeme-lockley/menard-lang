@@ -1,0 +1,5 @@
+; LANG-08: an eight-parameter closure applied to nine arguments.
+let main() -> Int {
+  let f = fn (a, b, c, d, e, f2, g, h) = a + h
+  f(1, 2, 3, 4, 5, 6, 7, 8, 9)
+}

@@ -76,6 +76,23 @@ let type-src-has-code(src: Str, code: Str) -> Bool =
             | Ok(_) -> false
             | Err(es) -> type-codes-have(es, code)
 
+let type-codes-count(es: List TypeError, code: Str) -> Int =
+  match (es)
+    | [] -> 0
+    | TypeError(_, c, _, _) :: rest ->
+      if (c == code) -> 1 + type-codes-count(rest, code) | type-codes-count(rest, code)
+
+let type-src-count-code(src: Str, code: Str) -> Int =
+  match (read-all(src))
+    | Err(_) -> 0
+    | Ok(a) ->
+      match (desugar-all(a))
+        | Err(_) -> 0
+        | Ok(forms) ->
+          match (typecheck-forms(forms))
+            | Ok(_) -> 0
+            | Err(es) -> type-codes-count(es, code)
+
 test "coalesce defaults on Maybe and Result and requires matching types" = typecheck-src("Some(5) ?? 0") && typecheck-src("Ok(7) ?? 0") && typecheck-src("Err(\"x\") ?? 3") && typecheck-src("None ?? 4") && type-src-has-code("Some(1) ?? \"x\"", "E_TYPE_MISMATCH")
 
 test "a well-typed defn typechecks" =
@@ -124,3 +141,17 @@ test "a rest parameter is packed to a list before typing" =
       match (typecheck-forms(forms))
         | Ok(out) -> count-defns(out) == 3
         | Err(_) -> false
+
+test "LANG-08 nine-parameter closure and nine-argument call report only closure arity" = type-src-count-code("let main() -> Int {\n  let f = fn (a: Int, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a + j\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 2 && not(type-src-has-code("let main() -> Int {\n  let f = fn (a: Int, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a + j\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_ARITY"))
+
+test "LANG-08 eight-parameter closure with nine arguments reports one closure arity error" = type-src-count-code("let main() -> Int {\n  let f = fn (a, b, c, d, e, f2, g, h) = a + h\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 1 && not(type-src-has-code("let main() -> Int {\n  let f = fn (a, b, c, d, e, f2, g, h) = a + h\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_ARITY"))
+
+test "LANG-08 named local and explicit local functions reject nine parameters and arguments" = type-src-count-code("let main() -> Int {\n  let g(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, h: Int, i: Int, j: Int) -> Int = a\n  g(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 2 && type-src-count-code("let main() -> Int {\n  let f[a](x: a, y: a, z: a, q: a, r: a, s: a, t: a, u: a, v: a) -> a = x\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 2 && not(type-src-has-code("let main() -> Int {\n  let f[a](x: a, y: a, z: a, q: a, r: a, s: a, t: a, u: a, v: a) -> a = x\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_ARITY"))
+
+test "LANG-08 local aliases and record-field projections are indirect applications" = type-src-count-code("let main() -> Int {\n  let f = fn (a) = a\n  let g = f\n  g(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 1 && type-src-count-code("pub record Box {\n  f: (Int) -> Int\n}\nlet main() -> Int {\n  let b = Box(fn (a) = a)\n  b.f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") == 1
+
+test "LANG-08 exactly eight closure parameters and arguments and direct top-level >8 are valid" = typecheck-src("let main() -> Int {\n  let n = 1\n  let f = fn (a, b, c, d, e, f2, g, h) = a + h + n\n  f(1, 2, 3, 4, 5, 6, 7, 8)\n}") && typecheck-src("let big(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int, g: Int, h: Int, i: Int) -> Int =\n  a + b + c + d + e + f + g + h + i\nlet main() -> Int =\n  big(1, 2, 3, 4, 5, 6, 7, 8, 9)") && typecheck-src("pub record Box {\n  f: (Int, Int, Int, Int, Int, Int, Int, Int) -> Int\n}\nlet main() -> Int {\n  let b = Box(fn (a, b, c, d, e, f2, g, h) = a)\n  b.f(1, 2, 3, 4, 5, 6, 7, 8)\n}")
+
+test "LANG-08 constructors with nine payloads and print/println variadics are exempt" = typecheck-src("type Big =\n  | Big(Int, Int, Int, Int, Int, Int, Int, Int, Int)\nlet main() -> Int {\n  let b = Big(1, 2, 3, 4, 5, 6, 7, 8, 9)\n  0\n}") && typecheck-src("let main() -> Int {\n  print(1, 2, 3, 4, 5, 6, 7, 8, 9)\n  println(1, 2, 3, 4, 5, 6, 7, 8, 9)\n  0\n}")
+
+test "LANG-08 closure arity call still reports downstream type mismatch" = type-src-has-code("let main() -> Int {\n  let f = fn (a: Str, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_CLOSURE_ARITY") && type-src-has-code("let main() -> Int {\n  let f = fn (a: Str, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_MISMATCH") && not(type-src-has-code("let main() -> Int {\n  let f = fn (a: Str, b: Int, c: Int, d: Int, e: Int, g: Int, h: Int, i: Int, j: Int) -> Int = a\n  f(1, 2, 3, 4, 5, 6, 7, 8, 9)\n}", "E_TYPE_ARITY"))
