@@ -408,9 +408,17 @@ happens inside join, yield, mailbox receive, and (later) parkable I/O.
 | `sleep-ms(ms)` | `Result Unit Cancelled` — real timer natively; virtual clock in the interpreter. |
 | `yield()` | Cooperative yield (may suspend). |
 | `cancel(t)` | Request cancellation. |
-| `scope(body)` | Run `body(scope)`; on exit cancel and join children. |
+| `release(t)` | Spend a task handle; retire the record once terminal and active joiners drain. A live handle is cancelled and orphaned. |
+| `prune(scope)` | Release and drop terminal children from `scope`; live children stay registered. Call each iteration of long-lived accept loops. |
+| `scope(body)` | Run `body(scope)`; on exit cancel and join children, then release them and clear the scope. |
 | `id(t)` | Debug task id (`Int`); not a wake handle. |
 | `self()` | Current task id. |
+
+Completed task records stay joinable until `release` or `prune`; joining is
+non-consuming and wakes all joiners. Retiring frees fiber stacks, shadow
+stacks, closures and defers at a scheduler safe point and removes the record
+from the scheduler list. Task ids are monotonic and never reused, so stale ids
+stay harmless; status is `-1` once retired.
 
 **Suspend points (v1):** `join`, `yield`, `scope` exit (via join), and
 `Actor` receive/call (see below). Other Platform ops must not hide scheduling

@@ -88,6 +88,32 @@ formatter.
 | `mn_float_round` | `round` | Half away from zero |
 | `mn_float_trunc` | `trunc` | Preserves `-0.0` |
 
+#### Task and wait-cell lifetime (CONC-15)
+
+A terminal task record remains joinable until its handle is spent
+(`mn_task_release`) or a scope prunes it (`Task.prune`); `mn_task_status`
+returns `-1` once retired. Task completion is non-consuming and wakes every
+joiner. Reclamation happens at a safe point; the release points in
+`runtime/src/task.c` are:
+
+- `release_exec` — frees the fiber stack, shadow stack, closure and defers
+  after the fiber has swapped back or a never-started task is cancelled.
+- `maybe_retire_task` — removes a released, terminal record with no active
+  joiners from the scheduler's global list, releases its done cell and returns
+  it to the pool only when `exec_released` is set.
+- `cell_release_internal` / `maybe_free_cell` — a wait cell is freed only when
+  it is released and its `waiters`, `timers`, `io_refs` and `wait_refs` are all
+  zero.
+
+Task and wait-cell ids are monotonic and never reused, so stale handles stay
+harmless. Wait cells are owned by `mn_task_wait_new`, closed by
+`mn_task_notify_all`, and released by `mn_task_cell_release`, sleep cancel/wake,
+net/TLS parking, mailbox close or supervisor unwind. `mn_task_count(2)` counts
+live wait cells; `mn_task_count(0/1/2/3)` reports task records, execution
+resources, wait cells and active timers respectively. The interpreter
+(`host/src/interp/task.ts`) mirrors these release points as `releaseExec`,
+`maybeRetireTask`, `cellReleaseInternal` and `maybeFreeCell`.
+
 ### Network + TLS (Build F)
 
 See [build-f-network.md](design/builds/f-network.md). Platform façade: `stdlib/net.mnd`.
