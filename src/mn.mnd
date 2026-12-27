@@ -66,7 +66,7 @@ let argv() -> List Str =
   argv-onto(0, arg-count(), [])
 
 let known-mode(s: Str) -> Bool =
-  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt" || s == "eval"
+  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt" || s == "eval" || s == "repl"
 
 let starts-with-dash(s: Str) -> Bool =
   String.length(s) > 0 && String.byte(0, s) == 45
@@ -231,7 +231,7 @@ let fail-cannot-read(path: Str) -> Unit {
 }
 
 let usage() -> Unit {
-  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt|eval> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
+  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt|eval|repl> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
   write-line(2, "       mn <file.mnd> [arg…]")
   write-line(2, "       mn --version | --print-toolchain | --help")
   exit(2)
@@ -247,6 +247,7 @@ let print-commands-help() -> Unit {
   write-line(stdout, "  inter   Interpret a .mnd file on the host")
   write-line(stdout, "  fmt     Format .mnd files")
   write-line(stdout, "  eval    Evaluate one expression in a module context")
+  write-line(stdout, "  repl    Start the Menard-native REPL")
   write-line(stdout, "")
   write-line(stdout, "Global flags:")
   write-line(stdout, "  --version           Print Menard, toolchain, and target versions")
@@ -312,6 +313,13 @@ let help-eval() -> Unit {
   exit(0)
 }
 
+let help-repl() -> Unit {
+  write-line(stdout, "usage: mn repl [--json] [<file.mnd>]")
+  write-line(stdout, "  --json    Machine-readable diagnostics on stdout")
+  write-line(stdout, "  Start the interactive Menard REPL, optionally in a module context")
+  exit(0)
+}
+
 let has-fmt-check() -> Bool =
   driver-has("--check")
 
@@ -319,7 +327,7 @@ let has-fmt-stdin() -> Bool =
   driver-has("--stdin")
 
 let print-command-help(mode: Str) -> Unit =
-  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | usage()
+  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | if (mode == "repl") -> help-repl() | usage()
 
 let has-help() -> Bool =
   driver-has("--help")
@@ -1081,7 +1089,18 @@ let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after
       {
         write-line(2, "usage: mn eval [--json] <file.mnd> <expr>")
         exit(2)
-      } | exit(eval-command(file, positional-arg(2), has-json())) | usage()
+      } | exit(eval-command(file, positional-arg(2), has-json())) |
+  if (mode == "repl") ->
+    if (positional-count() > 2) ->
+      {
+        write-line(2, "usage: mn repl [--json] [<file.mnd>]")
+        exit(2)
+      } |
+    {
+      let path =
+        if (positional-count() == 2) -> Some(positional-arg(1)) | None
+      exit(repl-command(path, has-json()))
+    } | usage()
 
 let main() -> Unit {
   if (has-json()) -> set-json-mode(true)
@@ -1093,7 +1112,7 @@ let main() -> Unit {
   if (has-help() && n == 1 && known-mode(mode0)) -> print-command-help(mode0) |
   if (has-help()) -> usage() |
   if (script-invocation()) -> dispatch("run", arg(0), false, "", "", false, false, false, false, false, false) |
-  if (n >= 2 || n == 1 && mode0 == "test") ->
+  if (n >= 2 || n == 1 && (mode0 == "test" || mode0 == "repl")) ->
     {
       let mode = mode0
       let file =

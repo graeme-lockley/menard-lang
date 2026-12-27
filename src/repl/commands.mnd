@@ -1,8 +1,13 @@
 ; Command implementations for `mn eval` and `mn repl` (TOOL-13).
+import std/fs
 import std/io
 import std/map as Map
+import std/path as Path
 import std/string as String
+import std/sys
 import "../reader/ast.mnd"
+import "../type/check.mnd"
+import "../type/types.mnd"
 import "../diag/report.mnd"
 import "../diag/helps.mnd"
 import "./value.mnd"
@@ -93,4 +98,330 @@ pub let eval-command(file: Str, expr: Str, json: Bool) -> Int {
                         let e = ReplError(zero-span(), "E_REPL_RUNTIME", msg, None, "<eval>")
                         fail-eval(e, paths, srcs, expr, json)
                       }
+}
+
+; ---------------------------------------------------------------------------
+; REPL helpers
+let list-length[a](xs: List a) -> Int =
+  match (xs)
+    | [] -> 0
+    | _ :: rest -> 1 + list-length(rest)
+
+let strip-line-ending(raw: Str) -> Str {
+  let n = String.length(raw)
+  if (n > 0 && String.byte(n - 1, raw) == 10) ->
+    {
+      let m = n - 1
+      if (m > 0 && String.byte(m - 1, raw) == 13) -> String.slice(0, m - 1, raw) | String.slice(0, m, raw)
+    } | raw
+}
+
+let is-unclosed-code(code: Str) -> Bool =
+  code == "E_PARSE_UNCLOSED" || code == "E_PARSE_STRING"
+
+let is-declaration(form: Ast) -> Bool =
+  match (form)
+    | ParenNode(SymNode("pub", _) :: inner :: [], _) -> is-declaration(inner)
+    | ParenNode(SymNode("let", _) :: _ :: _ :: [], _) -> true
+    | ParenNode(SymNode("defn", _) :: _, _) -> true
+    | ParenNode(SymNode("defrec", _) :: _, _) -> true
+    | ParenNode(SymNode("variant", _) :: _, _) -> true
+    | ParenNode(SymNode("alias", _) :: _, _) -> true
+    | ParenNode(SymNode("import", _) :: _, _) -> true
+    | ParenNode(SymNode("extern", _) :: _, _) -> true
+    | ParenNode(SymNode("runtime", _) :: _, _) -> true
+    | ParenNode(SymNode("test", _) :: _, _) -> true
+    | _ -> false
+
+let all-declarations(forms: List Ast) -> Bool =
+  match (forms)
+    | [] -> false
+    | f :: rest -> is-declaration(f) && all-declarations-or-empty(rest)
+
+let all-declarations-or-empty(forms: List Ast) -> Bool =
+  match (forms)
+    | [] -> true
+    | f :: rest -> is-declaration(f) && all-declarations-or-empty(rest)
+
+let env-value(name: Str) -> Str =
+  match (getenv(name))
+    | Some(v) -> v
+    | None -> ""
+
+let history-path() -> Str {
+  let explicit = env-value("MENARD_HISTORY")
+  if (String.length(explicit) > 0) -> explicit |
+  {
+    let xdg = env-value("XDG_STATE_HOME")
+    if (String.length(xdg) > 0) -> Path.join("repl-history", Path.join("menard", xdg)) |
+    {
+      let home = env-value("HOME")
+      if (String.length(home) > 0) -> Path.join(".menard/repl-history", home) | ""
+    }
+  }
+}
+
+let repl-history-warned = ref(false)
+
+let report-history-failure(what: Str, path: Str) -> Unit =
+  if (deref(repl-history-warned)) -> () |
+  {
+    set!(repl-history-warned, true)
+    report-plain(String.concat(what, path))
+  }
+
+let append-history-disk(path: Str, entry: Str) -> Unit {
+  let dir = Path.dirname(path)
+  if (dir != "" && dir != "." && not(ensure-dir(dir))) -> report-history-failure("cannot create history directory for ", path) |
+  {
+    match (read-file(path))
+      | Ok(old) ->
+        {
+          let sep =
+            if (old == "" || String.ends-with("\n", old)) -> "" | "\n"
+          match (write-file(path, String.concat(old, sep, entry, "\n")))
+            | Ok(_) -> ()
+            | Err(_) -> report-history-failure("cannot write history ", path)
+        }
+      | Err(_) ->
+        if (exists(path)) -> report-history-failure("cannot read history ", path) |
+        {
+          match (write-file(path, String.concat(entry, "\n")))
+            | Ok(_) -> ()
+            | Err(_) -> report-history-failure("cannot write history ", path)
+        }
+  }
+}
+
+let record-history(history: Ref (List Str), hist-path: Str, entry: Str) -> Unit {
+  set!(history, entry :: deref(history))
+  if (String.length(hist-path) > 0) -> append-history-disk(hist-path, entry)
+}
+
+let print-history-rev(xs: List Str, n: Int) -> Unit =
+  match (xs)
+    | [] -> ()
+    | entry :: rest ->
+      {
+        print-history-rev(rest, n - 1)
+        write-line(stdout, String.concat(show(n), ": ", entry))
+        ()
+      }
+
+let print-repl-help() -> Unit {
+  write-line(stdout, "REPL commands:")
+  write-line(stdout, "  :type <expr>   Infer or show the compiler type of an expression")
+  write-line(stdout, "  :load <file>   Load a module and replace the current context")
+  write-line(stdout, "  :history       Print numbered recorded inputs")
+  write-line(stdout, "  :help          Show this help")
+  write-line(stdout, "  :quit          Exit the REPL")
+  write-line(stdout, "Unsupported evaluator forms report E_REPL_UNSUPPORTED.")
+  ()
+}
+
+record CommandLine {
+  name: Str
+  arg: Str
+}
+
+let first-space(s: Str, i: Int, n: Int) -> Int =
+  if (i >= n) -> -1 |
+  {
+    let b = String.byte(i, s)
+    if (b == 32 || b == 9 || b == 10 || b == 13) -> i | first-space(s, i + 1, n)
+  }
+
+let split-command(s: Str) -> CommandLine {
+  let n = String.length(s)
+  let at = first-space(s, 0, n)
+  if (at < 0) -> CommandLine(s, "") | CommandLine(String.slice(0, at, s), String.trim(String.slice(at, n - at, s)))
+}
+
+type ReplStep =
+  | ReplContinue(Session, List Str, Map Str Str)
+  | ReplExit(Int)
+
+let report-input-error(error: ReplError, paths: List Str, srcs: Map Str Str, submission: Str) -> Unit =
+  report-repl-error-with(resolve-eval-error(error, paths), "<repl>", submission, srcs)
+
+let handle-type(session: Session, paths: List Str, srcs: Map Str Str, arg: Str) -> Unit {
+  let name = String.trim(arg)
+  match (type-session-of(session-type-session(session), name))
+    | Some(text) ->
+      {
+        write-line(stdout, text)
+        ()
+      }
+    | None ->
+      match (load-infer-expr(session, name, "<repl>"))
+        | Ok(t) ->
+          {
+            write-line(stdout, type-show(t))
+            ()
+          }
+        | Err(e) -> report-input-error(e, paths, srcs, name)
+}
+
+let handle-command(session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str, lead: Str) -> ReplStep {
+  let cmd = split-command(lead)
+  match (cmd)
+    | CommandLine(name, arg) ->
+      if (name == ":quit") -> ReplExit(0) |
+      if (name == ":help") ->
+        {
+          print-repl-help()
+          ReplContinue(session, paths, srcs)
+        } |
+      if (name == ":history") ->
+        {
+          print-history-rev(deref(history), list-length(deref(history)))
+          ReplContinue(session, paths, srcs)
+        } |
+      if (name == ":type") ->
+        if (arg == "") ->
+          {
+            write-line(2, "usage: :type <expr>")
+            ReplContinue(session, paths, srcs)
+          } |
+        {
+          handle-type(session, paths, srcs, arg)
+          ReplContinue(session, paths, srcs)
+        } |
+      if (name == ":load") ->
+        if (arg == "") ->
+          {
+            write-line(2, "usage: :load <file.mnd>")
+            ReplContinue(session, paths, srcs)
+          } |
+        {
+          match (load-file(session-empty(), arg))
+            | Err(e) ->
+              {
+                report-repl-error-with(e, arg, disk-source(arg), srcs)
+                ReplContinue(session, paths, srcs)
+              }
+            | Ok(loaded) ->
+              match (loaded)
+                | Loaded(next-session, next-paths, next-srcs) -> ReplContinue(next-session, next-paths, next-srcs)
+        } |
+      {
+        write-line(2, "usage: :help | :type <expr> | :load <file.mnd> | :history | :quit")
+        ReplContinue(session, paths, srcs)
+      }
+}
+
+let repl-continue(session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str, pending: Str) -> Int {
+  write(stdout, "... ")
+  match (read-line(0))
+    | Err(_) ->
+      {
+        report-plain("cannot read stdin")
+        1
+      }
+    | Ok(raw) ->
+      if (raw == "") ->
+        {
+          write(stdout, "\n")
+          0
+        } |
+      {
+        let line = strip-line-ending(raw)
+        repl-accept(session, paths, srcs, history, hist-path, String.concat(pending, "\n", line))
+      }
+}
+
+let report-eval-result(v: Value, session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str, submission: Str) -> Int =
+  match (show-value(v))
+    | Ok(text) ->
+      {
+        write-line(stdout, text)
+        repl-main(session, paths, srcs, history, hist-path)
+      }
+    | Err(msg) ->
+      {
+        let e = ReplError(zero-span(), "E_REPL_RUNTIME", msg, None, "<repl>")
+        report-input-error(e, paths, srcs, submission)
+        repl-main(session, paths, srcs, history, hist-path)
+      }
+
+let repl-accept(session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str, submission: Str) -> Int {
+  let ts = session-type-session(session)
+  type-session-checkpoint(ts)
+  match (load-expr-forms(session, submission, "<repl>"))
+    | Err(e) ->
+      {
+        type-session-rollback!(ts)
+        match (e)
+          | ReplError(_, code, _, _, _) ->
+            if (is-unclosed-code(code)) -> repl-continue(session, paths, srcs, history, hist-path, submission) |
+            {
+              record-history(history, hist-path, submission)
+              report-input-error(e, paths, srcs, submission)
+              repl-main(session, paths, srcs, history, hist-path)
+            }
+      }
+    | Ok(forms) ->
+      {
+        record-history(history, hist-path, submission)
+        let snap = session-snapshot(session)
+        match (eval-program(session, forms))
+          | Err(e) ->
+            {
+              type-session-rollback!(ts)
+              session-restore!(session, snap)
+              report-input-error(e, paths, srcs, submission)
+              repl-main(session, paths, srcs, history, hist-path)
+            }
+          | Ok(v) ->
+            {
+              type-session-commit!(ts)
+              if (all-declarations(forms)) -> repl-main(session, paths, srcs, history, hist-path) | report-eval-result(v, session, paths, srcs, history, hist-path, submission)
+            }
+      }
+}
+
+let repl-main(session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str) -> Int {
+  write(stdout, "mn> ")
+  match (read-line(0))
+    | Err(_) ->
+      {
+        report-plain("cannot read stdin")
+        1
+      }
+    | Ok(raw) ->
+      if (raw == "") ->
+        {
+          write(stdout, "\n")
+          0
+        } |
+      {
+        let line = strip-line-ending(raw)
+        if (String.trim(line) == "") -> repl-main(session, paths, srcs, history, hist-path) |
+        {
+          let lead = String.trim-left(line)
+          if (String.starts-with(":", lead)) ->
+            match (handle-command(session, paths, srcs, history, hist-path, lead))
+              | ReplContinue(next-session, next-paths, next-srcs) -> repl-main(next-session, next-paths, next-srcs, history, hist-path)
+              | ReplExit(code) -> code | repl-accept(session, paths, srcs, history, hist-path, line)
+        }
+      }
+}
+
+pub let repl-command(file: Maybe Str, json: Bool) -> Int {
+  set-json-mode(json)
+  set!(repl-history-warned, false)
+  let history = ref([])
+  let hist-path = history-path()
+  match (file)
+    | None -> finish-eval(repl-main(session-empty(), [], Map.empty(), history, hist-path), json)
+    | Some(path) ->
+      match (load-file(session-empty(), path))
+        | Err(e) ->
+          {
+            report-repl-error-with(e, path, disk-source(path), Map.empty())
+            finish-eval(1, json)
+          }
+        | Ok(loaded) ->
+          match (loaded)
+            | Loaded(session, paths, srcs) -> finish-eval(repl-main(session, paths, srcs, history, hist-path), json)
 }

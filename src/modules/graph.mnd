@@ -55,6 +55,11 @@ let module-export-names = ref(Map.empty())
 ; them too.
 let variant-ctor-names = ref(Map.empty())
 
+; Renames applied to the entry module during the last flatten. `load-module`
+; in src/repl uses it to expose the entry's private bindings under their
+; original names to `mn eval` and the REPL.
+let root-module-renames = ref(Map.empty())
+
 ; `present` is false when the entry module has no `main`. `unit-ret` means
 ; that `main` is declared `-> Unit`, so the bootstrap returns 0 after calling it.
 record EntryMain {
@@ -851,6 +856,7 @@ let uniquify-module-body(path: Str, entry-path: Str, mid: Int, forms: List Ast, 
       Result.and-then(
         fn (_) {
           let renames = build-renames(forms, mid, main-symbol(path), Map.has(path, deref(qualified-imports)), path)
+          if (path == entry-path) -> set!(root-module-renames, renames)
           note-renamed-runtime!(path, forms, renames)
           let stripped = strip-imports-and-pub(forms, [])
           let renamed = rename-forms(stripped, renames)
@@ -1045,6 +1051,7 @@ let load-deps-list(from: Str, entry-path: Str, specs: List Str, visited: Ref (Ma
 let runtime-ops = ref(Map.empty())
 
 pub let flatten-module-graph(entry-path: Str, src: Str) -> Result Flat Str {
+  set!(root-module-renames, Map.empty())
   set!(qualified-imports, Map.empty())
   set!(module-export-names, Map.empty())
   set!(variant-ctor-names, Map.empty())
@@ -1079,6 +1086,9 @@ pub let strip-module-forms(forms: List Ast) -> List Ast =
 
 pub let import-specs(forms: List Ast) -> List Str =
   collect-import-specs(forms, [])
+
+pub let flatten-root-renames() -> Map Str Str =
+  deref(root-module-renames)
 
 pub let resolve-import(from-path: Str, spec: Str) -> Str =
   resolve-import-path(from-path, spec)

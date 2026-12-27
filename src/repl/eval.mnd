@@ -223,6 +223,32 @@ pub let session-set-module-aliases!(session: Session, aliases: Map Str Str) -> U
   match (session)
     | Session(_, _, _, _, _, _, slot) -> set!(slot, aliases)
 
+pub record SessionSnapshot {
+  env: Map Str Value
+  refs: List Value
+  closures: List Closure
+  defers: List Deferred
+  ctor-defs: Map Str ReplCtor
+  ctor-next: Int
+  aliases: Map Str Str
+}
+
+pub let session-snapshot(session: Session) -> SessionSnapshot =
+  SessionSnapshot(deref(session.env), deref(session.refs), deref(session.closures), deref(session.defer-stack), deref(session.ctors.defs), deref(session.ctors.next-tag), deref(session.module-aliases))
+
+pub let session-restore!(session: Session, snap: SessionSnapshot) -> Unit =
+  match (snap)
+    | SessionSnapshot(env, refs, closures, defers, ctor-defs, ctor-next, aliases) ->
+      {
+        set!(session.env, env)
+        set!(session.refs, refs)
+        set!(session.closures, closures)
+        set!(session.defer-stack, defers)
+        set!(session.ctors.defs, ctor-defs)
+        set!(session.ctors.next-tag, ctor-next)
+        set!(session.module-aliases, aliases)
+      }
+
 let env-get(session: Session, name: Str) -> Maybe Value =
   Map.lookup(name, deref(session.env))
 

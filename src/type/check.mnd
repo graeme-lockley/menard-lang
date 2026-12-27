@@ -3619,6 +3619,35 @@ pub let type-session-types(session: TypeSession) -> Map Str TypeDef =
 pub let type-session-imports(session: TypeSession, paths: List Str) -> Unit =
   ()
 
+record TypeSessionSnapshot {
+  env: EnvSnapshot
+  forms: List Ast
+  next: Int
+}
+
+let type-session-snapshots = ref([])
+
+; Save the whole typing session (environment, checked forms, counter) so a
+; REPL form whose evaluation fails can be rolled back completely.
+pub let type-session-checkpoint(session: TypeSession) -> Unit =
+  set!(type-session-snapshots, TypeSessionSnapshot(snapshot-env(session.env), deref(session.forms), deref(session.next)) :: deref(type-session-snapshots))
+
+pub let type-session-rollback!(session: TypeSession) -> Unit =
+  match (deref(type-session-snapshots))
+    | [] -> ()
+    | TypeSessionSnapshot(env, forms, next) :: rest ->
+      {
+        set!(type-session-snapshots, rest)
+        restore-env!(session.env, env)
+        set!(session.forms, forms)
+        set!(session.next, next)
+      }
+
+pub let type-session-commit!(session: TypeSession) -> Unit =
+  match (deref(type-session-snapshots))
+    | [] -> ()
+    | _ :: rest -> set!(type-session-snapshots, rest)
+
 pub let typecheck-forms(forms: List Ast) -> Result (List Ast) (List TypeError) =
   match (pack-rest(forms))
     | RestPack(packed, errs) ->

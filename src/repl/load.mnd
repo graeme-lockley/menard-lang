@@ -10,6 +10,7 @@ import "../reader/casing.mnd"
 import "../desugar/desugar.mnd"
 import "../desugar/rest.mnd"
 import "../type/check.mnd"
+import "../type/types.mnd"
 import "../modules/graph.mnd"
 import "../diag/helps.mnd"
 import "./eval.mnd"
@@ -145,6 +146,67 @@ let with-error-path(error: ReplError, path: Str) -> ReplError =
     | ReplError(sp, code, msg, help, epath) ->
       if (String.length(epath) > 0) -> error | ReplError(sp, code, msg, help, path)
 
+let decl-value-name(name-part: Ast) -> Maybe Str =
+  match (name-part)
+    | SymNode(n, _) -> Some(n)
+    | ParenNode(SymNode(n, _) :: _, _) -> Some(n)
+    | _ -> None
+
+let append-asts-l(xs: List Ast, ys: List Ast) -> List Ast =
+  match (xs)
+    | [] -> ys
+    | x :: rest -> x :: append-asts-l(rest, ys)
+
+let snoc-str-list(xs: List Str, x: Str) -> List Str =
+  match (xs)
+    | [] -> [x]
+    | h :: t -> h :: snoc-str-list(t, x)
+
+let has-name(xs: List Str, x: Str) -> Bool =
+  match (xs)
+    | [] -> false
+    | h :: t -> h == x || has-name(t, x)
+
+let add-name-unique(xs: List Str, x: Str) -> List Str =
+  if (has-name(xs, x)) -> xs | snoc-str-list(xs, x)
+
+let gather-value-names(form: Ast, acc: List Str) -> List Str =
+  match (form)
+    | ParenNode(SymNode("pub", _) :: inner :: [], _) -> gather-value-names(inner, acc)
+    | ParenNode(SymNode("let", _) :: name-part :: _, _) ->
+      match (decl-value-name(name-part))
+        | Some(n) -> add-name-unique(acc, n)
+        | None -> acc
+    | ParenNode(SymNode("defn", _) :: name-part :: _, _) ->
+      match (decl-value-name(name-part))
+        | Some(n) -> add-name-unique(acc, n)
+        | None -> acc
+    | _ -> acc
+
+let gather-value-names-list(forms: List Ast, acc: List Str) -> List Str =
+  match (forms)
+    | [] -> acc
+    | f :: rest -> gather-value-names-list(rest, gather-value-names(f, acc))
+
+let alias-form(original: Str, internal: Str) -> Ast {
+  let sp = Span(0, 0, 0, 1)
+  ParenNode([SymNode("let", sp), SymNode(original, sp), SymNode(internal, sp)], sp)
+}
+
+let alias-forms-for(names: List Str, renames: Map Str Str, acc: List Ast) -> List Ast =
+  match (names)
+    | [] -> acc
+    | n :: rest ->
+      match (Map.lookup(n, renames))
+        | Some(internal) ->
+          if (internal == n) -> alias-forms-for(rest, renames, acc) | alias-forms-for(rest, renames, append-asts-l(acc, [alias-form(n, internal)]))
+        | None -> alias-forms-for(rest, renames, acc)
+
+let root-alias-forms(desugared: List Ast) -> List Ast {
+  let names = gather-value-names-list(desugared, [])
+  alias-forms-for(names, flatten-root-renames(), [])
+}
+
 pub let load-module(path: Str, src: Str) -> Result Loaded ReplError =
   match (load-read-casing-desugar(path, src))
     | Err(e) -> Err(e)
@@ -157,7 +219,9 @@ pub let load-module(path: Str, src: Str) -> Result Loaded ReplError =
               {
                 let aliases =
                   if (has-import(desugared)) -> import-alias-paths(path, desugared) | Map.empty()
-                match (pack-rest(forms))
+                let root-aliases =
+                  if (has-import(desugared)) -> root-alias-forms(desugared) | []
+                match (pack-rest(append-asts-l(forms, root-aliases)))
                   | RestPack(packed, errs) ->
                     match (errs)
                       | [] ->
@@ -200,6 +264,26 @@ pub let load-expr-forms(session: Session, src: Str, path: Str) -> Result (List A
                         Ok(lower-runtime-forms(drop-list(all, before)))
                       }
                 }
+              | _ -> Err(first-rest-error([path], path, errs))
+      }
+
+pub let load-infer-expr(session: Session, src: Str, path: Str) -> Result Type ReplError =
+  match (load-read-casing-desugar(path, src))
+    | Err(e) -> Err(e)
+    | Ok(desugared) ->
+      {
+        let rewritten = rewrite-import-qualified(desugared, session-module-aliases(session))
+        let rooted = stamp-spans(rewritten, src, 1000000)
+        match (pack-rest(rooted))
+          | RestPack(packed, errs) ->
+            match (errs)
+              | [] ->
+                match (packed)
+                  | [expr] ->
+                    match (type-session-infer(session-type-session(session), expr))
+                      | Ok(t) -> Ok(t)
+                      | Err(es) -> Err(first-type-error([path], path, es))
+                  | _ -> Err(ReplError(zero-span(), "E_TYPE_EXPR", "expected one expression", catalogue-help("E_TYPE_EXPR"), path))
               | _ -> Err(first-rest-error([path], path, errs))
       }
 
