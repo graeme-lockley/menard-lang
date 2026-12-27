@@ -4,12 +4,14 @@
 ; @stable
 import std/console
 import std/fs
+import std/int as Int
 import std/io
 import std/list
 import std/path as Path
 import std/random as Rng
 pub import std/random (Random)
 import std/string as String
+import std/sys as Sys
 
 ; How many pass and fail lines a test process printed.
 pub record Counts {
@@ -25,6 +27,42 @@ pub record TestResult {
   failing: Maybe Str
   message: Str
 }
+
+; The fixed default run seed.
+; @test default-seed() => 0
+pub let default-seed() -> Int =
+  0
+
+; The run seed: arg(0) parsed as an integer when present and valid, else
+; default-seed. A future --seed flag supplies arg(0) through this slot.
+; @test if (Sys.arg-count() == 0) -> run-seed() == default-seed() | Int.from-str(Sys.arg(0)) == Some(run-seed())
+pub let run-seed() -> Int =
+  if (Sys.arg-count() == 0) -> default-seed() |
+  match (Int.from-str(Sys.arg(0)))
+    | Some(n) -> n
+    | None -> default-seed()
+
+; Fold name bytes into a nonnegative hash.
+let fold-name(name: Str, i: Int, h: Int) -> Int =
+  if (i >= String.length(name)) -> h |
+  fold-name(name, i + 1, (h * 131 + String.byte(i, name)) % 1000000007)
+
+; Derive a per-test seed from the run seed and name: fold the name bytes,
+; then take the first Rng.int draw from a fresh Rng.seed(run + hash).
+; @test derive-seed(0, "alpha") == derive-seed(0, "alpha")
+; @test derive-seed(0, "alpha") != derive-seed(0, "beta")
+pub let derive-seed(run: Int, name: Str) -> Int {
+  let h = fold-name(name, 0, 0)
+  let rng = Rng.seed(run + h)
+  Rng.int(rng)
+}
+
+; The seed for a named test under the current run seed.
+; @test seed("alpha") == derive-seed(run-seed(), "alpha")
+; @test seed("alpha") == seed("alpha")
+; @test seed("alpha") != seed("beta")
+pub let seed(name: Str) -> Int =
+  derive-seed(run-seed(), name)
 
 ; Hidden names, dependencies, and build output are not test roots.
 let skip-name(name: Str) -> Bool =
@@ -117,34 +155,34 @@ pub let summary(c: Counts, ms: Int, on: Bool) -> Unit =
 ; @test for-all(7, 0, fn (_) = 3, fn (_) = false).iterations => 0
 ; @test for-all(7, 5, fn (_) = 3, fn (v) = v >= 5) => TestResult(false, 1, 7, Some("3"), "for-all failed at iteration 1/5 (seed 7): 3")
 ; @test for-all(7, 5, fn (_) = 3, fn (v) = v >= 5).iterations => 1
-pub let for-all[a](seed: Int, iterations: Int, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
+pub let for-all[a](base: Int, iterations: Int, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
   if (iterations < 0) -> panic("Test.for-all: negative iterations") |
   {
-    let rng = Rng.seed(seed)
-    for-all-loop(1, iterations, seed, rng, gen, prop)
+    let rng = Rng.seed(base)
+    for-all-loop(1, iterations, base, rng, gen, prop)
   }
 
 ; The loop for for-all: i runs from 1 to total inclusive.
-let for-all-loop[a](i: Int, total: Int, seed: Int, rng: Random, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
+let for-all-loop[a](i: Int, total: Int, base: Int, rng: Random, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult =
   if (i > total) ->
     TestResult(
       true,
       total,
-      seed,
+      base,
       None,
-      String.concat("for-all passed ", show(total), " iterations (seed ", show(seed), ")")
+      String.concat("for-all passed ", show(total), " iterations (seed ", show(base), ")")
     ) |
   {
     let value = gen(rng)
-    if (prop(value)) -> for-all-loop(i + 1, total, seed, rng, gen, prop) |
+    if (prop(value)) -> for-all-loop(i + 1, total, base, rng, gen, prop) |
     {
       let shown = show(value)
       TestResult(
         false,
         i,
-        seed,
+        base,
         Some(shown),
-        String.concat("for-all failed at iteration ", show(i), "/", show(total), " (seed ", show(seed), "): ", shown)
+        String.concat("for-all failed at iteration ", show(i), "/", show(total), " (seed ", show(base), "): ", shown)
       )
     }
   }

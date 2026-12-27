@@ -1,5 +1,7 @@
 ; Generative-test helper behavior: passing runs, early stop, and reporting.
+import std/int as Int
 import std/random as Random
+import std/sys as Sys
 import std/test
 
 test "for-all passes when the property holds" = {
@@ -40,3 +42,24 @@ test "for-all is deterministic for the same seed and generator" = {
   let b = for-all(13, 20, fn (r) = Random.int-between(0, 99, r), fn (n) = n < 0)
   a == b && a.seed == 13 && a.iterations >= 1
 }
+
+test "default-seed is the fixed zero" =
+  default-seed() == 0
+
+test "run-seed reads the runner's default seed argument" =
+  Sys.arg-count() > 0 &&
+    Int.from-str(Sys.arg(0)) == Some(default-seed()) &&
+    run-seed() == default-seed()
+
+test "seed derives deterministically from the run seed and name" = {
+  let run = run-seed()
+  seed("alpha") == derive-seed(run, "alpha") &&
+    seed("alpha") == seed("alpha") &&
+    seed("alpha") != seed("beta")
+}
+
+test "derive-seed is repeatable and separates names" =
+  derive-seed(0, "alpha") == derive-seed(0, "alpha") &&
+    derive-seed(0, "alpha") != derive-seed(0, "beta") &&
+    derive-seed(123, "x") == derive-seed(123, "x") &&
+    derive-seed(0, "alpha") != derive-seed(1, "alpha")

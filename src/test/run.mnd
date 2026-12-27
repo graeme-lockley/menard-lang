@@ -318,7 +318,7 @@ let run-files(path: Str, files: List Str, originals: Map Str Str, clean: Bool, v
   match (build-suite(files, path, clean, cc, runtime, quiet))
     | Err(msg) -> report-suite-error(msg, started, on)
     | Ok(bin) ->
-      match (spawn-capture([bin], ""))
+      match (spawn-capture([bin, show(default-seed())], ""))
         | Err(_) -> report-suite-error(String.concat("cannot spawn ", bin), started, on)
         | Ok(SpawnOutput(st, text, err)) ->
           {
