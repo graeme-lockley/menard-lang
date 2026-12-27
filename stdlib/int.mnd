@@ -1,6 +1,7 @@
 ; Decimal integer parsing from a byte string.
 ; @module std/int
 import std/string as String
+import std/float as Float
 
 ; The integer spelled by n: an optional leading minus followed by one or more ASCII digits.
 ; Empty, a lone minus, a leading plus, whitespace, trailing junk, and values outside the
@@ -55,3 +56,14 @@ let from-digit(n: Str, i: Int, acc: Int, neg: Bool, seen: Bool) -> Maybe Int {
       }
     } | None
 }
+
+; The Float nearest to n, rounding ties to even. Exact for |n| <= 2^53.
+; @test to-float(0) => 0.0
+; @test to-float(42) => 42.0
+; @test to-float(-7) => -7.0
+; @test to-float(from-str("4611686018427387903") ?? 0) => 4611686018427388000.0
+; @test to-float(from-str("-4611686018427387904") ?? 0) => -4611686018427388000.0
+; @test show(to-float(9007199254740993)) => "9007199254740992.0"
+; @test show(to-float(-9007199254740993)) => "-9007199254740992.0"
+pub let to-float(n: Int) -> Float =
+  Float.from-str(String.concat(String.from-int(n), ".0")) ?? 0.0

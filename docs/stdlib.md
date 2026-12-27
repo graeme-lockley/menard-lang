@@ -199,6 +199,7 @@ Predicates and ASCII case, using character literals. There is no conversion betw
 | Function | |
 | --- | --- |
 | `from-str(s)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more ASCII digits inside the 63-bit range, otherwise `None`. |
+| `to-float(n)` | The `Float` nearest to `n`, rounding ties to even. See `std/float` and `Float.to-int`. |
 
 The full `Int` range is `-4611686018427387904` through `4611686018427387903`.
 `Int.from-str` rejects `""`, a lone minus `"-"`, a leading `+` (`"+12"`),

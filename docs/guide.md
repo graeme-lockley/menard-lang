@@ -477,6 +477,10 @@ overflow are `None`. Use `?? 0` where a default is intended, or
 `List.filter-map(Int.from-str, xs)` to drop invalid tokens; see the
 [LIB-08 migration](migration.md#lib-08).
 
+`Int.to-float` converts an `Int` to the nearest `Float`, rounding ties to even;
+`Float.to-int` goes back and returns `None` out of range. See
+[`std/float`](stdlib.md#float).
+
 `std/char` is ASCII case and a few predicates, written with character
 literals: `Char.is-digit('5')`, `Char.to-upper('q')`.
 
