@@ -1,0 +1,140 @@
+; LIB-07: Elm-parity collection additions across List, Map, Set, String,
+; Maybe, and Result, exercised identically on the interpreter and stage0 native.
+import std/list as List
+import std/map as Map
+import std/set as Set
+import std/string as String
+import std/maybe as Maybe
+import std/result as Result
+import std/string-buffer as Buf
+
+let check(ok: Bool) -> Unit =
+  if (ok) -> () | panic("LIB-07 corpus assertion failed")
+
+let append-bytes(bs: List Int, sb: StringBuffer) -> Unit =
+  match (bs)
+    | [] -> ()
+    | b :: rest ->
+      {
+        Buf.append-byte!(sb, b)
+        append-bytes(rest, sb)
+      }
+
+let from-bytes(bs: List Int) -> Str {
+  let sb = Buf.new()
+  append-bytes(bs, sb)
+  Buf.to-str(sb)
+}
+
+let bytes-of(s: Str) -> List Int {
+  let n = String.length(s)
+  loop (at = 0, out = [])
+    if (at >= n) -> List.reverse(out) | recur(at + 1, String.byte(at, s) :: out)
+}
+
+let map-partition-keys(m: Map Str Int) -> List Str * List Str =
+  match (Map.partition(fn (_, v) = v > 1, m))
+    | (yes, no) -> (Map.keys(yes), Map.keys(no))
+
+let set-partition-lists(s: Set.Set Int) -> List Int * List Int =
+  match (Set.partition(fn (n) = n > 1, s))
+    | (yes, no) -> (Set.to-list(yes), Set.to-list(no))
+
+let main() -> Int {
+  ; List: right fold, zipped maps, prefix walks, scan, chunks, grouping, and search.
+  let folded = List.foldr(fn (n, acc) = n - acc, 0, [1, 2, 3])
+  check(folded == 2)
+  println("list.foldr: ", folded)
+  println("list.foldr empty: ", List.foldr(fn (n, acc) = n - acc, 7, []))
+  println("list.foldr one: ", List.foldr(fn (n, acc) = n - acc, 0, [5]))
+  println("list.map2 short: ", List.map2(fn (a, b) = a * 10 + b, [3, 4], [1, 2, 5]))
+  println("list.map2 pipe: ", [1, 2] |> List.map2(fn (a, b) = a * 10 + b, [3, 4]))
+  println("list.map3 short: ", List.map3(fn (a, b, c) = a * 100 + b * 10 + c, [2], [3], [1, 4]))
+  println("list.map4 short: ", List.map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, [2, 5], [3], [4, 7], [1, 9]))
+  println("list.map5 short: ", List.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, [2], [3], [4], [5], [1, 9]))
+  println("list.take-while: ", List.take-while(fn (n) = n < 3, [1, 2, 3, 1]))
+  println("list.drop-while: ", List.drop-while(fn (n) = n < 3, [1, 2, 3, 1]))
+  println("list.scanl: ", List.scanl(fn (a, n) = a + n, 0, [1, 2, 3]))
+  println("list.chunks: ", List.chunks(2, [1, 2, 3, 4, 5]))
+  println("list.chunks zero: ", List.chunks(0, [1, 2]))
+  println("list.unique: ", List.unique([3, 1, 3, 2, 1]))
+  println("list.group-by: ", List.group-by(fn (n) = n % 2, [1, 2, 3, 4, 5]))
+  println("list.count: ", List.count(fn (n) = n > 2, [1, 3, 4, 2]))
+  println("list.find-index: ", List.find-index(fn (n) = n > 2, [1, 2, 3, 4]))
+  println("list.find-index none: ", List.find-index(fn (n) = n > 9, [1, 2]))
+  println("list.zip-with short: ", List.zip-with(fn (a, b) = a + b, [10, 20], [1, 2, 3]))
+  println("list.zip-with pipe: ", [1, 2, 3] |> List.zip-with(fn (a, b) = a + b, [10, 20]))
+  ; Map: update, ordered partition, deterministic union/intersect/diff, and foldr.
+  let m1 = Map.from-list([("c", 3), ("a", 1), ("b", 2)])
+  println("map.update insert: ", m1 |> Map.update("d", fn (_) = Some(4)) |> Map.to-list())
+  println("map.update remove: ", m1 |> Map.update("b", fn (_) = None) |> Map.to-list())
+  println(
+    "map.update change: ",
+    m1 |> Map.update(
+      "b",
+      fn (v) =
+        if (v == Some(2)) -> Some(20) | None
+    ) |> Map.to-list()
+  )
+  println("map.partition: ", map-partition-keys(m1))
+  let other = Map.from-list([("b", 9), ("d", 4), ("a", 8)])
+  println("map.union primary wins: ", m1 |> Map.union(other) |> Map.to-list())
+  println("map.intersect from primary: ", m1 |> Map.intersect(other) |> Map.to-list())
+  println("map.diff from primary: ", m1 |> Map.diff(other) |> Map.to-list())
+  let map-folded = Map.foldr(fn (acc, (_, v)) = acc * 10 + v, 0, m1)
+  check(map-folded == 321)
+  println("map.foldr: ", map-folded)
+  ; Set: ordered foldr and partition.
+  let s1 = Set.from-list([3, 1, 2])
+  let set-folded = Set.foldr(fn (acc, n) = acc * 10 + n, 0, s1)
+  check(set-folded == 321)
+  println("set.foldr: ", set-folded)
+  println("set.partition: ", set-partition-lists(s1))
+  ; String: scalar reverse, scalar padding, byte indexes, ASCII-only case.
+  println("string.reverse: ", String.reverse("Aé😀"))
+  check(String.reverse("Aé😀") == "😀éA")
+  let bad = from-bytes([226, 130])
+  let reversed-bad = String.reverse(bad)
+  check(reversed-bad == "�")
+  println("string.reverse invalid bytes: ", bytes-of(reversed-bad))
+  println("string.pad-left: ", String.pad-left(5, '0', "7"))
+  println("string.pad-right: ", String.pad-right(5, '0', "7"))
+  let padded = String.pad(5, '.', "ab")
+  check(padded == ".ab..")
+  println("string.pad: ", padded)
+  let scalar-padded = String.pad-left(4, '\u{E9}', "😀")
+  check(scalar-padded == "ééé😀")
+  println("string.pad-left scalar: ", scalar-padded)
+  println("string.pad-left unchanged: ", String.pad-left(3, '0', "12345"))
+  println("string.indexes overlap: ", String.indexes("aa", "aaaa"))
+  println("string.indexes empty: ", String.indexes("", "abc"))
+  println("string.indexes mixed: ", String.indexes("ba", "ababa"))
+  println("string.to-upper ascii: ", String.to-upper("aéZ"))
+  println("string.to-lower ascii: ", String.to-lower("AÉz"))
+  check(String.to-upper("aéZ") == "AéZ")
+  check(bytes-of(String.to-upper("😀a")) == bytes-of("😀A"))
+  check(String.to-lower("AÉz") == "aÉz")
+  ; Maybe: map3 through map5 all-present and None propagation.
+  println("maybe.map3 ok: ", Maybe.map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), Some(2), Some(3)))
+  println("maybe.map3 none: ", Maybe.map3(fn (a, b, c) = a * 100 + b * 10 + c, Some(1), None, Some(3)))
+  println("maybe.map4 ok: ", Maybe.map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), Some(3), Some(4)))
+  println("maybe.map4 none: ", Maybe.map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Some(1), Some(2), Some(3), None))
+  println("maybe.map5 ok: ", Maybe.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), Some(4), Some(5)))
+  println("maybe.map5 none: ", Maybe.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, None, Some(2), Some(3), Some(4), Some(5)))
+  println("maybe.map5 pipe: ", Some(5) |> Maybe.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Some(1), Some(2), Some(3), Some(4)))
+  ; Result: map3 through map5 all-present and first Err payload in argument order.
+  println("result.map3 ok: ", Result.map3(fn (a, b, c) = a * 100 + b * 10 + c, Ok(1), Ok(2), Ok(3)))
+  let first3 = Result.map3(fn (a, b, c) = a * 100 + b * 10 + c, Err("a"), Err("b"), Err("c"))
+  check(first3 == Err("a"))
+  println("result.map3 first err: ", first3)
+  println("result.map4 ok: ", Result.map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Ok(1), Ok(2), Ok(3), Ok(4)))
+  let first4 = Result.map4(fn (a, b, c, d) = a * 1000 + b * 100 + c * 10 + d, Err("a"), Err("b"), Err("c"), Err("d"))
+  check(first4 == Err("a"))
+  println("result.map4 first err: ", first4)
+  println("result.map5 ok: ", Result.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Ok(1), Ok(2), Ok(3), Ok(4), Ok(5)))
+  let first5 = Result.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Err("a"), Err("b"), Err("c"), Err("d"), Err("e"))
+  check(first5 == Err("a"))
+  println("result.map5 first err: ", first5)
+  println("result.map5 pipe: ", Ok(5) |> Result.map5(fn (a, b, c, d, e) = a * 10000 + b * 1000 + c * 100 + d * 10 + e, Ok(1), Ok(2), Ok(3), Ok(4)))
+  0
+}

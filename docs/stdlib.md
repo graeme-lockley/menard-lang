@@ -36,12 +36,12 @@ The Build F comparison, now filled:
 
 | Elm module | Menard before LIB-07 | Added by LIB-07 |
 | --- | --- | --- |
-| `List` | `map`, `filter`, `fold` (left), `filter-map`, `indexed-map`, `partition`, `intersperse`, `sort`, `sort-by`, `zip`, `unzip`, `take`, `drop`, `concat`, `flat-map`, `any`, `all`, `member`, `find`, `sum`, `product`, `minimum`, `maximum`, `range`, `repeat`, `reverse`, `append`, `nth`, `head`, `tail`, `singleton` | `foldr`, `map2`–`map5`, `take-while`, `drop-while`, `scanl`, `chunks`, `unique`, `group-by`, `count`, `find-index`, `zip-with` |
+| `List` | `map`, `filter`, `fold` (left), `filter-map`, `indexed-map`, `partition`, `intersperse`, `sort`, `sort-by`, `zip`, `unzip`, `take`, `drop`, `concat`, `flat-map`, `any`, `all`, `member`, `find`, `sum`, `product`, `minimum`, `maximum`, `range`, `repeat`, `reverse`, `append`, `nth`, `head`, `tail`, `singleton` | `foldr`, `map2`, `map3`, `map4`, `map5`, `take-while`, `drop-while`, `scanl`, `chunks`, `unique`, `group-by`, `count`, `find-index`, `zip-with` |
 | `String` | `length`, `byte`, `slice`, `concat`, `from-char`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim*`, `index-of*`, `split*`, `join`, `lines`, `words`, `from-int` | `reverse`, `pad`, `pad-left`, `pad-right`, `indexes`, `to-upper`, `to-lower`; `chars`/`from-chars` are LIB-03; `to-float`/`from-float` are LIB-01 |
 | `Dict` (`Map`) | `empty`, `singleton`, `set`, `lookup`, `has`, `size`, `keys`, `values`, `from-list`, `to-list`, `map`, `filter`, `fold`, `remove`, `merge` | `update`, `partition`, `union`, `intersect`, `diff`, `foldr` |
 | `Set` | LIB-02: `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map` | `foldr`, `partition` |
-| `Maybe` | `map`, `and-then`, `map2` | `map3`–`map5`; `??` is the `withDefault` form |
-| `Result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` | `map3`–`map5`; `??` is the `withDefault` form |
+| `Maybe` | `map`, `and-then`, `map2` | `map3`, `map4`, `map5`; `??` is the `withDefault` form |
+| `Result` | `map`, `and-then`, `map2`, `map-error`, `to-maybe`, `from-maybe` | `map3`, `map4`, `map5`; `??` is the `withDefault` form |
 | `Basics` | `id`, `always`, `not`, `min`, `max`, `abs`, `clamp` | No addition; `Int`/`Float` own numeric functions. Recorded as a deliberate divergence. |
 
 ### Deliberate divergences

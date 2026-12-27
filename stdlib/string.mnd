@@ -2,7 +2,6 @@
 ; @module std/string
 ; @stable
 import std/char as Char
-import std/list as List
 import std/string-buffer as Buf
 
 ; Byte length of s.
@@ -553,6 +552,22 @@ pub let is-digit-byte(b: Int) -> Bool =
 pub let hex-value(b: Int) -> Maybe Int =
   if (b >= 48 && b <= 57) -> Some(b - 48) | if (b >= 65 && b <= 70) -> Some(b - 55) | if (b >= 97 && b <= 102) -> Some(b - 87) | None
 
+; List length helper kept private so String stays self-contained.
+let list-length[a](xs: List a) -> Int =
+  match (xs)
+    | [] -> 0
+    | _ :: rest -> 1 + list-length(rest)
+
+; Reverse helper kept private so String stays self-contained.
+let list-reverse-onto[a](xs: List a, acc: List a) -> List a =
+  match (xs)
+    | [] -> acc
+    | head :: rest -> list-reverse-onto(rest, head :: acc)
+
+; Reverse xs.
+let list-reverse[a](xs: List a) -> List a =
+  list-reverse-onto(xs, [])
+
 ; Reverse the Unicode scalar sequence of s.
 ; This is code-point-based, not byte-based; invalid UTF-8 maximal subparts become
 ; U+FFFD through chars-replacing before reversing.
@@ -567,7 +582,7 @@ pub let hex-value(b: Int) -> Maybe Int =
 ;   reverse(Buf.to-str(sb)) == "\u{FFFD}"
 ; } => true
 pub let reverse(s: Str) -> Str =
-  from-chars(List.reverse(chars-replacing(s)))
+  from-chars(list-reverse(chars-replacing(s)))
 
 ; Append count copies of fill's UTF-8 encoding to sb.
 let append-fill(sb: StringBuffer, fill: Char, count: Int) -> Unit =
@@ -585,7 +600,7 @@ let append-fill(sb: StringBuffer, fill: Char, count: Int) -> Unit =
 ; @test pad-left(3, '0', "12345") => "12345"
 ; @test pad-left(4, '\u{E9}', "\u{1F600}") => "\u{E9}\u{E9}\u{E9}\u{1F600}"
 pub let pad-left(n: Int, fill: Char, s: Str) -> Str {
-  let count = n - List.length(chars-replacing(s))
+  let count = n - list-length(chars-replacing(s))
   if (count <= 0) -> s |
   {
     let sb = Buf.new()
@@ -602,7 +617,7 @@ pub let pad-left(n: Int, fill: Char, s: Str) -> Str {
 ; @test pad-right(3, '0', "12345") => "12345"
 ; @test pad-right(4, '\u{E9}', "\u{1F600}") => "\u{1F600}\u{E9}\u{E9}\u{E9}"
 pub let pad-right(n: Int, fill: Char, s: Str) -> Str {
-  let count = n - List.length(chars-replacing(s))
+  let count = n - list-length(chars-replacing(s))
   if (count <= 0) -> s |
   {
     let sb = Buf.new()
@@ -622,7 +637,7 @@ pub let pad-right(n: Int, fill: Char, s: Str) -> Str {
 ; @test pad(1, '.', "") => "."
 ; @test pad(4, '\u{E9}', "\u{1F600}") => "\u{E9}\u{1F600}\u{E9}\u{E9}"
 pub let pad(n: Int, fill: Char, s: Str) -> Str {
-  let count = n - List.length(chars-replacing(s))
+  let count = n - list-length(chars-replacing(s))
   if (count <= 0) -> s |
   {
     let left = count / 2
@@ -653,7 +668,7 @@ pub let indexes(needle: Str, s: Str) -> List Int {
 ; Scan s from byte from for occurrences of needle, accumulating offsets in reverse.
 let indexes-from(needle: Str, s: Str, from: Int, sn: Int, n: Int) -> List Int =
   loop (at = from, out = [])
-    if (at + n > sn) -> List.reverse(out) | if (bytes-eq(s, at, needle, 0, n)) -> recur(at + 1, at :: out) | recur(at + 1, out)
+    if (at + n > sn) -> list-reverse(out) | if (bytes-eq(s, at, needle, 0, n)) -> recur(at + 1, at :: out) | recur(at + 1, out)
 
 ; The ASCII uppercase byte for b; every other byte is unchanged.
 let ascii-upper-byte(b: Int) -> Int =
