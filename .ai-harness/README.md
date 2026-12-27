@@ -96,9 +96,9 @@ Build's gates are the repo's own checks, cheap ones first: not-main, has-commits
 card-commits, facts-sha, closes-issue, `make fmt-check`, `make typecheck`,
 `make decisions-nav-check`, a cold `make`, `make test`, `make memory-checks`, `./mn test`,
 `make check-fixed-point` (skipped only when the diff is docs or harness definitions), push.
-Build is linear (WIP 1): one gate run is about 10–15 minutes. `rebase` and `review` are
-parallel (WIP 3) because they are cheap and read-only, so cards do not queue behind a long
-build.
+Build is parallel (WIP 5): one gate run is about 10–15 minutes. `rebase` (WIP 3) and `review`
+(WIP 5) are parallel too because they are cheap and read-only, so cards do not queue behind a
+long build.
 
 The fixup gate owns `facts.sha` and mechanical formatting, so the build agent neither writes
 `facts.sha` nor runs `mn fmt`; a forgotten format or an agent-misquoted SHA cannot bounce the

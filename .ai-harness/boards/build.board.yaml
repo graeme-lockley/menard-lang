@@ -1,9 +1,9 @@
 # Delivery board: plan → human release → deps → branch → build+QC → rebase → review → pr → land.
 # Models: `fast` (plan, build, review) with one `reasoning` retry for a stuck build. Map them in
 # $SYSTEM_HOME/server.yaml.
-# Build is linear (wip 1): one gate run is make, make ci, ./mn test, the memory checks and,
-# unless the diff is docs-only, the fixed point — about 10–15 minutes on this host. The cheap
-# review and rebase columns are parallel so cards do not queue behind a long build.
+# Build runs up to 5 cards in parallel (wip 5): one gate run is make, make ci, ./mn test, the
+# memory checks and, unless the diff is docs-only, the fixed point — about 10–15 minutes on this
+# host. Review is also parallel (wip 5) so cards do not queue behind a long build.
 id: build
 version: 1
 entry: plan
@@ -98,7 +98,7 @@ columns:
 
   - id: build
     description: "Build the plan's Task graph in small green commits and run its gates."
-    wip: 1
+    wip: 5
     action:
       type: agent
       description: "The build agent works the Tasks in order and commits each node; a stuck fast model escalates to reasoning once."
@@ -216,7 +216,7 @@ columns:
 
   - id: review
     description: "Review the branch for quality and conformance to the plan and its acceptance criteria."
-    wip: 3
+    wip: 5
     action:
       type: agent
       description: "The review agent checks the branch against the plan; review cannot change the branch, so a retry sees the same diff."
