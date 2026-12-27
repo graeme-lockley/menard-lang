@@ -131,10 +131,11 @@ this change.
 
 ## LIB-09 — `list-dir` returns a sorted `List Str`
 
-**Was.** `Fs.list-dir(path)` returned `Result Str IoError`: directory names
-joined by `\n` in whatever order the OS or host filesystem supplied, with
-`Ok("")` for both an empty directory and a failed open. Callers had to split
-the string and sort it themselves, so direct callers could observe OS order.
+**Was.** `Fs.list-dir(path)` returned `Str`: directory names joined by `\n` in
+whatever order the OS or host filesystem supplied, with `""` for both an
+empty directory and a failed open. Callers had to split the string and sort
+it themselves, so direct callers could observe OS order and could not tell an
+empty directory from a failure.
 
 **Is.** `Fs.list-dir(path)` returns `Result (List Str) IoError` with names
 only (no `.` or `..`), sorted in the canonical byte order (§2.11.O), and with
@@ -144,10 +145,11 @@ directory is `Err(Permission)`. Callers match the result and receive a
 ready-to-use sorted list.
 
 **Codemod.** No automated codemod exists yet; TOOL-12 `mn fix` is deferred to
-Phase 4 and out of scope for LIB-09. Until then, migrate by hand: replace
-arms that split the old `Ok(names)` string with `Ok(names) -> ...` and pass
-`names` directly to the existing walker or loop (the list is already sorted
-and excludes `.`/`..`). Delete helpers that only split the newline blob (such
+Phase 4 and out of scope for LIB-09. Until then, migrate by hand: replace a
+`list-dir(dir)` call passed to a split helper with `match (list-dir(dir))`
+whose `Ok(names)` arm passes `names` directly to the existing walker or loop
+(the list is already sorted and excludes `.`/`..`), and whose `Err(_)` arm
+preserves the old empty/skip result. Delete helpers that only split the newline blob (such
 as `lines-of`, `split-acc`, or `split-names`); see `src/tools/docs.mnd`,
 `src/test/doctest.mnd`, and `stdlib/test.mnd` for the updated call shape.
 Where a single string is still wanted, join explicitly.
