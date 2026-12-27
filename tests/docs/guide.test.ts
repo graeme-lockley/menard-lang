@@ -108,6 +108,26 @@ describe("guide snippets and truth", () => {
     expect(net).toContain("Err(NetErr(Unsupported))");
   });
 
+  test("the Paths, JSON, and time section contains the URL helper example", () => {
+    const paths = section(guide, "### Paths, JSON, and time");
+    expect(paths).toContain("POSIX-only");
+    expect(paths).toContain("Windows paths are out of scope");
+    expect(paths).toContain("percent-encode");
+    expect(paths).toContain("percent-decode");
+    expect(paths).toContain("query-params");
+    expect(paths).toContain("with-query");
+    const block = fences(paths).find(
+      (f) =>
+        f.lang === "menard" &&
+        f.body.includes("import std/path as Path") &&
+        /\blet\s+main\b/.test(f.body),
+    );
+    expect(block).toBeDefined();
+    expect(block!.body).toContain("Path.percent-encode");
+    expect(block!.body).toContain("Path.percent-decode");
+    expect(block!.body).toContain("Path.with-query");
+  });
+
   test("the network section documents Result Err(Unsupported) and Unit close no-ops", () => {
     const net = section(guide, "## Network is native-only");
     expect(net).toContain("Result");
@@ -176,6 +196,12 @@ describe("guide snippets and truth", () => {
         marker: "add-months(jan31, 1)",
         output:
           "2024-02-29T12:00:00.000Z\n4\n1970-01-01T00:00:00.000Z\n",
+      },
+      {
+        name: "path URL helpers",
+        marker: "Path.with-query",
+        output:
+          "a%20b%2Fc\na b/c\nhttps://user@[::1]:8080/search?q=menard%20lang&page=2#top\n",
       },
     ];
     const used = new Set<string>();

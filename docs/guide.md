@@ -508,12 +508,30 @@ literals: `Char.is-digit('5')`, `Char.to-upper('q')`.
 
 ### Paths, JSON, and time
 
-`std/path` is pure POSIX path and URL-shaped string helpers (`join`,
-`normalize`, `parse-url`). `std/json` encodes and decodes a dedicated `Json`
-ADT. `std/time` is wall clock, durations, civil time, and calendar helpers with
-fixed UTC offsets — the OS clock is `Time.now-ms()`; filesystem `mtime` stays on
-`std/fs`. Offsets are fixed: there is no IANA zone database, DST handling, or
-time-zone conversion.
+`std/path` is pure POSIX-only path and URL-shaped string helpers: path
+operations (`join`, `normalize`, `split`), URL parsing and building
+(`parse-url`, `build-url`), and percent/query helpers (`percent-encode`,
+`percent-decode`, `query-params`, `with-query`) using `Component` or `FullUrl`
+policies. Windows paths are out of scope. `std/json` encodes and decodes a
+dedicated `Json` ADT. `std/time` is wall clock, durations, civil time, and
+calendar helpers with fixed UTC offsets — the OS clock is `Time.now-ms()`;
+filesystem `mtime` stays on `std/fs`. Offsets are fixed: there is no IANA zone
+database, DST handling, or time-zone conversion.
+
+```menard
+import std/path as Path
+
+let main() -> Int {
+  let encoded = Path.percent-encode(Path.Component, "a b/c")
+  let decoded = Path.percent-decode(Path.Component, encoded)
+  println(encoded)
+  println(decoded)
+  let url = "https://user@[::1]:8080/search?old=1#top"
+  let rebuilt = Path.with-query([("q", "menard lang"), ("page", "2")], url)
+  println(rebuilt)
+  0
+}
+```
 
 ```menard
 import std/time
