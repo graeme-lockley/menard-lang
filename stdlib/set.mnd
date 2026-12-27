@@ -1,0 +1,171 @@
+; Operations on a set of orderable elements, backed by a Map a Unit.
+; The set is the last parameter, so a pipe can fill it.
+; @module std/set
+import std/map as Map
+import std/list as List
+
+; A set of elements. The entries map is the ordered representation; keys are
+; in Map's compare order, and every value is Unit.
+pub record Set[a] {
+  entries: Map a Unit
+}
+
+; A set with no elements.
+; @test is-empty(empty()) => true
+; @test size(empty()) => 0
+pub let empty[a]() -> Set a =
+  Set(Map.empty())
+
+; A set holding only x.
+; @test to-list(singleton(1)) => [1]
+; @test member("a", singleton("a")) => true
+; @test show(singleton("a")) => "Set({\"a\" => ()})"
+pub let singleton[a](x: a) -> Set a =
+  Set(Map.singleton(x, ()))
+
+; s with x added.
+; @test member(1, insert(1, empty())) => true
+; @test size(insert(1, insert(1, empty()))) => 1
+; @test size(insert(2, singleton(1))) => 2
+pub let insert[a](x: a, s: Set a) -> Set a =
+  Set(Map.set(x, (), s.entries))
+
+; s without x. Removing an absent element leaves s unchanged.
+; @test member(1, remove(1, singleton(1))) => false
+; @test size(remove(9, singleton(1))) => 1
+; @test member(2, remove(1, insert(2, singleton(1)))) => true
+pub let remove[a](x: a, s: Set a) -> Set a =
+  Set(Map.remove(x, s.entries))
+
+; Whether x is an element of s.
+; @test member(1, singleton(1)) => true
+; @test member(2, singleton(1)) => false
+pub let member[a](x: a, s: Set a) -> Bool =
+  Map.has(x, s.entries)
+
+; How many elements s holds.
+; @test size(empty()) => 0
+; @test size(insert(1, insert(2, empty()))) => 2
+pub let size[a](s: Set a) -> Int =
+  Map.size(s.entries)
+
+; Whether s has no elements.
+; @test is-empty(empty()) => true
+; @test is-empty(singleton(1)) => false
+pub let is-empty[a](s: Set a) -> Bool =
+  Map.is-empty(s.entries)
+
+; s union other. Both sides keep their elements; overlap keeps the Unit value.
+; @test to-list(union(singleton(2), singleton(1))) => [1, 2]
+; @test (singleton(1) |> union(singleton(2)) |> to-list()) => [1, 2]
+; @test to-list(union(singleton(1), singleton(1))) => [1]
+pub let union[a](other: Set a, s: Set a) -> Set a =
+  Set(Map.merge(other.entries, s.entries))
+
+; s intersection other: elements in both sets.
+let intersect-onto[a](keys: List a, other: Set a, acc: Set a) -> Set a =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t ->
+        if (member(k, other)) -> recur(t, insert(k, out)) | recur(t, out)
+
+; Elements present in both s and other.
+; @test to-list(intersection(singleton(2), singleton(1))) => []
+; @test to-list(intersection(singleton(1), insert(1, insert(2, empty())))) => [1]
+; @test (insert(2, insert(3, singleton(1))) |> intersection(insert(2, singleton(1))) |> to-list()) => [1, 2]
+pub let intersection[a](other: Set a, s: Set a) -> Set a =
+  intersect-onto(Map.keys(s.entries), other, empty())
+
+; s difference other: elements of s that are not in other.
+let difference-onto[a](keys: List a, other: Set a, acc: Set a) -> Set a =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t ->
+        if (member(k, other)) -> recur(t, out) | recur(t, insert(k, out))
+
+; s minus other.
+; @test to-list(difference(singleton(2), singleton(1))) => [1]
+; @test to-list(difference(singleton(1), singleton(1))) => []
+; @test (insert(2, insert(3, singleton(1))) |> difference(singleton(1)) |> to-list()) => [2, 3]
+pub let difference[a](other: Set a, s: Set a) -> Set a =
+  difference-onto(Map.keys(s.entries), other, empty())
+
+; Whether every element of s is also an element of other.
+let subset-onto[a](keys: List a, other: Set a, ok: Bool) -> Bool =
+  loop (rest = keys, so-far = ok)
+    match (rest)
+      | [] -> so-far
+      | k :: t ->
+        if (member(k, other)) -> recur(t, so-far) | recur(t, false)
+
+; Whether s is a subset of other.
+; @test is-subset(insert(1, insert(2, insert(3, empty()))), insert(1, insert(2, singleton(1)))) => true
+; @test is-subset(insert(1, insert(2, insert(3, empty()))), singleton(4)) => false
+; @test is-subset(singleton(1), empty()) => true
+; @test is-subset(empty(), singleton(1)) => false
+; @test (singleton(1) |> is-subset(insert(1, insert(2, empty())))) => true
+pub let is-subset[a](other: Set a, s: Set a) -> Bool =
+  subset-onto(Map.keys(s.entries), other, true)
+
+; The elements of s, in key order.
+; @test to-list(from-list([3, 1, 2, 1])) => [1, 2, 3]
+; @test to-list(from-list(["b", "a", "b"])) => ["a", "b"]
+pub let to-list[a](s: Set a) -> List a =
+  Map.keys(s.entries)
+
+; A set holding each element of xs, in key order. Repeated elements collapse.
+let from-list-onto[a](xs: List a, acc: Set a) -> Set a =
+  loop (rest = xs, out = acc)
+    match (rest)
+      | [] -> out
+      | x :: t -> recur(t, insert(x, out))
+
+; A set holding each element of xs.
+; @test to-list(from-list([])) => []
+; @test to-list(from-list([2, 1, 2])) => [1, 2]
+; @test show(from-list(["b", "a"])) => "Set({\"a\" => (), \"b\" => ()})"
+pub let from-list[a](xs: List a) -> Set a =
+  from-list-onto(xs, empty())
+
+; Elements of s for which f returns true.
+let filter-onto[a](f: (a) -> Bool, keys: List a, acc: Set a) -> Set a =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t ->
+        if (f(k)) -> recur(t, insert(k, out)) | recur(t, out)
+
+; The elements of s for which f returns true, in key order.
+; @test to-list(filter(fn (n) = n > 1, from-list([1, 2, 3]))) => [2, 3]
+; @test to-list(filter(fn (_) = false, singleton(1))) => []
+pub let filter[a](f: (a) -> Bool, s: Set a) -> Set a =
+  filter-onto(f, Map.keys(s.entries), empty())
+
+; Fold the keys into acc in key order.
+let fold-onto[a, b](f: (b, a) -> b, acc: b, keys: List a) -> b =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t -> recur(t, f(out, k))
+
+; f folded over the elements of s in key order, starting at acc.
+; f receives the accumulator then the element.
+; @test fold(fn (acc, n) = acc + n, 0, from-list([1, 2, 3])) => 6
+; @test fold(fn (acc, n) = if (n > acc) -> n | acc, 0, from-list([3, 1, 2])) => 3
+pub let fold[a, b](f: (b, a) -> b, acc: b, s: Set a) -> b =
+  fold-onto(f, acc, Map.keys(s.entries))
+
+; Map the keys into acc in key order.
+let map-onto[a, b](f: (a) -> b, keys: List a, acc: Map b Unit) -> Map b Unit =
+  loop (rest = keys, out = acc)
+    match (rest)
+      | [] -> out
+      | k :: t -> recur(t, Map.set(f(k), (), out))
+
+; f applied to each element of s in key order. Duplicate results collapse.
+; @test to-list(map(fn (n) = n * 2, from-list([1, 2, 3]))) => [2, 4, 6]
+; @test to-list(map(fn (n) = n / 2, from-list([1, 2, 3]))) => [0, 1]
+pub let map[a, b](f: (a) -> b, s: Set a) -> Set b =
+  Set(map-onto(f, Map.keys(s.entries), Map.empty()))
