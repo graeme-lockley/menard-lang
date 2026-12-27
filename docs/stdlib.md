@@ -12,6 +12,22 @@ A missing `Maybe` or a failed `Result` is `??` when you need a fallback (the `Er
 shortest-round-trip spelling from that table: `1.0`, `0.1`, `1e+21`, `nan`, `inf`,
 `-inf`. Non-finite values are ordinary floats, not panics.
 
+## Stability tiers
+
+Every library module declares one tier in its header comment:
+
+- **Stable:** `std/basics`, `std/maybe`, `std/result`, `std/list`, `std/map`, `std/set`, `std/tuple`, `std/string`, `std/string-buffer`, `std/char`, `std/int`, `std/float`, `std/io`, `std/fs`, `std/time`, `std/path`, `std/json`, `std/proc`, `std/sys`, `std/console`, `std/cli`, `std/test`.
+  Its signature and behaviour are promised.
+- **Experimental:** `std/task`, `std/actor`, `std/supervisor`, `std/net`, `std/http`, `std/rest`.
+  Its surface may change.
+- **Internal:** `std/sched`.
+  No promise; not for user code, and imports of an internal module from user files are refused by `tools/stability-lint.ts`.
+
+**Native-only boundary.** `std/net` and its TLS calls, plus `std/http` and
+`std/rest` layered on it, are native-only. Under `mn inter` every
+`Result`-returning network call returns `Err(Unsupported)` and close operations
+are inert no-ops. `std/supervisor` is experimental but not native-only.
+
 ## Basics
 
 In scope without an import.
