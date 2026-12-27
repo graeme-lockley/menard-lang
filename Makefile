@@ -98,7 +98,7 @@ decisions-nav-check:
 	bun run tools/decisions-nav-check.ts
 
 docs-check:
-	cd host && bun test ../tests/docs/guide.test.ts
+	cd host && bun test --timeout 30000 ../tests/docs
 
 # Format check over the four trees the review names. Uses the host CLI so the
 # host CI job can run it without a bootstrap `./mn`.
