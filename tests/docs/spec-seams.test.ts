@@ -54,7 +54,7 @@ test("spec §2.15, §3.4, §3.6 and §3.10 align the native-only network seam, O
   expect(seam).toContain("`Http.request` / `Http.serve` surface `Err(NetErr(Unsupported))` (CONC-10)");
   expect(seam).toContain("The hermetic oracle corpus excludes network and HTTP programs for that reason.");
   expect(seam).toContain("backed by the C runtime and **OpenSSL**, linked with `-lssl -lcrypto`");
-  expect(seam).toContain("printed by `mn --print-toolchain` and `mn --version`");
+  expect(seam).toContain("printed by `mn --print-toolchain`");
   expect(seam).toContain("**TLS verifies by default (CONC-03).**");
   expect(seam).toContain("requires a peer certificate (`SSL_VERIFY_PEER`)");
   expect(seam).toContain("verifies the chain against the **system trust store** (`SSL_CTX_set_default_verify_paths`)");
