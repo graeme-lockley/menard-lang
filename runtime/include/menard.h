@@ -405,6 +405,7 @@ MnWord mn_task_defer_leave(void);              /* → Unit */
 
 /* Parkable TCP/UDP (Build F). Interpreter unbound. */
 MnWord mn_tcp_listen(MnWord port_tagged);      /* → Result Int IoError */
+MnWord mn_tcp_listen_host(MnWord host_str, MnWord port_tagged); /* → Result Int IoError; exact IPv4 bind */
 MnWord mn_tcp_accept(MnWord fd_tagged);        /* → Result Int IoError */
 MnWord mn_tcp_accept_timeout(MnWord fd_tagged, MnWord ms_tagged);
 MnWord mn_tcp_connect(MnWord host_str, MnWord port_tagged); /* → Result Int IoError */

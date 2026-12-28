@@ -5,14 +5,26 @@ import std/net as Net
 let main() -> Int {
   match (Net.listen(0))
     | Err(Net.Unsupported) ->
-      {
-        println("listen-unsupported")
-        Net.close(0)
-        Net.udp-close(0)
-        Net.tls-close(0)
-        println("closes-ok")
-        0
-      }
+      match (Net.listen-host("127.0.0.1", 0))
+        | Err(Net.Unsupported) ->
+          {
+            println("listen-unsupported")
+            Net.close(0)
+            Net.udp-close(0)
+            Net.tls-close(0)
+            println("closes-ok")
+            0
+          }
+        | Err(_) ->
+          {
+            println("wrong-host-error")
+            1
+          }
+        | Ok(_) ->
+          {
+            println("unexpected-host-ok")
+            1
+          }
     | Err(_) ->
       {
         println("wrong-error")

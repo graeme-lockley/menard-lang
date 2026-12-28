@@ -241,6 +241,58 @@ MnWord mn_tcp_listen(MnWord port_tagged) {
   return mn_ok(mn_int_to_word((int64_t)fd));
 }
 
+MnWord mn_tcp_listen_host(MnWord host_str, MnWord port_tagged) {
+  int port = (int)mn_word_to_int(port_tagged);
+  if (port < 0 || port > 65535) {
+    return io_other(EINVAL);
+  }
+  char *host = str_to_cstr(host_str);
+  char portbuf[16];
+  snprintf(portbuf, sizeof(portbuf), "%d", port);
+  struct addrinfo hints;
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_INET;
+  hints.ai_socktype = SOCK_STREAM;
+  struct addrinfo *res = NULL;
+  int gai = getaddrinfo(host, portbuf, &hints, &res);
+  free(host);
+  if (gai != 0 || res == NULL || res->ai_family != AF_INET ||
+      res->ai_addrlen < sizeof(struct sockaddr_in)) {
+    if (res != NULL) {
+      freeaddrinfo(res);
+    }
+    return io_other(EHOSTUNREACH);
+  }
+  struct sockaddr_in addr;
+  memcpy(&addr, res->ai_addr, sizeof(struct sockaddr_in));
+  freeaddrinfo(res);
+  if (addr.sin_family != AF_INET || addr.sin_addr.s_addr == htonl(INADDR_ANY)) {
+    return io_other(EINVAL);
+  }
+  int fd = socket(AF_INET, SOCK_STREAM, 0);
+  if (fd < 0) {
+    return io_err_errno(errno);
+  }
+  int yes = 1;
+  setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+  if (set_nonblock(fd) != 0) {
+    int e = errno;
+    close(fd);
+    return io_err_errno(e);
+  }
+  if (bind(fd, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+    int e = errno;
+    close(fd);
+    return io_err_errno(e);
+  }
+  if (listen(fd, 128) != 0) {
+    int e = errno;
+    close(fd);
+    return io_err_errno(e);
+  }
+  return mn_ok(mn_int_to_word((int64_t)fd));
+}
+
 static MnWord tcp_accept_deadline(int lfd, int64_t deadline_mono) {
   for (;;) {
     int cfd = accept(lfd, NULL, NULL);

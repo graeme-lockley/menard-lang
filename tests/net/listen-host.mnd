@@ -1,0 +1,120 @@
+; TOOL-05: Net.listen-host binds exact IPv4 loopback, supports port 0, and
+; rejects invalid/wildcard hosts.
+import std/net as Net
+import std/task as Task
+import std/sched as Sched
+
+let loopback() -> Int =
+  match (Net.listen-host("127.0.0.1", 0))
+    | Err(_) ->
+      {
+        println("listen-fail")
+        1
+      }
+    | Ok(listener) ->
+      {
+        defer Net.close(listener)
+        match (Net.local-port(listener))
+          | Err(_) ->
+            {
+              println("port-fail")
+              1
+            }
+          | Ok(port) ->
+            if (port <= 0) ->
+              {
+                println("port-zero")
+                1
+              } |
+            {
+              let ready = Sched.wait-new()
+              let server =
+                Task.spawn(
+                  fn () {
+                    Sched.notify(ready)
+                    match (Net.accept(listener))
+                      | Err(_) -> 1
+                      | Ok(conn) ->
+                        {
+                          defer Net.close(conn)
+                          match (Net.read(conn, 32))
+                            | Err(_) -> 1
+                            | Ok(got) ->
+                              match (Net.write(conn, got))
+                                | Ok(_) -> 0
+                                | Err(_) -> 1
+                        }
+                  }
+                )
+              Sched.wait(ready)
+              match (Net.connect("127.0.0.1", port))
+                | Err(_) ->
+                  {
+                    println("connect-fail")
+                    Task.cancel(server)
+                    Task.join(server)
+                    1
+                  }
+                | Ok(c) ->
+                  {
+                    defer Net.close(c)
+                    match (Net.write(c, "hi"))
+                      | Err(_) ->
+                        {
+                          println("write-fail")
+                          Task.cancel(server)
+                          Task.join(server)
+                          1
+                        }
+                      | Ok(_) ->
+                        match (Net.read(c, 32))
+                          | Err(_) ->
+                            {
+                              println("read-fail")
+                              Task.cancel(server)
+                              Task.join(server)
+                              1
+                            }
+                          | Ok(got) ->
+                            match (Task.join(server))
+                              | Err(_) ->
+                                {
+                                  println("server-fail")
+                                  1
+                                }
+                              | Ok(_) ->
+                                if (got == "hi") ->
+                                  {
+                                    println("loopback-ok")
+                                    0
+                                  } |
+                                {
+                                  println("loopback-bad")
+                                  1
+                                }
+                  }
+            }
+      }
+
+let main() -> Int =
+  match (Net.listen-host("not-a-valid-host.invalid", 0))
+    | Ok(_) ->
+      {
+        println("invalid-accepted")
+        1
+      }
+    | Err(_) ->
+      {
+        println("invalid-rejected")
+        match (Net.listen-host("0.0.0.0", 0))
+          | Ok(_) ->
+            {
+              println("wildcard-accepted")
+              1
+            }
+          | Err(_) ->
+            {
+              println("wildcard-rejected")
+              loopback()
+            }
+      }

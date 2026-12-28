@@ -75,6 +75,19 @@ describe("Build F net", () => {
     expect(r.stdout).toContain("ping");
   });
 
+  test.skipIf(!Bun.which("clang"))(
+    "native: Net.listen-host binds loopback with port 0 and rejects invalid hosts",
+    () => {
+      const r = runNative("tests/net/listen-host.mnd");
+      expect(r.signal).toBeNull();
+      expect(r.stderr).not.toContain("panic");
+      expect(r.stderr).not.toContain("error:");
+      expect(r.status).toBe(0);
+      expect(r.stdout).toBe("invalid-rejected\nwildcard-rejected\nloopback-ok\n");
+    },
+    { timeout: 180_000 },
+  );
+
   test.skipIf(!Bun.which("clang"))("native: with-connection/with-tls close on return and cancel", () => {
     const r = runNative("tests/net/with-connection.mnd");
     expect(r.signal).toBeNull();

@@ -826,6 +826,7 @@ Parkable TCP/UDP and OpenSSL TLS. **Native only:** under `mn inter`, every
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
 | `listen(port)` |  | `listen(port: Int) -> Result Int IoError` | Bind and listen on a TCP port. Native only. |
+| `listen-host(host, port)` | Exact IPv4 bind, never wildcard. | `listen-host(host: Str, port: Int) -> Result Int IoError` | Bind and listen on an exact IPv4 host address. Rejects wildcard. Native only. |
 | `accept(fd)` |  | `accept(fd: Int) -> Result Int IoError` | Accept one connection. Parks until ready. Native only. |
 | `connect(host, port)` |  | `connect(host: Str, port: Int) -> Result Int IoError` | Connect to host:port. Parks until connected. Native only. |
 | `read(fd, max)` |  | `read(fd: Int, max: Int) -> Result Str IoError` | Read up to max bytes. Parks until data or EOF. Native only. |
@@ -858,6 +859,7 @@ Parkable TCP/UDP and OpenSSL TLS. **Native only:** under `mn inter`, every
 the live `@test-native` marker for its declaration:
 
 - `listen`: `@test-native` — **skipped** (native only).
+- `listen-host`: `@test-native` — **skipped** (native only).
 - `accept`: `@test-native` — **skipped** (native only).
 - `accept-timeout`: `@test-native` — **skipped** (native only).
 - `connect`: `@test-native` — **skipped** (native only).

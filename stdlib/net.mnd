@@ -5,6 +5,8 @@ pub import std/io (IoError)
 
 extern mn_tcp_listen(port: Int) -> Result Int IoError
 
+extern mn_tcp_listen_host(host: Str, port: Int) -> Result Int IoError
+
 extern mn_tcp_accept(fd: Int) -> Result Int IoError
 
 extern mn_tcp_accept_timeout(fd: Int, ms: Int) -> Result Int IoError
@@ -61,6 +63,11 @@ extern mn_tls_close(id: Int) -> Unit
 ; @test-native
 pub let listen(port: Int) -> Result Int IoError =
   mn_tcp_listen(port)
+
+; Bind and listen on an exact IPv4 host address. Rejects wildcard. Native only.
+; @test-native
+pub let listen-host(host: Str, port: Int) -> Result Int IoError =
+  mn_tcp_listen_host(host, port)
 
 ; Accept one connection. Parks until ready. Native only.
 ; @test-native

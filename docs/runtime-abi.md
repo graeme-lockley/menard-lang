@@ -161,6 +161,7 @@ Unit closes are no-ops. The hermetic oracle excludes `tests/net` and
 | Symbol | Notes |
 |---|---|
 | `mn_tcp_listen` | Non-blocking listen; park via wait cells + `mn_net_poll` |
+| `mn_tcp_listen_host` | `getaddrinfo` IPv4 + exact-address bind (rejects wildcard); paired with `Net.listen-host` |
 | `mn_tcp_accept` / `mn_tcp_connect` / `mn_tcp_read` / `mn_tcp_write` / `mn_tcp_close` | Non-blocking; park via wait cells + `mn_net_poll` |
 | `mn_tcp_local_port` | `getsockname` → bound port (`Result Int IoError`); enables `listen(0)` |
 | `mn_tcp_accept_timeout` / `mn_tcp_connect_timeout` / `mn_tcp_read_timeout` / `mn_tcp_write_timeout` | Relative ms; `Err(Timeout)` leaves the fd open (except connect, which closes) |

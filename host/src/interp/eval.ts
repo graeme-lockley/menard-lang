@@ -358,6 +358,7 @@ const EXTERN_BUILTIN: Record<string, string> = {
   mn_task_defer_push: "mn_task_defer_push",
   mn_task_defer_leave: "mn_task_defer_leave",
   mn_tcp_listen: "mn_tcp_listen",
+  mn_tcp_listen_host: "mn_tcp_listen_host",
   mn_tcp_accept: "mn_tcp_accept",
   mn_tcp_connect: "mn_tcp_connect",
   mn_tcp_read: "mn_tcp_read",
@@ -1629,7 +1630,7 @@ function installBuiltins(env: Env): void {
     "mn_task_release", "mn_task_status", "mn_task_cell_release", "mn_task_count",
     "mn_task_dict_set", "mn_task_dict_get",
     "mn_task_defer_enter", "mn_task_defer_push", "mn_task_defer_leave",
-    "mn_tcp_listen", "mn_tcp_accept", "mn_tcp_accept_timeout", "mn_tcp_connect", "mn_tcp_connect_timeout",
+    "mn_tcp_listen", "mn_tcp_listen_host", "mn_tcp_accept", "mn_tcp_accept_timeout", "mn_tcp_connect", "mn_tcp_connect_timeout",
     "mn_tcp_read", "mn_tcp_read_timeout", "mn_tcp_write", "mn_tcp_write_timeout", "mn_tcp_close", "mn_tcp_local_port",
     "mn_udp_bind", "mn_udp_send", "mn_udp_recv", "mn_udp_close",
     "mn_tls_client", "mn_tls_client_timeout", "mn_tls_client_insecure", "mn_tls_client_insecure_timeout",
@@ -2167,6 +2168,7 @@ function applyBuiltin(
     /* Native-only networking (CONC-10): Result ops return Err(Unsupported);
      * Unit closes are inert no-ops (no fd to release under inter). */
     case "mn_tcp_listen":
+    case "mn_tcp_listen_host":
     case "mn_tcp_accept":
     case "mn_tcp_accept_timeout":
     case "mn_tcp_connect":
