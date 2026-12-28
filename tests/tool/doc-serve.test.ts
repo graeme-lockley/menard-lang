@@ -389,6 +389,48 @@ describe("documentation server handler", () => {
     { timeout: 180_000 },
   );
 
+  test.skipIf(!hasClang)(
+    "many short connections are bounded by ServerConfig admission; dimensions named",
+    async () => {
+      // Dimensions bounded by the default ServerConfig admission path used by
+      // src/doc/serve.mnd:
+      // - active HTTP connections: Http.default-server-config() max-connections
+      //   (128) with accept-loop backpressure and a finite 128 OS listen backlog;
+      // - per-connection task records and wait cells: one wrapper task per
+      //   one-shot connection, retired on safe points after close (CONC-15);
+      // - scheduler timers: per-connection 30 s deadline timers released when
+      //   the connection retires (CONC-16);
+      // - retained heap: per-request HTML/JSON bodies become unreachable after
+      //   the response and are reclaimed by the collector.
+      // tests/http/serve-lifetime.test.ts holds the instrumented steady-state
+      // proof; this test drives the doc server's own admission path.
+      const serveSource = await Bun.file(join(ROOT, "src/doc/serve.mnd")).bytes();
+      const serveText = new TextDecoder().decode(serveSource);
+      expect(serveText).toContain("serve-on-config(");
+      expect(serveText).toContain("default-server-config()");
+
+      const exe = ensureBinary();
+      const server = await startServer(exe, "127.0.0.1", "0");
+      try {
+        const short = await Promise.all(
+          Array.from({ length: 64 }, () =>
+            fetch(`${server.url}version`).then(async (res) => ({
+              status: res.status,
+              body: await res.text(),
+            })),
+          ),
+        );
+        expect(short.every((r) => r.status === 200 && r.body === "1")).toBe(true);
+        const root = await fetch(server.url);
+        expect(root.status).toBe(200);
+        expect(await root.text()).toContain('data-module="app"');
+      } finally {
+        await server.stop();
+      }
+    },
+    { timeout: 180_000 },
+  );
+
   test.skipIf(!canRunCli)(
     "ephemeral-port mn doc lifecycle serves index, module, source, search, version and 404, then shuts down",
     async () => {

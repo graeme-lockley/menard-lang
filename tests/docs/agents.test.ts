@@ -81,25 +81,15 @@ describe("AGENTS.md commands, sync and links", () => {
       /let known-mode\(s: Str\) -> Bool =([\s\S]*?)\n\n/,
     );
     expect(knownMode).not.toBeNull();
-    const help = spawnSync(
-      process.execPath,
-      ["run", "host/src/cli/menard.ts", "--help"],
-      { cwd: root, encoding: "utf8", timeout: 30_000 },
-    );
-    const hasDocMode =
-      /\bdoc\b/.test(knownMode![1]!) ||
-      /^\s+doc\b/m.test(help.stdout ?? "");
+    expect(knownMode![1]!).toMatch(/"doc"/);
+    expect(mnSource).toContain("usage: mn doc");
     const docRow = build
       .split("\n")
       .find((line) => line.includes("`mn doc --check`"))!;
     expect(docRow).toBeDefined();
-    if (!hasDocMode) {
-      expect(docRow).toMatch(/Pending TOOL-05/);
-      expect(docRow).toContain("6c309bcb");
-      expect(docRow).toContain("not in `mn --help` today");
-    } else {
-      expect(docRow).not.toMatch(/Pending TOOL-05/);
-    }
+    expect(docRow).not.toMatch(/Pending TOOL-05/);
+    expect(docRow).toContain("docs/stdlib.md");
+    expect(docRow).toContain("never serves or writes");
   });
 
   test("AGENTS.md states the top traps", () => {

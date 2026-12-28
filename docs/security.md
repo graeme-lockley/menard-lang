@@ -114,6 +114,58 @@ bound header cardinality, bound wall time with deadlines, and bound active
 connections with backpressure — not infinite buffering, unbounded task growth,
 or an unbounded timer table for untrusted peers.
 
+## Documentation server (`mn doc`)
+
+`mn doc` is a local developer documentation server. It is **not** a general
+purpose file server and has no authentication or TLS.
+
+- **Loopback default and exact hosts.** The server binds `127.0.0.1:8080` by
+default through `Net.listen-host`; `--port 0` selects an ephemeral port. The
+`--host` option accepts an exact IPv4 address or `localhost`; wildcards
+(`0.0.0.0`, `::`, `[::]`) and invalid hostnames are rejected with exit code 2
+before a socket is bound. Because there is no auth or TLS, binding to a
+non-loopback address exposes an unauthenticated plaintext service to that
+network and is a deliberate operator choice, not a supported deployment mode.
+
+- **Allow-listed routes.** Only `/`, `/module/<id>`, `/source/<id>`,
+`/search.json`, `/version` and the fixed `/assets/<name>` files are served.
+Module and source ids are matched against the loaded documentation model and
+fixed assets are read at startup from `assets/doc/`; request paths are never
+joined to the filesystem. `GET` and `HEAD` only; other methods receive `405`
+with `Allow: GET, HEAD`. Traversal attempts (`..`, `%2e%2e`, encoded slash,
+backslash, duplicate slash, trailing slash) and unknown paths return an HTML
+`404` without reading a file. There are no write endpoints, and all rendered
+doc text and source lines are HTML-escaped. `--static` only writes to its
+explicit destination using fixed relative paths; `--check` never binds or
+writes.
+
+- **HTTP limits and admission.** The server uses
+`Http.default-server-config()`: the default `Http.Limits` bound the request
+line (8 KiB), headers (64 KiB and 100 headers) and `Content-Length` body (8
+MiB, rejected before allocation); each connection has the default 30 s
+deadline; and active connections are limited to the default 128 with
+accept-loop backpressure (CONC-16). Connections are one-shot
+Content-Length/close with no keep-alive or chunked transfer.
+`/version` is sent with `Cache-Control: no-store`.
+
+- **Watch polling.** `--watch` is a local `Fs.mtime` poller every 250 ms; pages
+poll `/version` about once a second with `cache: no-store` and reload on a
+changed version. There is no WebSocket, server push, or client-supplied path
+in the refresh loop.
+
+**Sustained-server readiness (AC12).** The doc server is not claimed
+dependable for long-running use until CONC-15 (task/wait-cell reclamation) and
+CONC-16 (connection admission and timer capacity) are done; both are now
+current. The dimensions a many-short-connection doc-server test bounds are:
+active HTTP connections (default 128 plus the finite OS backlog), per-request
+task records and wait cells (retired on safe points after each one-shot
+connection closes), scheduler timers for request deadlines (released when the
+connection retires), and retained heap (per-request HTML/JSON bodies become
+unreachable after the response). `tests/tool/doc-serve.test.ts` exercises many
+short connections through the default admission path and names these
+dimensions; `tests/http/serve-lifetime.test.ts` is the CONC-15/CONC-16
+steady-state proof.
+
 ## TLS policy (`std/net`)
 
 TLS is **native-only** (interpreter → `Err(Unsupported)`). OpenSSL backs the seam.

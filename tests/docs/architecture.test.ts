@@ -19,7 +19,7 @@ const runtimeAbiPath = join(root, "docs/runtime-abi.md");
 const runtimeAbi = readFileSync(runtimeAbiPath, "utf8");
 const makefile = readFileSync(join(root, "Makefile"), "utf8");
 
-const plannedPrefixes = ["src/doc/", "src/repl/"];
+const plannedPrefixes: string[] = [];
 
 function isPlanned(path: string): boolean {
   return plannedPrefixes.some(
@@ -164,7 +164,7 @@ describe("architecture map", () => {
     }
   });
 
-  test("Build F and planned rows are present and live paths exist", () => {
+  test("Build F rows are live and live paths exist", () => {
     const buildF = section(arch, "## Build F and planned rows");
     for (const token of [
       "defer",
@@ -200,13 +200,17 @@ describe("architecture map", () => {
       expect(buildF).toContain(token);
     }
 
-    for (const planned of ["src/doc/", "src/repl/"]) {
+    for (const live of ["src/doc/", "src/repl/"]) {
       const row = buildF
         .split("\n")
-        .find((line) => line.includes(planned));
+        .find((line) => line.includes(live));
       expect(row).toBeDefined();
-      expect(row!).toMatch(/planned/);
+      expect(row!).toContain("live");
     }
+    expect(buildF).not.toContain("planned, not present yet");
+    const docRow = buildF.split("\n").find((line) => line.includes("src/doc/"))!;
+    expect(docRow).toContain("assets/doc/");
+    expect(docRow).toContain("TOOL-05");
 
     const livePaths = pathTokens(buildF).filter((token) => !isPlanned(token));
     expect(livePaths.length).toBeGreaterThan(0);

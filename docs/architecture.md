@@ -54,7 +54,9 @@ Cross-cutting pieces sit beside the nine stages: `src/cache/cache.mnd` and
 `src/cache/sep.mnd` manage the `~/.menard` compile cache; `src/diag/` formats
 diagnostics; `src/fmt/` implements the formatter; `src/test/run.mnd`,
 `src/test/doctest.mnd`, and `src/test/paths.mnd` run `mn test` and `@test`
-lines; `src/tools/` holds development helpers; `src/repl/` implements `mn eval` and `mn repl`; `src/mn.mnd` is the CLI driver.
+lines; `src/tools/` holds development helpers; `src/doc/` implements `mn doc`
+over the fixed browser assets in `assets/doc/`; `src/repl/` implements `mn eval`
+and `mn repl`; `src/mn.mnd` is the CLI driver.
 
 Debugging tools at the stage boundaries:
 
@@ -121,12 +123,13 @@ marked omitted are included in this map because the README table is shorter.
 | `src/test/doctest.mnd` | `@test` lines and doctests | yes |
 | `src/test/paths.mnd` | Test path helpers | no — omitted from the Modules table |
 | `src/test/run.mnd` | `mn test` runner | yes |
-| `src/doc/check.mnd` | Documentation completeness check for `mn doc --check` | no — omitted from the Modules table |
-| `src/doc/model.mnd` | Documentation model: root discovery, reader signatures, links, search and mtime cache | no — omitted from the Modules table |
-| `src/doc/render.mnd` | HTML pages for `mn doc` with server and static link shapes | no — omitted from the Modules table |
-| `src/doc/scan.mnd` | Shared doc-comment scanner for docs catalogue and `mn doc` | no — omitted from the Modules table |
-| `src/doc/serve.mnd` | Allow-listed HTTP routes, fixed assets and host validation for `mn doc` | no — omitted from the Modules table |
-| `src/doc/static.mnd` | Deterministic static site writer for `mn doc --static` | no — omitted from the Modules table |
+| `src/doc/check.mnd` | Documentation completeness check for `mn doc --check` | yes |
+| `src/doc/model.mnd` | Documentation model: root discovery, reader signatures, links, search and mtime cache | yes |
+| `src/doc/render.mnd` | HTML pages for `mn doc` with server and static link shapes | yes |
+| `src/doc/scan.mnd` | Shared doc-comment scanner for docs catalogue and `mn doc` | yes |
+| `src/doc/serve.mnd` | Allow-listed HTTP routes, fixed assets and host validation for `mn doc` | yes |
+| `src/doc/static.mnd` | Deterministic static site writer for `mn doc --static` | yes |
+| `src/doc/watch.mnd` | 250 ms `Fs.mtime` poller and snapshot refresh for `mn doc --watch` | yes |
 | `src/tools/docs.mnd` | Library doc-comment checker | no — omitted from the Modules table |
 | `src/tools/docs.test.mnd` | Colocated docs-tool tests | no — omitted from the Modules table |
 | `src/tools/pool-dump.mnd` | Pool dump helper | no — omitted from the Modules table |
@@ -283,7 +286,7 @@ exist in the tree.
 | `defer` | `src/reader/read.mnd` parses `defer`; `src/type/check.mnd` checks `infer-defer`; `src/emit/lower.mnd` emits `mn_task_defer_enter`, `mn_task_defer_push`, and `mn_task_defer_leave`; `stdlib/sched.mnd` wraps it; `runtime/src/task.c` implements the leaves. Host mirror: `host/src/type/check.ts`, `host/src/interp/task.ts`. Proof: `tests/defer/`, `tests/semantic/return.mnd`, `tests/negative/defer-top-level.mnd`. | live (Build F) |
 | net/TLS | `runtime/src/net.c` and `runtime/src/tls.c` back `stdlib/net.mnd`; `stdlib/http.mnd` and `stdlib/rest.mnd` build on it. Native-only: under `mn inter`, Result operations return typed `Err(Net.Unsupported)`. Proof: `tests/net/`, `tests/http/` (native-only, excluded from the oracle). | live (Build F) |
 | supervisor | `stdlib/supervisor.mnd` over `stdlib/actor.mnd` and `stdlib/task.mnd`; proof in `tests/supervisor/`. The review's hardening item is CONC-06. | live (Build F), hardening tracked as CONC-06 |
-| Documentation tool | `src/doc/` will implement `mn doc` (TOOL-05). | **planned, not present yet** |
+| Documentation tool | `src/doc/` implements `mn doc` (server, static site, completeness check and watch) over `assets/doc/`; proof: `tests/tool/doc-serve.test.ts`, `tests/tool/doc-static.test.ts`, `tests/tool/doc-watch.test.ts`, `tests/docs/doc-tooling.test.ts`. | live (TOOL-05) |
 | REPL/eval | `src/repl/` implements `mn eval` and the Menard-native REPL (TOOL-13); the previously planned row is now live. | live (TOOL-13) |
 
 ## Changing the language

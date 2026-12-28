@@ -31,7 +31,7 @@ bun run host/src/cli/menard.ts run src/mn.mnd -- emit  <file.mnd> [out.bc]
 
 | Path | Role |
 | --- | --- |
-| `mn.mnd` | CLI: `check`, `emit`, `build`, `run`, `test`, `inter`, `fmt`, `eval`, `repl` |
+| `mn.mnd` | CLI: `check`, `emit`, `build`, `run`, `test`, `inter`, `fmt`, `doc`, `eval`, `repl` |
 | `reader/ast.mnd` | `Ast` and `Span` |
 | `reader/read.mnd` | Source bytes to forms |
 | `reader/print.mnd` | Forms back to source text |
@@ -52,6 +52,13 @@ bun run host/src/cli/menard.ts run src/mn.mnd -- emit  <file.mnd> [out.bc]
 | `repl/eval.test.mnd` | Colocated evaluator tests |
 | `repl/load.mnd` | Module loader over the compiler front end |
 | `repl/value.mnd` | Evaluator values, constructors, show and compare |
+| `doc/scan.mnd` | Shared doc-comment scanner |
+| `doc/model.mnd` | Documentation model, links, search and mtime cache |
+| `doc/render.mnd` | Server and static HTML pages |
+| `doc/serve.mnd` | Allow-listed HTTP routes and fixed assets |
+| `doc/static.mnd` | Deterministic static site writer |
+| `doc/check.mnd` | Doc comment and `docs/stdlib.md` completeness check |
+| `doc/watch.mnd` | 250 ms mtime poller for `mn doc --watch` |
 | `emit/llvm-ir.mnd` | The instruction set the lowerer and the writer share |
 | `emit/lower.mnd` | Menard to that instruction set, including shadow-stack rooting |
 | `emit/bc-writer.mnd` | LLVM bitcode encoding |

@@ -19,7 +19,7 @@ Bootstrap host dependencies once with `(cd host && bun install --frozen-lockfile
 | `mn fmt --check` | Fail with a diff when a `.mnd` file is not canonical |
 | `make docs-check` | Run every docs sync and snippet test via the host CLI, with no `./mn` |
 | `make stability-lint` | Check stdlib tier markers, docs/spec sync, and no user `@internal` imports |
-| `mn doc --check` | **Pending TOOL-05** (`mn doc`, card 6c309bcb); not in `mn --help` today |
+| `mn doc --check` | Check doc comments and `docs/stdlib.md` rows (same check as `make docs-check`); never serves or writes |
 
 Every stdlib module header declares one tier: `@stable` (signature and
 behaviour promised), `@experimental` (may change), or `@internal` (no promise;
@@ -68,6 +68,7 @@ inter` their result operations return `Err(Net.Unsupported)`.
 | `host/` | TypeScript reference interpreter and CLI |
 | `runtime/` | C runtime and GC |
 | `stdlib/` | Standard library, in Menard |
+| `assets/` | Fixed browser assets, including `assets/doc/` for `mn doc` |
 | `docs/` | Specification, guide, syntax, library and decisions |
 | `examples/` | Short runnable programs |
 | `tests/` | Host tests, corpus, negative fixtures and semantic tests |

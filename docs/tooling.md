@@ -12,6 +12,7 @@ Commands provided by `./mn` (native) and `bun run host/src/cli/menard.ts`
 | `mn test` | Run `@test` lines / `*.test.mnd` suites (see [`mn test`](#mn-test)) |
 | `mn inter` | Reference interpreter on the TypeScript host |
 | `mn fmt` | Format `.mnd` files (see [formatting.md](formatting.md)) |
+| `mn doc` | Serve documentation pages, write a static site, or check doc comments (see [`mn doc`](#mn-doc)) |
 | `mn eval` | Evaluate one expression in a module context (native `./mn` only) |
 | `mn repl` | Interactive Menard-native REPL with history (native `./mn` only) |
 
@@ -70,6 +71,97 @@ make fmt-check                     # CI target over src/, stdlib/, examples/, te
 
 Canonical style: [formatting.md](formatting.md). The host CLI
 (`menard fmt`) accepts the same flags.
+
+## `mn doc`
+
+`mn doc` is the Menard documentation server, static-site writer and doc
+completeness check. It is implemented in Menard under `src/doc/`, reads the
+fixed browser assets from `assets/doc/`, and shares one doc-comment scanner
+(`src/doc/scan.mnd`) and module model with the docs catalogue in
+`src/tools/docs.mnd` and `make docs-check`.
+
+```
+usage: mn doc [--host HOST] [--port PORT] [--static <dir>] [--watch] [--check] [--no-open]
+  --host HOST      Bind host (default 127.0.0.1; wildcard hosts are rejected)
+  --port PORT      Bind port (default 8080; 0 picks an ephemeral port)
+  --static <dir>   Write the deterministic static site and exit
+  --watch          Poll .mnd files every 250 ms and reload pages on change
+  --check          Check doc comments and docs/stdlib.md rows; never serves or writes
+  --no-open        Do not open a browser when stdout is a TTY
+```
+
+`--static` cannot be combined with `--watch` or `--check`; `--check` cannot
+be combined with a serve/write option. `--host` accepts an exact IPv4 address
+or `localhost`; wildcard hosts (`0.0.0.0`, `::`) are rejected with exit code 2.
+`--port` must be an integer in `0..65535`, and `--static` needs a directory
+path. When stdout is a TTY, the server opens the printed URL in the browser
+unless `--no-open` is passed. The default bind is loopback
+`http://127.0.0.1:8080/`; `--port 0` prints the chosen ephemeral port.
+
+### Serving and the browser UI
+
+With no mode flag, `mn doc` loads the documentation model and serves it on the
+loopback HTTP server. The index at `/` lists every module in `stdlib/`, `src/`
+and the current project, grouped by root. A module page (`/module/<id>`) shows
+the module summary, every `pub` declaration with its doc comment, canonical
+signature, doctests and a link to its source line (`/source/<id>#L<line>`),
+and resolves type and value mentions to module/declaration anchors. Source
+pages escape and number the source text; all rendered text is HTML-escaped.
+
+Search is client-side over the generated index (`/search.json`): name and
+doc-text matches, keyboard navigation (`/` focuses, arrows move, Enter opens,
+Escape clears), and a light/dark theme toggle from `assets/doc/search.js` and
+`assets/doc/app.js`. The only routes are `/`, `/module/<id>`, `/source/<id>`,
+`/search.json`, `/version` and the fixed `/assets/<name>` files
+(`style.css`, `search.js`, `app.js`). Only `GET` and `HEAD` are allowed; other
+methods get `405` with `Allow: GET, HEAD`. Missing pages and unsafe or
+malformed paths return an HTML `404` rather than touching the filesystem.
+
+### Static site
+
+`mn doc --static <dir>` writes the same model as a self-contained static site
+and exits without starting a server. The output uses relative links only and
+works from `file://` as well as `python3 -m http.server`:
+
+```
+index.html
+module/<module>.html
+source/<module>.html
+assets/style.css
+assets/app.js
+assets/search.js
+search.json
+search-index.js
+```
+
+`search-index.js` exposes the same index to `file://` pages. Output is
+deterministic: LF-only UTF-8 bytes, sorted modules and entries, and no build
+timestamp. The writer overwrites only its own paths and leaves unrelated files
+already in `<dir>` untouched. DOC-11 consumes this writer for the project docs
+site; there is no second site generator. See [decisions.md](decisions.md) for
+the rationale.
+
+### Live reload with `--watch`
+
+`mn doc --watch` adds a 250 ms `Fs.mtime` poller over the indexed `.mnd` files.
+When any mtime changes, the watcher refreshes the model, atomically swaps the
+serving snapshot and increments the snapshot version; pages carry the version
+and poll `/version` (with `cache: no-store`) about once a second. When the
+version changes, the browser reloads the page. There is no WebSocket or
+server-push channel, so the server stays dependency-free. On shutdown the
+`Task.scope` cancels and joins the polling child task.
+
+### `--check`
+
+`mn doc --check` validates doc completeness without binding a socket or
+writing files. Every `pub let`, `pub runtime`, `pub record`, `pub type` and
+`pub alias` must have a contiguous doc comment, every public `let`/`runtime`
+must have at least one `@test` or `@test-native` line, and every standard
+library public declaration must have a matching signature row in
+[`stdlib.md`](stdlib.md) under its module heading. Missing comments, missing
+rows and signature drift print `error: <path>:<line>: ...` on stderr and exit
+1. `make docs-check` runs this check through the host interpreter before the
+`tests/docs` suite, so CI's host job needs no native `./mn` binary.
 
 ## Standard-library stability tiers
 

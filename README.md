@@ -30,7 +30,7 @@ The full string calculator, with custom separators and a `Result` of every negat
 - **Types.** `Int`, `Float`, `Bool`, `Char`, `Str`, records, and variants. Type parameters are written at the definition (`map[a, b]`) and filled in at the use. No inference, no macros.
 - **Modules.** One file is one module. `import std/list as List` qualifies the exports. `pub` publishes a name; everything else is private.
 - **The library.** Lists, maps, strings, characters, maybe, and result, in [docs/stdlib.md](docs/stdlib.md). Files, processes, and the console sit beside them.
-- **`mn`.** `mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module. `mn eval <file.mnd> <expr>` evaluates one expression in a module context, and `mn repl [<file.mnd>]` opens the Menard-native REPL with `:type`, `:help`, `:load`, `:history`, `:quit` and persistent history; both are documented in the [guide](docs/guide.md#evaluating-and-the-repl) and [tooling docs](docs/tooling.md#mn-eval-and-mn-repl). `mn fmt` formats source; `mn fmt --check` fails CI on drift. `mn --version` and `mn --print-toolchain` report the compiler and the cc/runtime/Bun/LLVM/OpenSSL it will use.
+- **`mn`.** `mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module. `mn eval <file.mnd> <expr>` evaluates one expression in a module context, and `mn repl [<file.mnd>]` opens the Menard-native REPL with `:type`, `:help`, `:load`, `:history`, `:quit` and persistent history; both are documented in the [guide](docs/guide.md#evaluating-and-the-repl) and [tooling docs](docs/tooling.md#mn-eval-and-mn-repl). `mn doc` serves the module documentation on loopback, writes a deterministic static site (`mn doc --static <dir>`), and checks doc comments (`mn doc --check`); flags, the browser UI, static deployment and watch reload are in the [tooling docs](docs/tooling.md#mn-doc). `mn fmt` formats source; `mn fmt --check` fails CI on drift. `mn --version` and `mn --print-toolchain` report the compiler and the cc/runtime/Bun/LLVM/OpenSSL it will use.
 
 The guide is [docs/guide.md](docs/guide.md). The syntax reference is [docs/syntax.md](docs/syntax.md). Formatting is [docs/formatting.md](docs/formatting.md). Tooling is [docs/tooling.md](docs/tooling.md). Error codes are [docs/errors.md](docs/errors.md). The rules are [docs/menard-spec.md](docs/menard-spec.md).
 
@@ -80,6 +80,9 @@ stdlib and tests. `std/net`, `std/http` and `std/rest` are native-only; under
 ./mn inter examples/sc.mnd --show-result
 ./mn eval examples/sc.mnd 'add("1,2")'   # evaluate one expression in the module context
 ./mn repl examples/sc.mnd                # Menard-native REPL; :help lists commands
+./mn doc --port 0 --no-open              # serve the documentation site on loopback
+./mn doc --static site                   # write the deterministic static site
+./mn doc --check                         # check doc comments and docs/stdlib.md rows
 ./mn fmt examples/sc.mnd                 # rewrite in canonical style
 ./mn fmt --check examples/sc.mnd         # exit 1 with a diff if dirty
 ./mn --version                           # Menard semver, git sha, build date, bun/clang/openssl/llvm, target
@@ -129,7 +132,8 @@ Unsafe-boundary detail (TLS, HTTP, FFI) is in [docs/security.md](docs/security.m
 | [docs/design/](docs/design/) | Finished libraries/concurrency design and Builds A–F |
 | [docs/reviews/2026-10-24-build-f.md](docs/reviews/2026-10-24-build-f.md) | The Build F review: specification and acceptance criteria |
 | `stdlib/` | The library, in Menard |
-| `src/` | The compiler, in Menard |
+| `src/` | The compiler, CLI and `src/doc/` documentation server, in Menard |
+| `assets/` | Fixed browser assets, including `assets/doc/` for `mn doc` |
 | `runtime/` | The C runtime: nursery collector, shadow stack, strings, maps |
 | `host/` | The reference interpreter |
 | `examples/` | Short programs |

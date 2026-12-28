@@ -996,6 +996,9 @@ for tools), then:
 ./mn test examples/sc.mnd --show-output
 ./mn inter examples/sc.mnd --show-result
 ./mn check --json examples/loop-sum.mnd
+./mn doc --port 0 --no-open
+./mn doc --static site
+./mn doc --check
 ./mn fmt examples/loop-sum.mnd
 ./mn fmt --check examples/loop-sum.mnd
 ./mn --version
@@ -1008,8 +1011,18 @@ for tools), then:
 runs the `@test` lines. `inter` is the reference interpreter, useful when
 you want the oracle rather than the native binary. `fmt` rewrites a file
 in the canonical style ([formatting.md](formatting.md)); `fmt --check`
-prints a unified diff and exits 1 when the file is not formatted. See
-[tooling.md](tooling.md).
+prints a unified diff and exits 1 when the file is not formatted.
+
+`doc` serves the documentation on loopback: the index lists `stdlib/`, `src/`
+and project modules, and module pages show each public declaration's doc
+comment, canonical signature, doctests and source link with client-side
+search. `mn doc --static <dir>` writes the same module pages as a
+deterministic relative-link static site, `mn doc --watch` polls for changes and
+reloads open pages, and `mn doc --check` validates doc comments and
+`docs/stdlib.md` rows without serving or writing. Flags, UI, static deployment
+and watch details are in [tooling.md § `mn doc`](tooling.md#mn-doc); the local
+server boundary is in [security.md](security.md#documentation-server-mn-doc).
+See [tooling.md](tooling.md).
 
 `--version` prints the Menard semver (from the root `VERSION` file), the git
 commit (and `, dirty` when the tree is dirty), the git commit date

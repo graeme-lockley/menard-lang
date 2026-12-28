@@ -39,7 +39,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
-| tooling | [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06) |
+| tooling | [2026-12-28 — `mn doc`: one Menard documentation model for server, static site and check (TOOL-05)](#d-2026-12-28-tool-05) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02) |
@@ -98,6 +98,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### tooling
 
+- [2026-12-28 — `mn doc`: one Menard documentation model for server, static site and check (TOOL-05)](#d-2026-12-28-tool-05)
 - [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06)
 - [2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)](#d-2026-12-27-tool-13)
 - [2026-12-27 — Stable merge sort for `List` and the static pool (LIB-04)](#d-2026-12-27-lib-04)
@@ -130,6 +131,118 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-10-24 — MIT licence](#d-2026-10-24-mit)
 - [2026-09-25 — The specification is rewritten as a specification](#d-2026-09-25-spec-rewrite)
 - [2026-09-25 — name check closed; v0.4 written](#d-2026-09-25-v0-4)
+
+---
+
+<a id="d-2026-12-28-tool-05" name="d-2026-12-28-tool-05"></a>
+
+## 2026-12-28 — `mn doc`: one Menard documentation model for server, static site and check (TOOL-05)
+
+**Status:** current
+
+### The decision
+
+`mn doc` is a Menard program under `src/doc/` with one shared documentation
+model. `src/doc/scan.mnd` is the single doc-comment scanner used by the docs
+catalogue (`src/tools/docs.mnd`), the model (`src/doc/model.mnd`) and the
+completeness check (`src/doc/check.mnd`). `src/doc/model.mnd` resolves the
+`stdlib/`, `src/` and current-project roots deterministically, reads canonical
+signatures through the reader/printer, resolves cross-module links, builds the
+search index, and caches per-module paths and mtimes so `--watch` refreshes
+changed modules and their dependents. Rendering (`src/doc/render.mnd`) has one
+page model with server-link and static-link shapes; the fixed browser assets
+live in `assets/doc/` and are read at startup, not embedded as source strings.
+
+The CLI (`src/mn.mnd`) exposes `--host`, `--port`, `--static`, `--watch`,
+`--check` and `--no-open`. Serving uses `Net.listen-host` with the default
+loopback bind `127.0.0.1:8080`; `--host` accepts only an exact IPv4 address or
+`localhost` and rejects wildcard hosts (`0.0.0.0`, `::`). The HTTP handler in
+`src/doc/serve.mnd` serves an allow-list of routes (`/`, `/module/<id>`,
+`/source/<id>`, `/search.json`, `/version`, fixed `/assets/<name>`), accepts
+`GET`/`HEAD` only, escapes rendered text and answers traversal or unknown
+paths with an HTML 404. There is no authentication, TLS, write endpoint or
+filesystem path join from the request.
+
+`mn doc --static <dir>` is the only static site generator: deterministic
+LF-only UTF-8 output with relative links, sorted entries, no timestamp, and
+`search-index.js` so `file://` pages share the same search index. DOC-11
+consumes this writer for the project documentation site rather than adding a
+second generator. `mn doc --check` shares the scanner and validates every
+`pub` doc comment, public `let`/`runtime` doctest and `docs/stdlib.md`
+signature row without binding or writing; `make docs-check` runs it through the
+host interpreter before the `tests/docs` suite, so CI needs no native `./mn`.
+
+`--watch` is a 250 ms `Fs.mtime` poller in `src/doc/watch.mnd` running as a
+`Task.scope` child. On a change it refreshes the model, swaps the serving
+snapshot atomically and bumps the snapshot version; `assets/doc/app.js` polls
+`/version` with `no-store` about once a second and reloads on a change. The
+choice avoids a WebSocket or push channel and keeps reload dependency-free;
+exiting the scope cancels and joins the polling task.
+
+**Sustained-server readiness (AC12).** The documentation server is not claimed
+dependable for long-running use until CONC-15 (task/wait-cell reclamation) and
+CONC-16 (connection admission and timer capacity) are done; both are now
+current ([CONC-15](#d-2026-12-30-conc-15),
+[CONC-16](#d-2026-12-27-conc-16)). The server uses
+`Http.default-server-config()` admission and limits; the many-short-connection
+test in `tests/tool/doc-serve.test.ts` names the bounded dimensions (active
+connections, task records/wait cells, scheduler timers and retained heap), and
+`tests/http/serve-lifetime.test.ts` holds the steady-state proof.
+
+### Why
+
+Documentation comments in `stdlib/*.mnd` already had a catalogue checker, but a
+second parser or renderer for the website would drift from it on doc text,
+signatures and `docs/stdlib.md` rows. One Menard scanner and model keep the
+catalogue, served pages, static output and `--check` in agreement, and running
+the same source under the host interpreter and native `./mn` gives dual-host
+proof without a TypeScript-only documentation stack. The loopback, allow-list
+and static-writer choices keep the tool local by default and file-traversal
+safe, while the mtime-plus-version poll design avoids a new network protocol
+or dependency for live reload.
+
+### Rejected
+
+- A separate documentation generator (mdBook, Zola, Astro or a second
+  TypeScript generator) with its own parser and config: duplicates the scanner,
+  lets signatures and rows drift from `--check`, and creates a second site
+  pipeline for DOC-11 to maintain.
+- Serving arbitrary files under a doc root or using the filesystem to resolve
+  `/module/...`: makes traversal and symlink escapes part of the trust
+  boundary; the model lookup and fixed assets are a smaller, testable
+  allow-list.
+- A WebSocket or server-sent-event reload channel: needs a second protocol,
+  upgrade handling and client state for a local tool; the 250 ms poll plus
+  `/version` is bounded, dependency-free and works with the one-shot HTTP
+  server.
+- Binding `0.0.0.0` by default or accepting wildcards as a convenience: would
+  expose an unauthenticated plaintext server to the local network; exact-host
+  bind and loopback default make exposure deliberate.
+- Embedding CSS/JS inside Menard string literals: the language has no
+  multiline string literal and generated source strings are hard to review;
+  `assets/doc/` files are read once at startup and are separately testable.
+- Clearing the static destination before writing: would delete unrelated
+  files; the writer overwrites only its own deterministic paths.
+
+### Consequences
+
+- `mn doc` joins the CLI and host `mn --help`; `src/mn.mnd` dispatches the
+  flags and validates host/port/flag combinations. `Net.listen-host` and
+  `mn_tcp_listen_host` stay the loopback-capable host-bound seam; `mn_tcp_listen`
+  is unchanged for compatibility.
+- `make docs-check` now starts with `mn doc --check` through the host
+  interpreter, so a missing doc comment, missing `docs/stdlib.md` row or
+  signature drift fails CI before the docs tests run.
+- Proof lives in `tests/tool/doc-scan.test.ts`, `doc-model.test.ts`,
+  `doc-render.test.ts`, `doc-search.test.ts`, `doc-serve.test.ts`,
+  `doc-static.test.ts`, `doc-check.test.ts`, `doc-watch.test.ts`,
+  `doc-perf.test.ts`, `doc-agreement.test.ts`, the docs tests in
+  `tests/docs/doc-check.test.ts` and `tests/docs/doc-tooling.test.ts`, and the
+  native CLI help test in `tests/unit/cli/help.test.ts`.
+- `docs/tooling.md`, `docs/guide.md`, `README.md`, `AGENTS.md`,
+  `docs/architecture.md` and `docs/security.md` describe the live command, UI,
+  static deployment, watch design and local-server boundary; `docs/architecture.md`
+  moves `src/doc/` from planned to live.
 
 ---
 
