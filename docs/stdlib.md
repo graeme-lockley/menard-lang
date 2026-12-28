@@ -413,6 +413,8 @@ UTF-8 in a `Str`.
 
 `import std/int as Int`
 
+`Int.from-str` is the only integer parser in the standard library.
+
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
 | `from-str(s)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more ASCII digits inside the 63-bit range, otherwise `None`. | `from-str(n: Str) -> Maybe Int` | The integer spelled by n: an optional leading minus followed by one or more ASCII digits. Empty, a lone minus, a leading plus, whitespace, trailing junk, and values outside the 63-bit Int range are None. |
@@ -495,9 +497,9 @@ produce identical draws.
 `seed(n)` takes a signed 63-bit seed and sign-extends it to 64 bits. Each
 `Random` is a handle over four `Ref` cells; the handle advances on every draw,
 and the state is visible only through that handle (there is no global RNG).
-Because its fields are `Ref`s, `Random` is neither showable nor orderable, so
-tests must not `show` or compare a handle. It makes no OS-entropy calls and is
-**not for cryptography**.
+The PRNG is **not cryptographic**. Because its fields are `Ref`s, `Random` is
+neither showable nor orderable, so tests must not `show` or compare a handle.
+It makes no OS-entropy calls and is **not for cryptography**.
 
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |

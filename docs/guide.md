@@ -823,7 +823,7 @@ them qualified and they stay distinct.
 module is republished, and a type brings its constructors. With a list, only
 those names are republished. Names a module re-exports are part of its
 exports: importing [`std/net`](stdlib.md#net) as `Net` alone gives `Net.listen`
-and `Net.IoError`, because `std/net` re-exports `IoError` from
+and `Net.IoError`, because it re-exports `IoError` from
 [`std/io`](stdlib.md#io). A selective import
 list still requires `pub` (re-export is the selective form; there is no
 private name list). A public signature may name an imported public type.

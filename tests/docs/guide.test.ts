@@ -16,6 +16,40 @@ const guidePath = join(root, "docs/guide.md");
 const examplesReadmePath = join(root, "examples/README.md");
 const guide = readFileSync(guidePath, "utf8");
 const examplesReadme = readFileSync(examplesReadmePath, "utf8");
+const stdlib = readFileSync(join(root, "docs/stdlib.md"), "utf8");
+
+const moduleHeadings: Record<string, string> = {
+  "std/basics": "Basics",
+  "std/maybe": "Maybe",
+  "std/result": "Result",
+  "std/list": "List",
+  "std/map": "Map",
+  "std/set": "Set",
+  "std/tuple": "Tuple",
+  "std/string": "String",
+  "std/char": "Char",
+  "std/int": "Int",
+  "std/float": "Float",
+  "std/random": "Random",
+  "std/string-buffer": "StringBuffer",
+  "std/io": "Io",
+  "std/fs": "Fs",
+  "std/time": "Time",
+  "std/path": "Path",
+  "std/json": "Json",
+  "std/proc": "Proc",
+  "std/sys": "Sys",
+  "std/task": "Task",
+  "std/actor": "Actor",
+  "std/supervisor": "Supervisor",
+  "std/net": "Net",
+  "std/http": "Http / Rest",
+  "std/rest": "Http / Rest",
+  "std/console": "Console",
+  "std/cli": "Cli",
+  "std/test": "Test",
+  "std/sched": "Sched",
+};
 
 describe("guide snippets and truth", () => {
   test("the guide's Color declaration is positional and compiles", () => {
@@ -257,4 +291,31 @@ describe("guide snippets and truth", () => {
     expect(listed).toContain("mod-util.mnd");
     expect(listed).toContain("ffi/sqlite/");
   });
+  test("every module mentioned in the guide links to its stdlib section", () => {
+    const slugs = headingSlugs(stdlib);
+    const slugFor = (module: string): string => {
+      const heading = moduleHeadings[`std/${module}`];
+      expect(heading).toBeDefined();
+      const slug = headingSlugs(`## ${heading}`)[0]!;
+      expect(slugs).toContain(slug);
+      return slug;
+    };
+    const prose = stripFences(guide);
+    const linkPattern =
+      /\[`std\/([a-z][a-z0-9-]*)`\]\(stdlib\.md#([a-z0-9-]+)\)/g;
+    const mentions = [...prose.matchAll(/\bstd\/([a-z][a-z0-9-]*)/g)].map(
+      (match) => match[1]!,
+    );
+    expect(mentions.length).toBeGreaterThan(0);
+    let linked = 0;
+    for (const match of prose.matchAll(linkPattern)) {
+      const module = match[1]!;
+      expect(match[2]!).toBe(slugFor(module));
+      linked += 1;
+    }
+    expect(linked).toBeGreaterThan(0);
+    const stripped = prose.replace(linkPattern, "MODULE_LINK");
+    expect([...stripped.matchAll(/\bstd\/[a-z][a-z0-9-]*/g)]).toEqual([]);
+  });
+
 });
