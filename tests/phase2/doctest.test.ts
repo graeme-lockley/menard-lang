@@ -13,6 +13,7 @@ describe.skipIf(!Bun.which("clang"))("mn test @test annotations", () => {
   let syntax: string;
   let typed: string;
   let assertFile: string;
+  let native: string;
   let missing: string;
 
   beforeAll(() => {
@@ -23,6 +24,7 @@ describe.skipIf(!Bun.which("clang"))("mn test @test annotations", () => {
     syntax = join(dir, "syntax.mnd");
     typed = join(dir, "typed.mnd");
     assertFile = join(dir, "assert.mnd");
+    native = join(dir, "native.mnd");
     missing = join(dir, "missing.mnd");
     writeFileSync(helper, "pub let marker() -> Int = 7\n");
     writeFileSync(
@@ -62,6 +64,17 @@ pub let kept(n: Int) -> Int = n
       assertFile,
       `; @module ${pass}
 ; @test kept(1) => 2
+`,
+    );
+    writeFileSync(
+      native,
+      `; @module ${native}
+; @test kept(1) => 1
+; @test-native kept(2) => 2
+; @test-native
+pub let marker() -> Int = 1
+
+pub let kept(n: Int) -> Int = n
 `,
     );
     writeFileSync(missing, "; @test kept(1) => 1\n\npub let kept(n: Int) -> Int = n\n");
@@ -147,5 +160,22 @@ pub let kept(n: Int) -> Int = n
     expect(missingOut.status).toBe(0);
     expect(missingOut.stdout).toContain(`${missing.replace(/\.mnd$/, ".doctest.mnd")} ... ok`);
     expect(missingOut.stdout).not.toContain("/doctest/");
+  }, 180_000);
+
+  test("extracts @test-native cases and reports them skipped by default", () => {
+    const skipped = runTest(native, ["--verbose"]);
+    expect(skipped.status).toBe(0);
+    expect(skipped.stderr).toBe("");
+    expect(skipped.stdout).toContain("pass kept(1) => 1");
+    expect(skipped.stdout).toContain("skipped kept(2) => 2 (native only)");
+    expect(skipped.stdout).toContain("skipped marker (native only marker)");
+    expect(skipped.stdout).toMatch(/1 passed/);
+
+    const nativeOnly = runTest(native, ["--native-only", "--verbose"]);
+    expect(nativeOnly.status).toBe(0);
+    expect(nativeOnly.stdout).toContain("pass kept(2) => 2");
+    expect(nativeOnly.stdout).not.toContain("kept(1) => 1");
+    expect(nativeOnly.stdout).not.toContain("marker");
+    expect(nativeOnly.stdout).toMatch(/1 passed/);
   }, 180_000);
 });
