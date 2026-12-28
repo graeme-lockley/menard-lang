@@ -47,7 +47,7 @@ A few things to notice:
 
 - `import … as List` qualifies the exports. `List.map` is a function, not a
   method. Types and constructors are qualified too: with
-  `import std/json as Json`, write `Json.JsonFloat(1.5)`, not
+  [`std/json`](stdlib.md#json) imported as `Json`, write `Json.JsonFloat(1.5)`, not
   `JsonFloat(1.5)`.
 - `|>` passes the value on the left as the **last** argument of the call on
   the right. `tokens |> List.filter-map(Int.from-str)` is
@@ -89,7 +89,7 @@ comparator, with no `Float.compare`.
 Binary operators need a space on both sides. `n + 1` is addition; `n+1` is
 one identifier (and an unbound-variable error unless you defined that name).
 Kebab names (`is-negative`), float ops (`f+`, `f-1`), module paths
-(`std/list`), and package specs (`github:owner/repo@v1`) stay single
+([`std/list`](stdlib.md#list)), and package specs (`github:owner/repo@v1`) stay single
 identifiers and are not rewritten.
 
 A function names its arguments and its result.
@@ -422,14 +422,14 @@ let from-maybe[a, e](err: e, m: Maybe a) -> Result a e =
 The string calculator returns `Result Int (List Int)` so a bad input can
 report every negative, not only that something went wrong.
 
-`std/maybe` and `std/result` provide `map`, `and-then`, and related helpers.
+[`std/maybe`](stdlib.md#maybe) and [`std/result`](stdlib.md#result) provide `map`, `and-then`, and related helpers.
 Chain with `and-then` when the next step can fail too.
 
 ## Lists, maps, strings, characters
 
 ### Lists
 
-`std/list` is the collection you reach for first. `map`, `filter`, `fold`,
+[`std/list`](stdlib.md#list) is the collection you reach for first. `map`, `filter`, `fold`,
 `member`, `sum`, `head`, and `tail` all take the list last.
 
 ```menard-fragment
@@ -451,7 +451,7 @@ surface; see the [stdlib collection table](stdlib.md#collections-elm-parity-and-
 
 ### Maps
 
-`std/map` is a persistent map. Keys are ordered, and iteration follows that
+[`std/map`](stdlib.md#map) is a persistent map. Keys are ordered, and iteration follows that
 order, so two runs print the same keys. Updating a map returns a new map.
 
 ```menard-fragment
@@ -479,7 +479,7 @@ let ages = { "ada" => 36, "bea" => 41 }
 
 ### Sets
 
-`std/set` is a persistent set of orderable elements, backed by a
+[`std/set`](stdlib.md#set) is a persistent set of orderable elements, backed by a
 `Map a Unit`, so iteration follows the same key order. The set is the last
 argument, so pipes work.
 
@@ -498,7 +498,7 @@ spelling, `Set({"a" => (), "b" => ()})`, with entries in key order.
 
 ### Strings and characters
 
-`std/string` works on bytes by default. `length`, `byte`, `slice`, and byte
+[`std/string`](stdlib.md#string) works on bytes by default. `length`, `byte`, `slice`, and byte
 indexes count bytes, not characters; the string is last.
 
 ```menard-fragment
@@ -562,7 +562,7 @@ overflow are `None`. Use `?? 0` where a default is intended, or
 `Float.to-int` goes back and returns `None` out of range. See
 [`std/float`](stdlib.md#float).
 
-`std/char` is ASCII-only predicates and case mapping, written with character
+[`std/char`](stdlib.md#char) is ASCII-only predicates and case mapping, written with character
 literals: `Char.is-digit('5')`, `Char.to-upper('q')`. `Char` is a Unicode
 scalar; `Char.to-code(c)` returns its code point and `Char.from-code(n)` gives
 `None` for negatives, surrogates (`0xD800`–`0xDFFF`), and values above
@@ -577,7 +577,7 @@ form (`m ?? fallback`).
 
 ### Paths, JSON, and time
 
-`std/path` is pure POSIX-only path and URL-shaped string helpers: path
+[`std/path`](stdlib.md#path) is pure POSIX-only path and URL-shaped string helpers: path
 operations (`join`, `normalize`, `split`), URL parsing and building
 (`parse-url`, `build-url`), and percent/query helpers (`percent-encode`,
 `percent-decode`, `query-params`, `with-query`) using `Component` or `FullUrl`
@@ -598,7 +598,7 @@ let main() -> Int {
 }
 ```
 
-`std/json` encodes and decodes a dedicated `Json` ADT. Both `Json.encode(v)`
+[`std/json`](stdlib.md#json) encodes and decodes a dedicated `Json` ADT. Both `Json.encode(v)`
 and `Json.encode-pretty(v)` return `Result Str JsonError`: finite floats use
 the canonical `Float.to-str` text, non-finite floats (`nan`, `inf`, `-inf`)
 return `Err(UnsupportedFloat)` before any text is emitted, and object keys are
@@ -618,9 +618,9 @@ let render(v: Json.Json) -> Str =
 (0-based byte offset, 1-based byte line and column), and
 `Json.error-message(e)` formats `line L, column C (byte O): <detail>` naming
 the expected token or number grammar. See
-[the LIB-05 migration](migration.md#lib-05). `std/time` is wall clock,
+[the LIB-05 migration](migration.md#lib-05). [`std/time`](stdlib.md#time) is wall clock,
 durations, civil time, and calendar helpers with fixed UTC offsets — the OS
-clock is `Time.now-ms()`; filesystem `mtime` stays on `std/fs`. Offsets are
+clock is `Time.now-ms()`; filesystem `mtime` stays on [`std/fs`](stdlib.md#fs). Offsets are
 fixed: there is no IANA zone database, DST handling, or time-zone conversion.
 
 ```menard
@@ -680,7 +680,7 @@ let main() -> Int =
       }
 ```
 
-`std/fs`'s `list-dir` returns `Result (List Str) IoError` with names sorted
+[`std/fs`](stdlib.md#fs)'s `list-dir` returns `Result (List Str) IoError` with names sorted
 by byte order, excluding `.` and `..` and with no trailing separator:
 
 ```menard
@@ -712,9 +712,9 @@ the same thing, and every word after that path is an argument:
 A source file may open with `#!/usr/bin/env mn`, so the file itself can be
 the command.
 
-`std/basics` (`id`, `always`, `not`, `min`, `max`, `abs`, `clamp`) is already
-in scope. Files, processes, and the environment sit in `std/fs`, `std/proc`,
-and `std/sys`.
+[`std/basics`](stdlib.md#basics) (`id`, `always`, `not`, `min`, `max`, `abs`, `clamp`) is already
+in scope. Files, processes, and the environment sit in [`std/fs`](stdlib.md#fs), [`std/proc`](stdlib.md#proc),
+and [`std/sys`](stdlib.md#sys).
 
 ### Mutation, when you need a cell
 
@@ -815,15 +815,16 @@ import "./lexer.mnd" as Lexer
 pub import std/io (IoError)
 ```
 
-`List.map` and `Lexer.read` are the exports. A bare `import std/list` brings
+`List.map` and `Lexer.read` are the exports. A bare [`std/list`](stdlib.md#list) import brings
 the names in directly. Two modules can both publish `map`; import one of
 them qualified and they stay distinct.
 
 `pub import` republishes names. With no list, every public name of that
 module is republished, and a type brings its constructors. With a list, only
 those names are republished. Names a module re-exports are part of its
-exports: `import std/net as Net` alone gives `Net.listen` and `Net.IoError`,
-because `std/net` does `pub import std/io (IoError)`. A selective import
+exports: importing [`std/net`](stdlib.md#net) as `Net` alone gives `Net.listen`
+and `Net.IoError`, because `std/net` re-exports `IoError` from
+[`std/io`](stdlib.md#io). A selective import
 list still requires `pub` (re-export is the selective form; there is no
 private name list). A public signature may name an imported public type.
 It may not name a type this file declares and leaves private.
@@ -908,7 +909,7 @@ let report =
 ```
 
 Imported as `Test`, the helpers are `Test.seed`, `Test.for-all`, and
-`Test.TestResult`; `import std/random as Random` supplies the `Random` handle
+`Test.TestResult`; [`std/random`](stdlib.md#random) imported as `Random` supplies the `Random` handle
 and its draws. The PRNG is deterministic and explicit-seed only; it is **not
 for cryptography**. The runner passes `--seed N` (default `0`) to the suite
 binary as `arg(0)`, which `Test.run-seed()` reads; failures print the seed and
@@ -1066,7 +1067,7 @@ fd usable (see [stdlib.md](stdlib.md)).
 
 ## Network is native-only
 
-`std/net` (TCP, UDP, and TLS), the TLS functions, and `std/http` are
+[`std/net`](stdlib.md#net) (TCP, UDP, and TLS), the TLS functions, and [`std/http`](stdlib.md#http-rest) are
 **native-only**: they do not run under `mn inter`. `mn build` / `mn run`
 exercise the real socket and OpenSSL seams. Under `mn inter`, every
 `Result`-returning `Net.*` call yields the typed `Err(Net.Unsupported)`
