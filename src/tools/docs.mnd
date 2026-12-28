@@ -9,6 +9,9 @@
 ;
 ; Usage: bun run host/src/cli/menard.ts run src/tools/docs.mnd -- stdlib
 ; Prints one record per published declaration. Exits 1 when a check fails.
+; Catalogue: bun run host/src/cli/menard.ts run src/tools/docs.mnd -- --check docs/stdlib.md
+; Validates every live canonical signature against docs/stdlib.md and exits 1
+; with one diagnostic per missing, changed or stale signature.
 import std/fs
 import std/io
 import std/list
@@ -83,11 +86,21 @@ let is-type-decl(line: Str) -> Bool =
 let is-pub(line: Str) -> Bool =
   String.starts-with("pub let ", line) || String.starts-with("pub runtime ", line)
 
-; The first summary line.
-let summary-of(docs: List Str) -> Str =
+; True when a doc line is a marker rather than summary prose.
+let skip-summary-line(body: Str) -> Bool =
+  String.starts-with("@", body) || String.starts-with("---", body) || String.trim(body) == ""
+
+; Prose lines before the first `@test` marker.
+let summary-lines(docs: List Str, acc: List Str) -> List Str =
   match (docs)
-    | [] -> ""
-    | h :: _ -> h
+    | [] -> reverse(acc)
+    | h :: t ->
+      if (String.starts-with("@test", h)) -> reverse(acc) | if (skip-summary-line(h)) -> summary-lines(t, acc) | summary-lines(t, h :: acc)
+
+; The doc-comment summary: every prose line before the first `@test` marker,
+; whitespace-collapsed.
+let summary-of(docs: List Str) -> Str =
+  collapse(String.join(" ", summary-lines(docs, [])))
 
 ; Doc lines that record an example.
 let tests-of(docs: List Str, acc: List Str) -> List Str =
@@ -100,12 +113,20 @@ let tests-of(docs: List Str, acc: List Str) -> List Str =
 let module-of(body: Str, current: Str) -> Str =
   if (String.starts-with("@module ", body)) -> String.slice(8, String.length(body) - 8, body) | current
 
-; Index of the first `=` or `{` at bracket depth zero, or -1.
+; True when `=` at i is an operator-name byte (`<=`, `>=`, `!=`, `==`).
+let is-op-eq(s: Str, i: Int) -> Bool =
+  if (i == 0) -> false |
+  {
+    let prev = String.byte(i - 1, s)
+    prev == 60 || prev == 62 || prev == 33 || prev == 61
+  }
+
+; Index of the first body `=` or `{` at bracket depth zero, or -1.
 let find-term(s: Str, i: Int, n: Int, depth: Int) -> Int =
   if (i >= n) -> -1 |
   {
     let b = String.byte(i, s)
-    if (b == 40 || b == 91) -> find-term(s, i + 1, n, depth + 1) | if (b == 41 || b == 93) -> find-term(s, i + 1, n, depth - 1) | if (depth == 0 && (b == 61 || b == 123)) -> i | find-term(s, i + 1, n, depth)
+    if (b == 40 || b == 91) -> find-term(s, i + 1, n, depth + 1) | if (b == 41 || b == 93) -> find-term(s, i + 1, n, depth - 1) | if (depth == 0 && (b == 123 || b == 61 && not(is-op-eq(s, i)))) -> i | find-term(s, i + 1, n, depth)
   }
 
 ; Collect a `let` / `runtime` header, excluding any `=` / `{` body terminator.
@@ -179,7 +200,7 @@ let canonical-type(line: Str, rest: List Str) -> Header {
 let scan-record(module: Str, name: Str, sig: Str, docs: List Str, exported: Bool, strict: Bool) -> Scan {
   let summary = summary-of(docs)
   let tests = tests-of(docs, [])
-  let missing-summary = strict && summary == ""
+  let missing-summary = strict && length(docs) == 0
   let missing-test = strict && exported && length(tests) == 0
   let note =
     if (missing-summary) -> String.concat("error: ", module, " ", name, " has no summary\n") | if (missing-test) -> String.concat("error: ", module, " ", name, " has no @test\n") | ""
@@ -268,13 +289,237 @@ pub let library-docs-ok(dir: Str) -> Bool =
   match (library-docs(dir))
     | Scan(_, ok) -> ok
 
-let main() -> Int {
-  let dir =
-    if (arg-count() > 0) -> arg(0) | "stdlib"
+record Decl {
+  module: Str
+  name: Str
+  sig: Str
+}
+
+record DocSection {
+  heading: Str
+  lines: List Str
+}
+
+let has-str(xs: List Str, s: Str) -> Bool =
+  match (xs)
+    | [] -> false
+    | h :: t -> h == s || has-str(t, s)
+
+let add-unique-str(xs: List Str, s: Str) -> List Str =
+  if (has-str(xs, s)) -> xs | s :: xs
+
+; Parse the scanner's record text back into declarations.
+let push-decl(mod: Str, name: Str, sig: Str, acc: List Decl) -> List Decl =
+  if (mod != "" && name != "" && sig != "") -> Decl(mod, name, sig) :: acc | acc
+
+let parse-records(ls: List Str, mod: Str, name: Str, sig: Str, acc: List Decl) -> List Decl =
+  match (ls)
+    | [] -> reverse(push-decl(mod, name, sig, acc))
+    | line :: rest ->
+      if (String.starts-with("module: ", line)) ->
+        {
+          let next = push-decl(mod, name, sig, acc)
+          let m = String.slice(8, String.length(line) - 8, line)
+          parse-records(rest, m, "", "", next)
+        } | if (String.starts-with("name: ", line)) -> parse-records(rest, mod, String.slice(6, String.length(line) - 6, line), sig, acc) | if (String.starts-with("signature: ", line)) -> parse-records(rest, mod, name, String.slice(11, String.length(line) - 11, line), acc) | parse-records(rest, mod, name, sig, acc)
+
+; Split markdown into level-two `## ` sections.
+let flush-section(heading: Str, acc: List Str, sections: List DocSection) -> List DocSection =
+  if (heading == "") -> sections | DocSection(heading, reverse(acc)) :: sections
+
+let doc-sections(ls: List Str, heading: Str, acc: List Str, sections: List DocSection) -> List DocSection =
+  match (ls)
+    | [] -> reverse(flush-section(heading, acc, sections))
+    | line :: rest ->
+      if (String.starts-with("## ", line)) ->
+        {
+          let done = flush-section(heading, acc, sections)
+          let h = String.trim(String.drop(3, line))
+          doc-sections(rest, h, [], done)
+        } | if (heading != "") -> doc-sections(rest, heading, line :: acc, sections) | doc-sections(rest, heading, acc, sections)
+
+let section-body(sections: List DocSection, heading: Str) -> Str =
+  match (sections)
+    | [] -> ""
+    | DocSection(h, ls) :: rest ->
+      if (h == heading) -> String.join("\n", ls) | section-body(rest, heading)
+
+let find-byte(s: Str, i: Int, n: Int, b: Int) -> Int =
+  if (i >= n) -> -1 | if (String.byte(i, s) == b) -> i | find-byte(s, i + 1, n, b)
+
+; Every inline code span in s, in source order.
+let code-spans(s: Str, i: Int, n: Int, acc: List Str) -> List Str {
+  let a = find-byte(s, i, n, 96)
+  if (a < 0) -> reverse(acc) |
+  {
+    let b = find-byte(s, a + 1, n, 96)
+    if (b < 0) -> reverse(acc) | code-spans(s, b + 1, n, String.slice(a + 1, b - a - 1, s) :: acc)
+  }
+}
+
+let min-index(a: Int, b: Int) -> Int =
+  if (a < 0) -> b | if (b < 0) -> a | if (a < b) -> a | b
+
+; A declaration-like code span, not a type expression in prose.
+let is-fn-sig(s: Str) -> Bool {
+  let n = String.length(s)
+  let at = min-index(find-byte(s, 0, n, 40), find-byte(s, 0, n, 91))
+  if (at <= 0) -> false |
+  {
+    let head = String.slice(0, at, s)
+    String.contains(" -> ", s) && not(String.contains(" ", head)) && not(String.contains(":", head))
+  }
+}
+
+let is-sig-like(s: Str) -> Bool =
+  if (String.starts-with("record ", s)) -> String.contains("{", s) && String.contains(": ", s) | if (String.starts-with("type ", s)) -> String.contains(" = ", s) | if (String.starts-with("alias ", s)) -> String.contains(" = ", s) | is-fn-sig(s)
+
+let sig-name(sig: Str) -> Str {
+  let body =
+    if (String.starts-with("record ", sig)) -> String.slice(7, String.length(sig) - 7, sig) | if (String.starts-with("type ", sig)) -> String.slice(5, String.length(sig) - 5, sig) | if (String.starts-with("alias ", sig)) -> String.slice(6, String.length(sig) - 6, sig) | sig
+  take-sym(body, 0, String.length(body))
+}
+
+let signature-spans(spans: List Str, acc: List Str) -> List Str =
+  match (spans)
+    | [] -> acc
+    | s :: rest ->
+      if (is-sig-like(s)) -> signature-spans(rest, add-unique-str(acc, s)) | signature-spans(rest, acc)
+
+; Module `std/foo` lives under `## Foo`, with explicit multi-module headings.
+let heading-of(module: Str) -> Str =
+  if (module == "std/string-buffer") -> "StringBuffer" |
+  if (module == "std/http") -> "Http / Rest" |
+  if (module == "std/rest") -> "Http / Rest" |
+  {
+    let rest =
+      if (String.starts-with("std/", module)) -> String.drop(4, module) | module
+    if (String.length(rest) == 0) -> rest | String.concat(String.to-upper(String.left(1, rest)), String.drop(1, rest))
+  }
+
+let module-names(decls: List Decl, acc: List Str) -> List Str =
+  match (decls)
+    | [] -> reverse(acc)
+    | d :: rest ->
+      if (has-str(acc, d.module)) -> module-names(rest, acc) | module-names(rest, d.module :: acc)
+
+let distinct-headings(mods: List Str, acc: List Str) -> List Str =
+  match (mods)
+    | [] -> reverse(acc)
+    | m :: rest ->
+      {
+        let h = heading-of(m)
+        if (has-str(acc, h)) -> distinct-headings(rest, acc) | distinct-headings(rest, h :: acc)
+      }
+
+let decls-for-heading(decls: List Decl, heading: Str, acc: List Decl) -> List Decl =
+  match (decls)
+    | [] -> reverse(acc)
+    | d :: rest ->
+      if (heading-of(d.module) == heading) -> decls-for-heading(rest, heading, d :: acc) | decls-for-heading(rest, heading, acc)
+
+let find-by-name(sigs: List Str, name: Str) -> Maybe Str =
+  match (sigs)
+    | [] -> None
+    | s :: rest ->
+      if (sig-name(s) == name) -> Some(s) | find-by-name(rest, name)
+
+let add-diag(acc: Scan, msg: Str) -> Scan =
+  match (acc)
+    | Scan(text, _) -> Scan(String.concat(text, msg), false)
+
+let missing-live(decls: List Decl, all-spans: List Str, shown: List Str, acc: Scan) -> Scan =
+  match (decls)
+    | [] -> acc
+    | d :: rest ->
+      if (has-str(all-spans, d.sig)) -> missing-live(rest, all-spans, shown, acc) |
+      {
+        match (find-by-name(shown, d.name))
+          | Some(old) -> missing-live(rest, all-spans, shown, add-diag(acc, String.concat("error: ", d.module, " ", d.name, ": changed signature; live ", d.sig, "; documented ", old, "\n")))
+          | None -> missing-live(rest, all-spans, shown, add-diag(acc, String.concat("error: ", d.module, " ", d.name, ": missing signature ", d.sig, "\n")))
+      }
+
+let has-live-sig(sig: Str, decls: List Decl) -> Bool =
+  match (decls)
+    | [] -> false
+    | d :: rest -> d.sig == sig || has-live-sig(sig, rest)
+
+let claimed-by-live(sig: Str, decls: List Decl) -> Bool =
+  match (decls)
+    | [] -> false
+    | d :: rest -> d.name == sig-name(sig) && d.sig != sig || claimed-by-live(sig, rest)
+
+let stale-rows(heading: Str, shown: List Str, live: List Decl, acc: Scan) -> Scan =
+  match (shown)
+    | [] -> acc
+    | s :: rest ->
+      if (has-live-sig(s, live) || claimed-by-live(s, live)) -> stale-rows(heading, rest, live, acc) | stale-rows(heading, rest, live, add-diag(acc, String.concat("error: ", heading, ": stale signature ", s, "\n")))
+
+let check-headings(headings: List Str, sections: List DocSection, live: List Decl, acc: Scan) -> Scan =
+  match (headings)
+    | [] -> acc
+    | heading :: rest ->
+      {
+        let live-here = decls-for-heading(live, heading, [])
+        let body = section-body(sections, heading)
+        let all-spans = code-spans(body, 0, String.length(body), [])
+        let shown = signature-spans(all-spans, [])
+        let next = stale-rows(heading, shown, live-here, missing-live(live-here, all-spans, shown, acc))
+        check-headings(rest, sections, live, next)
+      }
+
+; Check every published declaration against the markdown catalogue.
+let catalogue-check(dir: Str, doc: Str) -> Scan =
   match (library-docs(dir))
+    | Scan(text, docs-ok) ->
+      {
+        let live = parse-records(split-keep(text, 0, 0, String.length(text), []), "", "", "", [])
+        let sections = doc-sections(split-keep(doc, 0, 0, String.length(doc), []), "", [], [])
+        let headings = distinct-headings(module-names(live, []), [])
+        let base =
+          if (docs-ok) -> Scan("", true) | Scan("error: library docs are incomplete\n", false)
+        check-headings(headings, sections, live, base)
+      }
+
+; True when dir's live pub declarations and doc agree on every canonical signature.
+pub let catalogue-ok(dir: Str, doc: Str) -> Bool =
+  match (catalogue-check(dir, doc))
+    | Scan(_, ok) -> ok
+
+let catalogue-file(dir: Str, path: Str) -> Scan =
+  match (read-file(path))
+    | Err(_) -> Scan(String.concat("error: cannot read ", path, "\n"), false)
+    | Ok(doc) -> catalogue-check(dir, doc)
+
+let run-catalogue(dir: Str, path: Str) -> Int =
+  match (catalogue-file(dir, path))
     | Scan(text, ok) ->
       {
         write(stdout, text)
         if (ok) -> 0 | 1
       }
+
+let main() -> Int {
+  let n = arg-count()
+  if (n > 0 && (arg(0) == "catalogue" || arg(0) == "--catalogue" || arg(0) == "check" || arg(0) == "--check")) ->
+    {
+      let only-doc = n == 2 && String.ends-with(".md", arg(1))
+      let dir =
+        if (only-doc) -> "stdlib" | if (n > 1) -> arg(1) | "stdlib"
+      let path =
+        if (only-doc) -> arg(1) | if (n > 2) -> arg(2) | "docs/stdlib.md"
+      run-catalogue(dir, path)
+    } |
+  if (n > 1) -> run-catalogue(arg(0), arg(1)) |
+  if (n > 0 && String.ends-with(".md", arg(0))) -> run-catalogue("stdlib", arg(0)) |
+  {
+    let dir =
+      if (n > 0) -> arg(0) | "stdlib"
+    match (library-docs(dir))
+      | Scan(text, ok) ->
+        {
+          write(stdout, text)
+          if (ok) -> 0 | 1
+        }
+  }
 }
