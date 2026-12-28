@@ -121,6 +121,78 @@ let main() -> Int = 0
     }
   });
 
+  test(
+    "--seed reaches Test.run-seed and failing for-all output names seed and failing value",
+    () => {
+      const path = join(dir, "seeded-failure.test.mnd");
+      writeFileSync(
+        path,
+        `; @module ${path}
+import std/test as Test
+
+test "seed reaches run-seed" = Test.run-seed() == 42
+
+test "for-all failure" = Test.for-all(Test.run-seed(), 5, fn (_) = 3, fn (v) = v >= 5).passed
+`,
+      );
+      const seeded = spawnSync(
+        process.execPath,
+        [
+          "run",
+          "host/src/cli/menard.ts",
+          "run",
+          "src/mn.mnd",
+          "--",
+          "test",
+          path,
+          "--seed",
+          "42",
+          "--verbose",
+        ],
+        {
+          cwd: ROOT,
+          encoding: "utf8",
+          timeout: 180_000,
+          env: { ...process.env, MENARD_CACHE: cache },
+        },
+      );
+      if (seeded.error) throw seeded.error;
+      expect(seeded.status).toBe(1);
+      expect(seeded.stdout).toContain("seed 42\n");
+      expect(seeded.stdout).toContain("pass seed reaches run-seed");
+      expect(seeded.stdout).toContain('failing Some("3");');
+      expect(seeded.stdout).toContain(
+        "for-all failed at iteration 1/5 (seed 42): 3",
+      );
+      expect(seeded.stderr).toContain("assertion failed: for-all failure");
+
+      const defaultSeed = spawnSync(
+        process.execPath,
+        [
+          "run",
+          "host/src/cli/menard.ts",
+          "run",
+          "src/mn.mnd",
+          "--",
+          "test",
+          path,
+          "--filter",
+          "seed reaches run-seed",
+        ],
+        {
+          cwd: ROOT,
+          encoding: "utf8",
+          timeout: 180_000,
+          env: { ...process.env, MENARD_CACHE: cache },
+        },
+      );
+      if (defaultSeed.error) throw defaultSeed.error;
+      expect(defaultSeed.status).toBe(1);
+      expect(defaultSeed.stdout).toContain("seed 0\n");
+    },
+    240_000,
+  );
+
   test("for-all panics on negative iterations", () => {
     const path = join(dir, "negative-iterations.mnd");
     const src = `import std/test\n\nlet main() -> Int {\n  let r = for-all(1, -1, fn (_) = 0, fn (_) = true)\n  0\n}\n`;

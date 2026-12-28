@@ -3667,11 +3667,11 @@ in two well-understood places.
 - [x] **There is no shell**: no Menard program can construct a command string.
       All process execution goes through `spawn`/`spawn-capture` with an argv
       list, and no `PATH` lookup is implicit.
-      Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control, timeout or chdir`;
+      Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control or chdir`;
       `tests/proc/spawn.test.ts::spawn stub-child exit status`.
 - [x] **No `fork`, no signals, no child timeouts, no `chdir!`.** `SpawnStatus`
       keeps normal exit and signal death apart in the primitive.
-      Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control, timeout or chdir`.
+      Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control or chdir`.
 - [x] **Hermetic programs do not spawn.** A test that sets `spawnEnabled: true`
       lives under `tests/proc/`. The driver's clang triple probe may start
       `clang`; that probe is not a corpus program.

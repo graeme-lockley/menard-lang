@@ -203,22 +203,28 @@ test("bootstrap builds mn from source without a committed or downloaded compiler
   expect(trackedFiles.some((f) => f.startsWith("build/"))).toBe(false);
 });
 
-test("process seam executes argv only, with no shell, fork, signal control, timeout or chdir", () => {
+test("process seam executes argv only, with no shell, fork, signal control or chdir", () => {
   const proc = readFileSync(join(root, "stdlib/proc.mnd"), "utf8");
   const code = proc
     .split("\n")
     .map((line) => line.replace(/;.*$/, ""))
     .join("\n");
   const externs = [...code.matchAll(/^extern\s+(\w+)/gm)].map((m) => m[1]);
-  expect(externs).toEqual(["mn_spawn", "mn_spawn_capture"]);
-  expect(code).not.toMatch(/\b(shell|system|popen|fork|chdir|kill|signal|timeout)\b/);
+  expect(externs).toEqual([
+    "mn_spawn",
+    "mn_spawn_capture",
+    "mn_spawn_capture_timeout",
+  ]);
+  expect(code).not.toMatch(/\b(shell|system|popen|fork|chdir|kill|signal)\b/);
   expect(code).toContain("| Exited(Int)");
   expect(code).toContain("| Signalled(Int)");
+  expect(code).toContain("| TimedOut");
 
   const io = readFileSync(join(root, "runtime/src/io.c"), "utf8");
   expect(io).toContain("posix_spawn(&pid, argv[0]");
   expect(io).not.toMatch(/\bposix_spawnp\s*\(/);
-  expect(io).not.toMatch(/\b(fork|chdir|kill|alarm|setitimer)\s*\(/);
+  expect(io).not.toMatch(/\b(fork|chdir|alarm|setitimer)\s*\(/);
+  expect(io).toContain("kill(pid, SIGKILL)");
   const signals = [...io.matchAll(/\bsignal\s*\([^)]*\)/g)].map((m) =>
     m[0].replace(/\s+/g, " "),
   );
