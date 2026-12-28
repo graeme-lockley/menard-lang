@@ -209,6 +209,7 @@ record Outcome {
   output: List Str
   err: Str
   detail: Str
+  code: Str
 }
 
 record Totals {
@@ -236,6 +237,7 @@ record Options {
   seed: Int
   shuffle: Bool
   native-only: Bool
+  timeout: Int
 }
 
 let cat(xs: List Str, ys: List Str) -> List Str =
@@ -564,10 +566,27 @@ let first-nonempty-line(text: Str, fallback: Str) -> Str =
     | line :: rest ->
       if (String.length(line) > 0) -> line | first-nonempty-line(join-sp(rest), fallback)
 
+let timeout-message(ms: Int) -> Str =
+  String.concat("timed out after ", String.concat(show(ms), "ms"))
+
+let report-timeout(c: Case, timeout: Int) -> Unit =
+  match (read-file(c.source))
+    | Err(_) -> report-plain(timeout-message(timeout))
+    | Ok(src) ->
+      {
+        let sp = Span(c.start, c.end, 0, c.line)
+        report-span-help(c.source, src, sp, "error", "E_TEST_TIMEOUT", timeout-message(timeout), catalogue-help("E_TEST_TIMEOUT"))
+      }
+
 let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
   let started = now-ms()
-  match (spawn-capture([bin, show(opts.seed), show(c.file-index), show(c.case-index)], ""))
-    | Err(_) -> Outcome(c, "failed", now-ms() - started, String.concat("cannot spawn ", bin), [], "", "")
+  match (spawn-capture-timeout([bin, show(opts.seed), show(c.file-index), show(c.case-index)], "", opts.timeout))
+    | Err(TimedOut) ->
+      {
+        let elapsed = now-ms() - started
+        Outcome(c, "failed", elapsed, timeout-message(opts.timeout), [], "", "", "E_TEST_TIMEOUT")
+      }
+    | Err(_) -> Outcome(c, "failed", now-ms() - started, String.concat("cannot spawn ", bin), [], "", "", "")
     | Ok(SpawnOutput(st, text, err)) ->
       {
         let elapsed = now-ms() - started
@@ -584,8 +603,8 @@ let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
           {
             let msg =
               if (failed) -> msg-assert | if (String.length(err) > 0) -> first-nonempty-line(err, "test process failed") | "test process failed"
-            Outcome(c, "failed", elapsed, msg, output, err, detail)
-          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err, "") | Outcome(c, "failed", elapsed, "test produced no result", output, err, "")
+            Outcome(c, "failed", elapsed, msg, output, err, detail, "")
+          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err, "", "") | Outcome(c, "failed", elapsed, "test produced no result", output, err, "", "")
       }
 }
 
@@ -608,7 +627,7 @@ let flush-file-state(fs: FileState, on: Bool) -> Unit =
 
 let print-outcome(outcome: Outcome, opts: Options) -> Unit =
   match (outcome)
-    | Outcome(c, status, _ms, msg, output, _err, detail) ->
+    | Outcome(c, status, _ms, msg, output, _err, detail, _code) ->
       if (json-mode-on()) -> () |
       {
         if (opts.show-output) -> print-output-lines(output)
@@ -643,7 +662,7 @@ let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str,
           {
             let msg = skip-message(c)
             if (json-mode-on()) -> print-json(c, "skipped", 0, msg, opts.seed, idx)
-            let out = Outcome(c, "skipped", 0, msg, [], "", "")
+            let out = Outcome(c, "skipped", 0, msg, [], "", "", "")
             print-outcome(out, opts)
             let added = add-total(totals, out)
             let fs2 =
@@ -659,7 +678,7 @@ let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str,
             {
               if (not(json-mode-on())) ->
                 {
-                  explain-file(c.file, [String.concat("fail ", c.name)], originals, out.detail)
+                  if (out.code == "E_TEST_TIMEOUT") -> report-timeout(c, opts.timeout) | explain-file(c.file, [String.concat("fail ", c.name)], originals, out.detail)
                 }
             }
           let added = add-total(totals, out)
@@ -823,7 +842,7 @@ let finish-gather-error() -> Int {
   1
 }
 
-pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool, seed-text: Str, shuffle: Bool, native-only: Bool) -> Int {
+pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool, seed-text: Str, shuffle: Bool, native-only: Bool, timeout-text: Str) -> Int {
   let roots =
     match (paths)
       | [] -> ["."]
@@ -833,7 +852,13 @@ pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool
     match (Int.from-str(seed-text))
       | Some(n) -> n
       | None -> default-seed()
-  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, seed, shuffle, native-only)
+  let timeout =
+    if (String.length(timeout-text) == 0) -> 0 |
+    match (Int.from-str(timeout-text))
+      | Some(n) ->
+        if (n > 0) -> n | 0
+      | None -> 0
+  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, seed, shuffle, native-only, timeout)
   match (gather(roots, Gathered([], Map.empty(), [])))
     | Err(_) -> finish-gather-error()
     | Ok(got) -> run-files(got, opts, clean, quiet || json-mode-on(), cc, runtime, roots)

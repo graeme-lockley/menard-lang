@@ -644,6 +644,8 @@ let write-extern-decls!(m: BitSink, ma: Int) -> Unit {
   write-extern-decl!(m, func-type-idx-for-arity(1))
   ; TOOL-13: mn_read_line (abs +157)
   write-extern-decl!(m, func-type-idx-for-arity(1))
+  ; TOOL-06: mn_spawn_capture_timeout (abs +158)
+  write-extern-decl!(m, func-type-idx-for-arity(3))
 }
 
 ; mn_char_to_str, mn_sb_clear, mn_apply_3..8, mn_task_*, mn_tcp_*, mn_tls_*
@@ -1029,6 +1031,7 @@ let write-extern-vst-entries!(v: BitSink, num-strings: Int) -> Unit {
   write-record!(v, vst-code-entry, extern-char-code-abs(num-strings) :: str-byte-ops("mn_char_code"))
   write-record!(v, vst-code-entry, extern-char-from-code-abs(num-strings) :: str-byte-ops("mn_char_from_code"))
   write-record!(v, vst-code-entry, extern-read-line-abs(num-strings) :: str-byte-ops("mn_read_line"))
+  write-record!(v, vst-code-entry, extern-spawn-capture-timeout-abs(num-strings) :: str-byte-ops("mn_spawn_capture_timeout"))
 }
 
 let lfunc-list-length(fs: List LFunc) -> Int =

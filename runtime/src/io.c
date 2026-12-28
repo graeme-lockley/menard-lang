@@ -333,6 +333,7 @@ static MnWord make_signalled(int sig) {
 #define TAG_NOT_EXECUTABLE 33
 #define TAG_INVALID_ARGUMENT 34
 #define TAG_TOO_MANY_ARGUMENTS 35
+#define TAG_TIMED_OUT 38
 
 static MnShape shape_not_executable = {
     .tag = TAG_NOT_EXECUTABLE, .nbytes = 8, .layout = MN_LAYOUT_ORDINARY, .location = MN_LOC_STATIC};
@@ -340,10 +341,13 @@ static MnShape shape_invalid_argument = {
     .tag = TAG_INVALID_ARGUMENT, .nbytes = 8, .layout = MN_LAYOUT_ORDINARY, .location = MN_LOC_STATIC};
 static MnShape shape_too_many_arguments = {
     .tag = TAG_TOO_MANY_ARGUMENTS, .nbytes = 8, .layout = MN_LAYOUT_ORDINARY, .location = MN_LOC_STATIC};
+static MnShape shape_timed_out = {
+    .tag = TAG_TIMED_OUT, .nbytes = 8, .layout = MN_LAYOUT_ORDINARY, .location = MN_LOC_STATIC};
 
 MnNullary mn_static_not_executable __attribute__((aligned(8))) = {.shape = &shape_not_executable};
 MnNullary mn_static_invalid_argument __attribute__((aligned(8))) = {.shape = &shape_invalid_argument};
 MnNullary mn_static_too_many_arguments __attribute__((aligned(8))) = {.shape = &shape_too_many_arguments};
+MnNullary mn_static_timed_out __attribute__((aligned(8))) = {.shape = &shape_timed_out};
 
 void mn_register_io_statics(void) {
   mn_register_static(&mn_static_not_found);
@@ -360,6 +364,7 @@ void mn_register_io_statics(void) {
   mn_register_static(&mn_static_not_executable);
   mn_register_static(&mn_static_invalid_argument);
   mn_register_static(&mn_static_too_many_arguments);
+  mn_register_static(&mn_static_timed_out);
 }
 
 enum { ARG_OK = 0, ARG_BAD = 1, ARG_TOO_MANY = 2 };
@@ -545,7 +550,39 @@ static void pump_fd(int fd, ByteBuf *b, int *open_flag) {
   }
 }
 
-MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
+/* Wait for pid; returns 1 when reaped, 0 on wait error. With a deadline
+ * (`deadline_mono >= 0`) the child is killed once the deadline passes and
+ * `*timed_out_out` is set. */
+static int wait_spawn_deadline(pid_t pid, int *wst_out, int64_t deadline_mono, int *timed_out_out) {
+  if (deadline_mono < 0) {
+    if (waitpid(pid, wst_out, 0) < 0) {
+      return 0;
+    }
+    return 1;
+  }
+  for (;;) {
+    pid_t r = waitpid(pid, wst_out, WNOHANG);
+    if (r == pid) {
+      return 1;
+    }
+    if (r < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return 0;
+    }
+    if (mn_mono_now_ms() >= deadline_mono) {
+      kill(pid, SIGKILL);
+      waitpid(pid, wst_out, 0);
+      *timed_out_out = 1;
+      return 1;
+    }
+    struct timespec ts = {0, 1000000}; /* 1 ms */
+    nanosleep(&ts, NULL);
+  }
+}
+
+static MnWord spawn_capture_deadline(MnWord argv_list, MnWord stdin_str, int64_t deadline_mono) {
   if (mn_is_immediate(stdin_str)) {
     mn_panic("mn_spawn_capture: expected Str");
   }
@@ -610,8 +647,13 @@ MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
   int err_open = 1;
   ByteBuf out_buf = {NULL, 0, 0};
   ByteBuf err_buf = {NULL, 0, 0};
+  int timed_out = 0;
 
-  while (out_open || err_open || in_off < in_len) {
+  while ((out_open || err_open || in_off < in_len) && !timed_out) {
+    if (deadline_mono >= 0 && mn_mono_now_ms() >= deadline_mono) {
+      timed_out = 1;
+      break;
+    }
     struct pollfd fds[3];
     nfds_t nf = 0;
     int in_i = -1;
@@ -641,7 +683,16 @@ MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
     if (nf == 0) {
       break;
     }
-    int polled = poll(fds, nf, -1);
+    int timeout_ms = -1;
+    if (deadline_mono >= 0) {
+      int64_t remaining = deadline_mono - mn_mono_now_ms();
+      if (remaining <= 0) {
+        timed_out = 1;
+        break;
+      }
+      timeout_ms = remaining > INT_MAX ? INT_MAX : (int)remaining;
+    }
+    int polled = poll(fds, nf, timeout_ms);
     if (polled < 0) {
       if (errno == EINTR) {
         continue;
@@ -677,11 +728,25 @@ MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
     close(err_pipe[0]);
   }
 
+  if (timed_out) {
+    free(out_buf.data);
+    free(err_buf.data);
+    kill(pid, SIGKILL);
+    waitpid(pid, NULL, 0);
+    return mn_err((MnWord)&mn_static_timed_out);
+  }
+
   int wst = 0;
-  if (waitpid(pid, &wst, 0) < 0) {
+  int wait_timed_out = 0;
+  if (!wait_spawn_deadline(pid, &wst, deadline_mono, &wait_timed_out)) {
     free(out_buf.data);
     free(err_buf.data);
     return spawn_errno_err(errno);
+  }
+  if (wait_timed_out) {
+    free(out_buf.data);
+    free(err_buf.data);
+    return mn_err((MnWord)&mn_static_timed_out);
   }
 
   MnWord out_s = MN_EMPTY;
@@ -712,6 +777,15 @@ MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
   mn_root_pop();
   mn_root_pop();
   return ok;
+}
+
+MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str) {
+  return spawn_capture_deadline(argv_list, stdin_str, -1);
+}
+
+MnWord mn_spawn_capture_timeout(MnWord argv_list, MnWord stdin_str, MnWord timeout_ms) {
+  int64_t ms = mn_word_to_int(timeout_ms);
+  return spawn_capture_deadline(argv_list, stdin_str, ms <= 0 ? -1 : mn_mono_now_ms() + ms);
 }
 
 MnWord mn_getenv(MnWord name) {

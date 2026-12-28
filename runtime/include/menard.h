@@ -345,6 +345,10 @@ MnWord mn_spawn(MnWord argv_list);
  * → (Result SpawnOutput SpawnError). SpawnOutput tag 32. A bare command
  * name is `./name`. */
 MnWord mn_spawn_capture(MnWord argv_list, MnWord stdin_str);
+/* `(spawn-capture-timeout argv stdin ms)` — like `mn_spawn_capture`, plus a
+ * relative deadline in milliseconds. `ms <= 0` means no deadline. On expiry
+ * the child is killed and the result is `Err(Timeout)` (IoError tag 28). */
+MnWord mn_spawn_capture_timeout(MnWord argv_list, MnWord stdin_str, MnWord timeout_ms);
 MnWord mn_getenv(MnWord name);                 /* → (Maybe Str) */
 MnWord mn_exists(MnWord path_str);             /* → Bool */
 MnWord mn_rename(MnWord from_str, MnWord to_str); /* → (Result Unit IoError) */

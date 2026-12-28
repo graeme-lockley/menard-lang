@@ -31,6 +31,7 @@ const BUILTIN_TAGS: ReadonlyMap<string, number> = new Map([
   ["TooManyArguments", 35],
   ["Unsupported", 36],
   ["TlsHandshakeFailed", 37],
+  ["TimedOut", 38],
 ]);
 
 const userTags = new Map<string, number>();

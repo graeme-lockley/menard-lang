@@ -3124,11 +3124,11 @@ let rewrite-show(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) 
   match (elems)
     | _ :: arg :: _ ->
       match (find-show-note(sp, deref(show-notes)))
-        | None -> ParenNode(elems, sp)
+        | None -> ParenNode(rewrite-project-list(elems, notes, env), sp)
         | Some(t) ->
           {
             let resolved = apply-subst(env, t)
-            if (is-print-formattable(resolved)) -> print-format(env, resolved, rewrite-project-ast(arg, notes, env)) | ParenNode(elems, sp)
+            if (is-print-formattable(resolved)) -> print-format(env, resolved, rewrite-project-ast(arg, notes, env)) | ParenNode(rewrite-project-list(elems, notes, env), sp)
           }
     | _ -> ParenNode(elems, sp)
 

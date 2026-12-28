@@ -67,6 +67,15 @@ export type Host = {
   spawn(argv: Uint8Array[]): SpawnOutcome;
   /** Like spawn, but pipes stdin and captures stdout/stderr. */
   spawnCapture(argv: Uint8Array[], stdin: Uint8Array): SpawnCaptureOutcome;
+  /**
+   * Like spawnCapture, but kill the child and report Timeout when it outlives
+   * `timeoutMs`. A non-positive timeout means no deadline.
+   */
+  spawnCaptureTimeout(
+    argv: Uint8Array[],
+    stdin: Uint8Array,
+    timeoutMs: number,
+  ): SpawnCaptureOutcome;
 };
 
 export type SpawnStatus =
@@ -79,6 +88,7 @@ export type SpawnError =
   | { tag: "Permission" }
   | { tag: "InvalidArgument" }
   | { tag: "TooManyArguments" }
+  | { tag: "TimedOut" }
   | { tag: "Unsupported" };
 
 export type SpawnOutcome =
@@ -101,6 +111,8 @@ export function mapSpawnErrno(code: string | undefined): SpawnError {
       return { tag: "NotExecutable" };
     case "E2BIG":
       return { tag: "TooManyArguments" };
+    case "ETIMEDOUT":
+      return { tag: "TimedOut" };
     default:
       return { tag: "NotFound" };
   }
@@ -144,7 +156,7 @@ function signalNumber(name: string | null | undefined): number {
 
 function runSpawn(
   argv: Uint8Array[],
-  opts: { stdin?: Uint8Array; capture: boolean },
+  opts: { stdin?: Uint8Array; capture: boolean; timeoutMs?: number },
 ): SpawnOutcome | SpawnCaptureOutcome {
   const bad = validateSpawnArgv(argv);
   if (bad) return { ok: false, error: bad };
@@ -160,11 +172,19 @@ function runSpawn(
       input: opts.capture ? opts.stdin : undefined,
       encoding: "buffer",
       maxBuffer: 64 * 1024 * 1024,
+      timeout:
+        opts.timeoutMs !== undefined && opts.timeoutMs > 0
+          ? opts.timeoutMs
+          : undefined,
     });
     if (result.error) {
+      const code = (result.error as NodeJS.ErrnoException).code;
+      if (code === "ETIMEDOUT") {
+        return { ok: false, error: { tag: "TimedOut" } };
+      }
       return {
         ok: false,
-        error: mapSpawnErrno((result.error as NodeJS.ErrnoException).code),
+        error: mapSpawnErrno(code),
       };
     }
     let status: SpawnStatus;
@@ -190,7 +210,9 @@ function runSpawn(
   }
 }
 
-function spawnOps(enabled: boolean): Pick<Host, "spawn" | "spawnCapture"> {
+function spawnOps(
+  enabled: boolean,
+): Pick<Host, "spawn" | "spawnCapture" | "spawnCaptureTimeout"> {
   return {
     spawn(argv) {
       if (!enabled) return spawnDisabled();
@@ -199,6 +221,14 @@ function spawnOps(enabled: boolean): Pick<Host, "spawn" | "spawnCapture"> {
     spawnCapture(argv, stdin) {
       if (!enabled) return spawnCaptureDisabled();
       return runSpawn(argv, { stdin, capture: true }) as SpawnCaptureOutcome;
+    },
+    spawnCaptureTimeout(argv, stdin, timeoutMs) {
+      if (!enabled) return spawnCaptureDisabled();
+      return runSpawn(argv, {
+        stdin,
+        capture: true,
+        timeoutMs,
+      }) as SpawnCaptureOutcome;
     },
   };
 }

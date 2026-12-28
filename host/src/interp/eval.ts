@@ -333,6 +333,7 @@ const EXTERN_BUILTIN: Record<string, string> = {
   mn_is_dir: "is-dir",
   mn_spawn: "spawn",
   mn_spawn_capture: "spawn-capture",
+  mn_spawn_capture_timeout: "spawn-capture-timeout",
   mn_task_spawn: "mn_task_spawn",
   mn_task_self: "mn_task_self",
   mn_task_suspend_for_test: "mn_task_suspend_for_test",
@@ -1619,7 +1620,7 @@ function installBuiltins(env: Env): void {
     "exit", "arg-count", "arg", "write", "read-file", "read-line", "write-file",
     "getenv", "exists", "rename",
     "isatty", "mtime", "cwd", "ensure-dir", "list-dir", "realpath", "now-ms", "remove", "is-dir",
-    "spawn", "spawn-capture",
+    "spawn", "spawn-capture", "spawn-capture-timeout",
     "mn_task_spawn", "mn_task_self", "mn_task_suspend_for_test",
     "mn_task_resume", "mn_task_join", "mn_task_cancel",
     "mn_task_yield", "mn_task_wait_new", "mn_task_wait", "mn_task_wait_until", "mn_task_sleep_ms",
@@ -1645,7 +1646,7 @@ function installBuiltins(env: Env): void {
     "None", "Nil",
     "NotFound", "Permission", "Exists", "IsADirectory", "NotADirectory",
     "InvalidPath", "TooLarge", "Timeout", "TlsVerifyFailed", "Unsupported",
-    "TlsHandshakeFailed", "NotExecutable", "InvalidArgument", "TooManyArguments",
+    "TlsHandshakeFailed", "NotExecutable", "InvalidArgument", "TooManyArguments", "TimedOut",
   ];
   for (const n of nullaries) {
     envSet(env, n, vVariant(n));
@@ -2020,6 +2021,29 @@ function applyBuiltin(
       if (argv === null) throw new PanicError("spawn-capture: expected (List Str)", span);
       const stdin = (args[1] as { bytes: Uint8Array }).bytes;
       const r = host.spawnCapture(argv, stdin);
+      if (!r.ok) return spawnResultErr(r.error);
+      return resultOk({
+        tag: "record",
+        name: "SpawnOutput",
+        fields: [spawnStatusToValue(r.status), vStr(r.stdout), vStr(r.stderr)],
+        fieldNames: ["status", "stdout", "stderr"],
+      });
+    }
+    case "spawn-capture-timeout": {
+      const argv = listStrToArgv(args[0]!);
+      if (argv === null) {
+        throw new PanicError("spawn-capture-timeout: expected (List Str)", span);
+      }
+      const stdin = (args[1] as { bytes: Uint8Array }).bytes;
+      const timeoutMs = args[2]!;
+      if (timeoutMs.tag !== "int") {
+        throw new PanicError("spawn-capture-timeout: expected Int", span);
+      }
+      const r = host.spawnCaptureTimeout(
+        argv,
+        stdin,
+        Number(timeoutMs.value),
+      );
       if (!r.ok) return spawnResultErr(r.error);
       return resultOk({
         tag: "record",

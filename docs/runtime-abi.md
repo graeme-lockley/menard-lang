@@ -228,10 +228,11 @@ Deadlines and sleeps use `mn_mono_ms`, not wall time.
 |---|---|---|
 | `mn_spawn` | `Proc.spawn` | `Result SpawnStatus SpawnError` |
 | `mn_spawn_capture` | `Proc.spawn-capture` | `Result SpawnOutput SpawnError` |
+| `mn_spawn_capture_timeout` | `Proc.spawn-capture-timeout` | `Result SpawnOutput SpawnError`; a positive `ms` deadline kills the child and returns `Err(TimedOut)` on expiry, `ms <= 0` means no deadline |
 
 `SpawnStatus`: `Exited(Int)`, `Signalled(Int)`.  
 `SpawnError`: `NotFound`, `NotExecutable`, `Permission`, `InvalidArgument`,
-`TooManyArguments`, `Unsupported`.
+`TooManyArguments`, `TimedOut`, `Unsupported`.
 
 ## Dual host
 

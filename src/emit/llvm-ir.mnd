@@ -236,7 +236,7 @@ pub let pool-extra-constants(objs: List PoolObj) -> Int =
 ; How many module-scope value ids the fixed runtime externs occupy.
 ; Defined here so the id helpers below can see it. The order those
 ; externs are declared in is documented with `extern-write-stdout-abs`.
-pub let extern-count = 158
+pub let extern-count = 159
 
 ; Cstring globals, then two globals per emitted object (shape, object),
 ; then the fixed runtime singletons. Function externs begin at this id.
@@ -771,6 +771,9 @@ pub let extern-char-from-code-abs(num-strings: Int) -> Int =
 pub let extern-read-line-abs(num-strings: Int) -> Int =
   num-strings + 157
 
+pub let extern-spawn-capture-timeout-abs(num-strings: Int) -> Int =
+  num-strings + 158
+
 ; Builtin constructor tags — must match runtime/src/variants.c.
 pub let tag-nil = 0
 
@@ -786,7 +789,7 @@ pub let tag-err = 5
 
 ; Caml-style n-tuple `(e1, e2, …)` — a fixed, reserved tag clear of the
 ; builtin ctor tags above, the str/ref/sb/float/map/closure tags in
-; `runtime/src/equal.c`, the IoError/Spawn ctor-tag range (20-37, see
+; `runtime/src/equal.c`, the IoError/Spawn ctor-tag range (20-38, see
 ; `builtin-ctor-tag-of` in lower.mnd), and well below `user-ctor-tag-base`.
 pub let tag-tuple = 50
 

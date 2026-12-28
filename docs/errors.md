@@ -1336,6 +1336,35 @@ runtime foo() -> Int
 }
 ```
 
+### `E_TEST_TIMEOUT`
+
+- **Severity:** error
+- **Meaning:** A `@test` case exceeded its per-case deadline while running under `mn test --timeout`.
+- **Example:**
+```menard
+@test "slow" (loop (n = 0) recur(n))
+```
+- **Note:** Emitted by `mn test` (not `mn check`) when the case process outlives `--timeout` and is killed. Message shape: `timed out after <ms>ms`.
+- **Fix:** Make the test finish within the timeout, or pass a larger `--timeout`.
+- **Help:** "make the test finish within the timeout, or pass a larger --timeout"
+- **Spec:** [guide.md Tests](guide.md#tests)
+
+```json
+{
+  "code": "E_TEST_TIMEOUT",
+  "severity": "error",
+  "message": "timed out after 1000ms",
+  "help": "make the test finish within the timeout, or pass a larger --timeout",
+  "path": "a.mnd",
+  "span": {
+    "start": 0,
+    "end": 26,
+    "line": 1,
+    "column": 1
+  }
+}
+```
+
 ## Lower
 
 The IR lowering pass has no diagnostic codes yet. Failures at this stage are compiler bugs rather than user-facing `E_*` / `W_*` codes.
