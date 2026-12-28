@@ -122,7 +122,9 @@ marked omitted are included in this map because the README table is shorter.
 | `src/test/paths.mnd` | Test path helpers | no — omitted from the Modules table |
 | `src/test/run.mnd` | `mn test` runner | yes |
 | `src/doc/model.mnd` | Documentation model: root discovery, reader signatures, links, search and mtime cache | no — omitted from the Modules table |
+| `src/doc/render.mnd` | HTML pages for `mn doc` with server and static link shapes | no — omitted from the Modules table |
 | `src/doc/scan.mnd` | Shared doc-comment scanner for docs catalogue and `mn doc` | no — omitted from the Modules table |
+| `src/doc/serve.mnd` | Allow-listed HTTP routes, fixed assets and host validation for `mn doc` | no — omitted from the Modules table |
 | `src/tools/docs.mnd` | Library doc-comment checker | no — omitted from the Modules table |
 | `src/tools/docs.test.mnd` | Colocated docs-tool tests | no — omitted from the Modules table |
 | `src/tools/pool-dump.mnd` | Pool dump helper | no — omitted from the Modules table |

@@ -1,0 +1,379 @@
+; HTML rendering for `mn doc`: index, module, source and 404 pages.
+;
+; All user text (signatures, doc comments, doctests and source lines) is
+; escaped before it enters a page. Links are built from a `RenderLinks`
+; record so the live server uses root-relative URLs while the static writer
+; uses page-relative `.html` URLs (and works under `file://`).
+import std/list
+import std/string as String
+import std/string-buffer as Buf
+import "./model.mnd"
+
+; URL shape for a page. `root` reaches the site root (`/` on the server,
+; `../..` style on disk); `suffix` is empty on the server and `.html` for
+; static output. `include-search-index` adds the file:// search-index script.
+pub record RenderLinks {
+  root: Str
+  suffix: Str
+  include-search-index: Bool
+  version: Int
+  watch: Bool
+}
+
+; Links for the live HTTP server.
+pub let server-links() -> RenderLinks =
+  RenderLinks("/", "", false, 0, false)
+
+; Links for a serving snapshot at `version`; `watch` enables client polling of
+; `/version` for live reload after a rebuild.
+pub let server-links-for(version: Int, watch: Bool) -> RenderLinks =
+  RenderLinks("/", "", false, version, watch)
+
+; Links for a static page at `page-path` (for example `module/std/list.html`).
+pub let static-links(page-path: Str) -> RenderLinks =
+  RenderLinks(root-prefix-for(page-path), ".html", true, 0, false)
+
+; Number of directory components a page path descends, as `../` repetitions.
+let root-prefix-for(page-path: Str) -> Str =
+  loop (rest = page-path, out = "")
+    match (String.index-of("/", rest))
+      | None -> out
+      | Some(at) -> recur(String.drop(at + 1, rest), String.concat(out, "../"))
+
+; Escape HTML text and attribute values.
+pub let escape-html(s: Str) -> Str =
+  String.replace("'", "&#39;", String.replace("\"", "&quot;", String.replace(">", "&gt;", String.replace("<", "&lt;", String.replace("&", "&amp;", s)))))
+
+; The URL of the site index.
+pub let index-href(l: RenderLinks) -> Str =
+  if (l.root == "/") -> "/" | if (l.root == "") -> "index.html" | String.concat(l.root, "index.html")
+
+; The URL of a static or served asset.
+pub let asset-href(l: RenderLinks, name: Str) -> Str =
+  String.concat(l.root, "assets/", name)
+
+; The URL of a module page, optionally anchored at a declaration.
+pub let module-href(l: RenderLinks, module: Str, anchor: Str) -> Str =
+  if (anchor == "") -> String.concat(l.root, "module/", module, l.suffix) | String.concat(l.root, "module/", module, l.suffix, "#", anchor)
+
+; The URL of a source page, optionally anchored at a line.
+pub let source-href(l: RenderLinks, module: Str, line: Int) -> Str =
+  if (line <= 0) -> String.concat(l.root, "source/", module, l.suffix) | String.concat(l.root, "source/", module, l.suffix, "#L", String.from-int(line))
+
+; The search index URL for the client.
+pub let search-href(l: RenderLinks) -> Str =
+  String.concat(l.root, "search.json")
+
+; First link for a named reference, if any.
+let find-link(name: Str, ls: List DocLink) -> Maybe DocLink =
+  match (ls)
+    | [] -> None
+    | l :: rest ->
+      if (l.name == name) -> Some(l) | find-link(name, rest)
+
+; Append anchor tags for the cross-links of a declaration.
+let append-links(sb: StringBuffer, l: RenderLinks, links: List DocLink) -> Unit =
+  match (links)
+    | [] -> ()
+    | link :: rest ->
+      {
+        Buf.append!(sb, "<a class=\"xref\" href=\"")
+        Buf.append!(sb, escape-html(module-href(l, link.module, link.anchor)))
+        Buf.append!(sb, "\">")
+        Buf.append!(sb, escape-html(link.name))
+        Buf.append!(sb, "</a>")
+        if (rest != []) -> Buf.append!(sb, " ")
+        append-links(sb, l, rest)
+      }
+
+; Append doctest blocks.
+let append-tests(sb: StringBuffer, tests: List Str) -> Unit =
+  match (tests)
+    | [] -> ()
+    | t :: rest ->
+      {
+        Buf.append!(sb, "<pre class=\"doctest\"><code>")
+        Buf.append!(sb, escape-html(t))
+        Buf.append!(sb, "</code></pre>")
+        append-tests(sb, rest)
+      }
+
+; Whether a doc line is a doctest or module tag (shown separately).
+let is-doc-tag(line: Str) -> Bool =
+  String.starts-with("@test", line) || String.starts-with("@test-native", line) || String.starts-with("@module", line) || String.starts-with("@stable", line) || String.starts-with("@experimental", line) || String.starts-with("@internal", line)
+
+; Append prose doc comments (skipping module tags and doctests).
+let append-doc-lines(sb: StringBuffer, docs: List Str) -> Unit =
+  match (docs)
+    | [] -> ()
+    | line :: rest ->
+      if (String.trim(line) == "" || is-doc-tag(line)) -> append-doc-lines(sb, rest) |
+      {
+        Buf.append!(sb, "<p class=\"doc\">")
+        Buf.append!(sb, escape-html(line))
+        Buf.append!(sb, "</p>")
+        append-doc-lines(sb, rest)
+      }
+
+; Append one public declaration section.
+let append-decl(sb: StringBuffer, l: RenderLinks, m: ModuleDoc, d: DocDecl) -> Unit =
+  if (not(d.exported)) -> () |
+  {
+    Buf.append!(sb, "<section class=\"decl\" id=\"")
+    Buf.append!(sb, escape-html(d.name))
+    Buf.append!(sb, "\" data-kind=\"")
+    Buf.append!(sb, escape-html(d.kind))
+    Buf.append!(sb, "\"><div class=\"decl-head\"><h2>")
+    Buf.append!(sb, escape-html(d.name))
+    Buf.append!(sb, "</h2><span class=\"kind\">")
+    Buf.append!(sb, escape-html(d.kind))
+    Buf.append!(sb, "</span></div><pre class=\"signature\"><code>")
+    Buf.append!(sb, escape-html(d.signature))
+    Buf.append!(sb, "</code></pre>")
+    if (d.summary == "" || contains-line(d.docs, d.summary)) -> () |
+    {
+      Buf.append!(sb, "<p class=\"summary\">")
+      Buf.append!(sb, escape-html(d.summary))
+      Buf.append!(sb, "</p>")
+    }
+    append-doc-lines(sb, d.docs)
+    append-tests(sb, d.tests)
+    if (d.links == []) -> () |
+    {
+      Buf.append!(sb, "<p class=\"xrefs\"><span class=\"xref-label\">References</span> ")
+      append-links(sb, l, d.links)
+      Buf.append!(sb, "</p>")
+    }
+    Buf.append!(sb, "<p class=\"source-link\"><a href=\"")
+    Buf.append!(sb, escape-html(source-href(l, m.module, d.line)))
+    Buf.append!(sb, "\">Source line ")
+    Buf.append!(sb, String.from-int(d.line))
+    Buf.append!(sb, "</a></p></section>")
+  }
+
+; Whether a doc line list contains an exact line.
+let contains-line(lines: List Str, needle: Str) -> Bool =
+  match (lines)
+    | [] -> false
+    | line :: rest ->
+      if (line == needle) -> true | contains-line(rest, needle)
+
+; Append every public declaration of a module.
+let append-decls(sb: StringBuffer, l: RenderLinks, m: ModuleDoc, ds: List DocDecl) -> Unit =
+  match (ds)
+    | [] -> ()
+    | d :: rest ->
+      {
+        append-decl(sb, l, m, d)
+        append-decls(sb, l, m, rest)
+      }
+
+; Append module import links.
+let append-imports(sb: StringBuffer, l: RenderLinks, imports: List DocImport) -> Unit =
+  if (imports == []) -> () |
+  {
+    Buf.append!(sb, "<section class=\"imports\"><h2>Imports</h2><ul>")
+    append-import-items(sb, l, imports)
+    Buf.append!(sb, "</ul></section>")
+  }
+
+let append-import-items(sb: StringBuffer, l: RenderLinks, imports: List DocImport) -> Unit =
+  match (imports)
+    | [] -> ()
+    | i :: rest ->
+      {
+        Buf.append!(sb, "<li><a href=\"")
+        Buf.append!(sb, escape-html(module-href(l, i.module, "")))
+        Buf.append!(sb, "\">")
+        Buf.append!(sb, escape-html(i.spec))
+        Buf.append!(sb, "</a>")
+        if (i.reexport) -> Buf.append!(sb, " <span class=\"tag\">re-export</span>")
+        if (i.alias-name == "") -> () |
+        {
+          Buf.append!(sb, " <span class=\"alias\">as ")
+          Buf.append!(sb, escape-html(i.alias-name))
+          Buf.append!(sb, "</span>")
+        }
+        Buf.append!(sb, "</li>")
+        append-import-items(sb, l, rest)
+      }
+
+; Version polling attributes for the watch client.
+let version-attrs(l: RenderLinks) -> Str =
+  if (l.watch) -> String.concat(" data-version=\"", String.from-int(l.version), "\" data-version-url=\"", escape-html(String.concat(l.root, "version")), "\"") | ""
+
+; Append a search box and the document shell.
+let append-shell-start(sb: StringBuffer, l: RenderLinks, title: Str) -> Unit {
+  Buf.append!(sb, "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
+  Buf.append!(sb, escape-html(title))
+  Buf.append!(sb, " · Menard docs</title>\n<link rel=\"stylesheet\" href=\"")
+  Buf.append!(sb, escape-html(asset-href(l, "style.css")))
+  Buf.append!(sb, "\">\n")
+  if (not(l.include-search-index)) -> () |
+  {
+    Buf.append!(sb, "<script src=\"")
+    Buf.append!(sb, escape-html(String.concat(l.root, "search-index.js")))
+    Buf.append!(sb, "\"></script>\n")
+  }
+  Buf.append!(sb, "<script src=\"")
+  Buf.append!(sb, escape-html(asset-href(l, "search.js")))
+  Buf.append!(sb, "\" defer></script>\n<script src=\"")
+  Buf.append!(sb, escape-html(asset-href(l, "app.js")))
+  Buf.append!(sb, "\" defer></script>\n</head>\n<body data-search-url=\"")
+  Buf.append!(sb, escape-html(search-href(l)))
+  Buf.append!(sb, "\" data-doc-root=\"")
+  Buf.append!(sb, escape-html(l.root))
+  Buf.append!(sb, "\" data-doc-suffix=\"")
+  Buf.append!(sb, escape-html(l.suffix))
+  Buf.append!(sb, "\"")
+  Buf.append!(sb, version-attrs(l))
+  Buf.append!(sb, ">\n<header class=\"site-header\"><a class=\"brand\" href=\"")
+  Buf.append!(sb, escape-html(index-href(l)))
+  Buf.append!(sb, "\">Menard docs</a><button id=\"theme-toggle\" type=\"button\" aria-label=\"Toggle color theme\">Theme</button></header>\n<div class=\"search-wrap\" role=\"search\"><label class=\"sr-only\" for=\"doc-search\">Search documentation</label><input id=\"doc-search\" type=\"search\" placeholder=\"Search modules and docs (/)\" autocomplete=\"off\" aria-label=\"Search documentation\" aria-controls=\"doc-search-results\" aria-expanded=\"false\" aria-autocomplete=\"list\"><ul id=\"doc-search-results\" class=\"search-results\" role=\"listbox\" aria-label=\"Search results\" hidden></ul></div>\n")
+}
+
+let append-shell-end(sb: StringBuffer) -> Unit =
+  Buf.append!(sb, "<footer class=\"site-footer\">Generated by <code>mn doc</code></footer>\n</body>\n</html>\n")
+
+; Render the documentation index.
+pub let render-index(model: DocModel, l: RenderLinks) -> Str {
+  let sb = Buf.new()
+  append-shell-start(sb, l, "Menard documentation")
+  Buf.append!(sb, "<main id=\"content\"><h1>Menard documentation</h1><p class=\"lede\">")
+  Buf.append!(sb, String.from-int(length(model.modules)))
+  Buf.append!(sb, " modules indexed across the standard library, compiler sources and current project.</p><section class=\"module-list\" id=\"modules\" aria-label=\"Modules\">")
+  append-index-modules(sb, l, model.modules)
+  Buf.append!(sb, "</section></main>\n")
+  append-shell-end(sb)
+  Buf.to-str(sb)
+}
+
+let append-index-modules(sb: StringBuffer, l: RenderLinks, ms: List ModuleDoc) -> Unit =
+  match (ms)
+    | [] -> ()
+    | m :: rest ->
+      {
+        Buf.append!(sb, "<a class=\"module-card\" href=\"")
+        Buf.append!(sb, escape-html(module-href(l, m.module, "")))
+        Buf.append!(sb, "\" data-module=\"")
+        Buf.append!(sb, escape-html(m.module))
+        Buf.append!(sb, "\"><span class=\"module-name\">")
+        Buf.append!(sb, escape-html(m.module))
+        Buf.append!(sb, "</span><span class=\"module-root\">")
+        Buf.append!(sb, escape-html(m.root))
+        Buf.append!(sb, "</span><p class=\"module-summary\">")
+        Buf.append!(sb, escape-html(m.summary))
+        Buf.append!(sb, "</p></a>")
+        append-index-modules(sb, l, rest)
+      }
+
+; Render one module page.
+pub let render-module(model: DocModel, m: ModuleDoc, l: RenderLinks) -> Str {
+  let sb = Buf.new()
+  append-shell-start(sb, l, m.module)
+  Buf.append!(sb, "<main id=\"content\"><nav class=\"crumbs\"><a href=\"")
+  Buf.append!(sb, escape-html(index-href(l)))
+  Buf.append!(sb, "\">All modules</a> / <span>")
+  Buf.append!(sb, escape-html(m.module))
+  Buf.append!(sb, "</span></nav><header class=\"module-head\"><h1>")
+  Buf.append!(sb, escape-html(m.module))
+  Buf.append!(sb, "</h1><div class=\"badges\"><span class=\"tag\">")
+  Buf.append!(sb, escape-html(m.root))
+  Buf.append!(sb, "</span>")
+  if (m.tier == "") -> () |
+  {
+    Buf.append!(sb, "<span class=\"tag tier\">")
+    Buf.append!(sb, escape-html(m.tier))
+    Buf.append!(sb, "</span>")
+  }
+  Buf.append!(sb, "<a class=\"tag source-tag\" href=\"")
+  Buf.append!(sb, escape-html(source-href(l, m.module, 0)))
+  Buf.append!(sb, "\">View source</a></div>")
+  if (m.summary == "") -> () |
+  {
+    Buf.append!(sb, "<p class=\"module-summary\">")
+    Buf.append!(sb, escape-html(m.summary))
+    Buf.append!(sb, "</p>")
+  }
+  Buf.append!(sb, "</header>")
+  append-imports(sb, l, m.imports)
+  Buf.append!(sb, "<section class=\"decls\" aria-label=\"Declarations\">")
+  append-decls(sb, l, m, m.decls)
+  Buf.append!(sb, "</section></main>\n")
+  append-shell-end(sb)
+  Buf.to-str(sb)
+}
+
+; Render a highlighted source page with per-line anchors (`#L12`).
+pub let render-source(model: DocModel, m: ModuleDoc, l: RenderLinks) -> Str {
+  let sb = Buf.new()
+  append-shell-start(sb, l, String.concat("Source: ", m.module))
+  Buf.append!(sb, "<main id=\"content\" class=\"source-page\"><nav class=\"crumbs\"><a href=\"")
+  Buf.append!(sb, escape-html(index-href(l)))
+  Buf.append!(sb, "\">All modules</a> / <a href=\"")
+  Buf.append!(sb, escape-html(module-href(l, m.module, "")))
+  Buf.append!(sb, "\">")
+  Buf.append!(sb, escape-html(m.module))
+  Buf.append!(sb, "</a> / <span>source</span></nav><h1>Source: ")
+  Buf.append!(sb, escape-html(m.module))
+  Buf.append!(sb, "</h1><pre class=\"source\" aria-label=\"Source code for ")
+  Buf.append!(sb, escape-html(m.module))
+  Buf.append!(sb, "\">")
+  append-source-lines(sb, String.lines(m.source), 1)
+  Buf.append!(sb, "</pre></main>\n")
+  append-shell-end(sb)
+  Buf.to-str(sb)
+}
+
+let append-source-lines(sb: StringBuffer, lines: List Str, n: Int) -> Unit =
+  match (lines)
+    | [] -> ()
+    | line :: rest ->
+      {
+        Buf.append!(sb, "<span class=\"line\" id=\"L")
+        Buf.append!(sb, String.from-int(n))
+        Buf.append!(sb, "\"><a class=\"line-no\" href=\"#L")
+        Buf.append!(sb, String.from-int(n))
+        Buf.append!(sb, "\">")
+        Buf.append!(sb, String.from-int(n))
+        Buf.append!(sb, "</a><code>")
+        Buf.append!(sb, escape-html(line))
+        Buf.append!(sb, "</code></span>\n")
+        append-source-lines(sb, rest, n + 1)
+      }
+
+; Render the HTML 404 page.
+pub let render-not-found(l: RenderLinks) -> Str {
+  let sb = Buf.new()
+  append-shell-start(sb, l, "Not found")
+  Buf.append!(sb, "<main id=\"content\"><h1>404 — Not found</h1><p class=\"lede\">That documentation page does not exist.</p><p><a href=\"")
+  Buf.append!(sb, escape-html(index-href(l)))
+  Buf.append!(sb, "\">Back to all modules</a></p></main>\n")
+  append-shell-end(sb)
+  Buf.to-str(sb)
+}
+
+; Render a simple text page (used for 405/error responses).
+pub let render-message(title: Str, message: Str, l: RenderLinks) -> Str {
+  let sb = Buf.new()
+  append-shell-start(sb, l, title)
+  Buf.append!(sb, "<main id=\"content\"><h1>")
+  Buf.append!(sb, escape-html(title))
+  Buf.append!(sb, "</h1><p class=\"lede\">")
+  Buf.append!(sb, escape-html(message))
+  Buf.append!(sb, "</p><p><a href=\"")
+  Buf.append!(sb, escape-html(index-href(l)))
+  Buf.append!(sb, "\">Back to all modules</a></p></main>\n")
+  append-shell-end(sb)
+  Buf.to-str(sb)
+}
+
+; Find a module in the model by id (used by the source page and route tests).
+pub let module-or-empty(model: DocModel, name: Str) -> Maybe ModuleDoc =
+  find-module(model, name)
+
+; Unused helper kept local to document the link lookup shape for callers.
+let first-link-name(ls: List DocLink) -> Str =
+  match (ls)
+    | [] -> ""
+    | l :: _ -> l.name

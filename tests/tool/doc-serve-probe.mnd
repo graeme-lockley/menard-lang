@@ -1,0 +1,113 @@
+; Test probe: handler-level responses, host validation and a native server.
+import std/http as Http
+import std/http
+import std/int as Int
+import std/io
+import std/json as Json
+import std/list
+import std/map as Map
+import std/net as Net
+import std/string as String
+import std/sys
+import "../../src/doc/model.mnd"
+import "../../src/doc/serve.mnd"
+
+let method-of-name(name: Str) -> Http.Method =
+  if (name == "GET") -> Http.GET | if (name == "HEAD") -> Http.HEAD | if (name == "POST") -> Http.POST | if (name == "PUT") -> Http.PUT | if (name == "DELETE") -> Http.DELETE | if (name == "OPTIONS") -> Http.OPTIONS | Http.OtherMethod(name)
+
+let header-or(name: Str, headers: Map Str Str) -> Str =
+  match (Map.lookup(name, headers))
+    | None -> ""
+    | Some(v) -> v
+
+let response-json(res: Http.Response) -> Json.Json =
+  match (res)
+    | Response(status, headers, body) -> Json.JsonObject(Map.from-list([("status", Json.JsonInt(status)), ("content-type", Json.JsonStr(header-or("Content-Type", headers))), ("allow", Json.JsonStr(header-or("Allow", headers))), ("body", Json.JsonStr(body))]))
+
+let collect-responses(i: Int, n: Int, site: DocSite, acc: List (Json.Json)) -> List (Json.Json) =
+  if (i + 1 >= n) -> reverse(acc) |
+  {
+    let req = Http.Request(method-of-name(arg(i)), arg(i + 1), Map.empty(), "")
+    collect-responses(i + 2, n, site, response-json(respond(site, req)) :: acc)
+  }
+
+let host-json(host: Str) -> Json.Json =
+  match (validate-host(host))
+    | Ok(h) -> Json.JsonObject(Map.from-list([("ok", Json.JsonBool(true)), ("host", Json.JsonStr(h))]))
+    | Err(msg) -> Json.JsonObject(Map.from-list([("ok", Json.JsonBool(false)), ("error", Json.JsonStr(msg))]))
+
+let port-json(port: Str) -> Json.Json =
+  match (Int.from-str(port))
+    | None -> Json.JsonObject(Map.from-list([("ok", Json.JsonBool(false)), ("error", Json.JsonStr("bad port"))]))
+    | Some(p) -> Json.JsonObject(Map.from-list([("ok", Json.JsonBool(valid-port(p))), ("port", Json.JsonInt(p))]))
+
+let print-json(j: Json.Json) -> Int =
+  match (Json.encode(j))
+    | Ok(text) ->
+      {
+        let _ = write(stdout, text)
+        let _ = write(stdout, "\n")
+        0
+      }
+    | Err(_) -> 1
+
+let parse-port(text: Str) -> Int =
+  match (Int.from-str(text))
+    | None -> -1
+    | Some(p) -> p
+
+let main() -> Int {
+  let mode = arg(0)
+  if (mode == "validate") -> print-json(host-json(arg(1))) |
+  if (mode == "port") -> print-json(port-json(arg(1))) |
+  if (mode == "respond") ->
+    {
+      let base = arg(1)
+      let site = make-site(load-model(base), load-assets(base), false)
+      print-json(Json.JsonArray(collect-responses(2, arg-count(), site, [])))
+    } |
+  if (mode == "serve") ->
+    {
+      let base = arg(1)
+      let host = arg(2)
+      let port = parse-port(arg(3))
+      match (validate-host(host))
+        | Err(msg) ->
+          {
+            println(String.concat("error: ", msg))
+            2
+          }
+        | Ok(h) ->
+          if (not(valid-port(port))) ->
+            {
+              println("error: invalid port")
+              2
+            } |
+          {
+            let site = make-site(load-model(base), load-assets(base), false)
+            match (open-listener(h, port))
+              | Err(_) ->
+                {
+                  println("error: listen failed")
+                  1
+                }
+              | Ok(listener) ->
+                match (local-port(listener))
+                  | Err(_) ->
+                    {
+                      Net.close(listener)
+                      println("error: local port failed")
+                      1
+                    }
+                  | Ok(p) ->
+                    {
+                      println(site-url(h, p))
+                      let result = serve-listener(listener, site)
+                      Net.close(listener)
+                      match (result)
+                        | Ok(_) -> 0
+                        | Err(_) -> 1
+                    }
+          }
+    } | 2
+}
