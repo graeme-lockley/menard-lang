@@ -235,6 +235,7 @@ record Options {
   only-failed: Bool
   seed: Int
   shuffle: Bool
+  native-only: Bool
 }
 
 let cat(xs: List Str, ys: List Str) -> List Str =
@@ -466,17 +467,22 @@ let select-cases(cases: List Case, opts: Options, failed: Map Str Bool, acc: Lis
         let ok-filter = filter-match(c, opts.filter)
         let ok-failed =
           if (opts.only-failed) -> is-failed-key(c, failed) | true
-        if (ok-filter && ok-failed) -> select-cases(rest, opts, failed, c :: acc) | select-cases(rest, opts, failed, acc)
+        let ok-native =
+          if (opts.native-only) -> c.native && not(c.bare) | true
+        if (ok-filter && ok-failed && ok-native) -> select-cases(rest, opts, failed, c :: acc) | select-cases(rest, opts, failed, acc)
       }
 
-let is-runnable-case(c: Case) -> Bool =
-  not(c.native) && not(c.bare)
+let is-runnable-case(c: Case, opts: Options) -> Bool =
+  if (opts.native-only) -> c.native && not(c.bare) | not(c.native) && not(c.bare)
 
-let has-runnable(cases: List Case) -> Bool =
+let has-runnable(cases: List Case, opts: Options) -> Bool =
   match (cases)
     | [] -> false
     | c :: rest ->
-      if (is-runnable-case(c)) -> true | has-runnable(rest)
+      if (is-runnable-case(c, opts)) -> true | has-runnable(rest, opts)
+
+let skip-message(c: Case) -> Str =
+  if (c.bare) -> "native only marker" | "native only"
 
 let json-escape-line(c: Case, status: Str, ms: Int, message: Str, seed: Int, index: Int) -> Str {
   let m = Map.empty() |> Map.set("name", Json.JsonStr(c.name)) |> Map.set("path", Json.JsonStr(c.display)) |> Map.set("status", Json.JsonStr(status)) |> Map.set("ms", Json.JsonInt(ms)) |> Map.set("message", Json.JsonStr(message)) |> Map.set("seed", Json.JsonInt(seed)) |> Map.set("index", Json.JsonInt(index))
@@ -491,12 +497,12 @@ let print-json(c: Case, status: Str, ms: Int, message: Str, seed: Int, index: In
   ()
 }
 
-let print-skip-line(name: Str, on: Bool) -> Unit =
+let print-skip-line(name: Str, message: Str, on: Bool) -> Unit =
   if (json-mode-on()) -> () |
   {
     write(stdout, "  ")
-    write(stdout, paint(on, "[33m", String.concat("skip ", name)))
-    write(stdout, " (native only)\n")
+    write(stdout, paint(on, "[33m", String.concat("skipped ", name)))
+    write(stdout, String.concat(" (", String.concat(message, ")\n")))
     ()
   }
 
@@ -606,7 +612,7 @@ let print-outcome(outcome: Outcome, opts: Options) -> Unit =
       if (json-mode-on()) -> () |
       {
         if (opts.show-output) -> print-output-lines(output)
-        if (status == "skipped") -> print-skip-line(c.name, opts.on) |
+        if (status == "skipped") -> print-skip-line(c.name, msg, opts.on) |
         if (status == "failed" && String.length(detail) > 0) ->
           {
             write(stdout, "  ")
@@ -633,10 +639,11 @@ let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str,
                 flush-file-state(fs, opts.on)
                 FileState(c.display, 0, 0, 0)
               }
-        if (not(is-runnable-case(c))) ->
+        if (not(is-runnable-case(c, opts))) ->
           {
-            if (json-mode-on()) -> print-json(c, "skipped", 0, "native only", opts.seed, idx)
-            let out = Outcome(c, "skipped", 0, "native only", [], "", "")
+            let msg = skip-message(c)
+            if (json-mode-on()) -> print-json(c, "skipped", 0, msg, opts.seed, idx)
+            let out = Outcome(c, "skipped", 0, msg, [], "", "")
             print-outcome(out, opts)
             let added = add-total(totals, out)
             let fs2 =
@@ -787,7 +794,7 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
           } |
         {
           print-run-header(opts, selected)
-          let need-run = has-runnable(selected)
+          let need-run = has-runnable(selected, opts)
           if (not(need-run)) ->
             {
               let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
@@ -816,7 +823,7 @@ let finish-gather-error() -> Int {
   1
 }
 
-pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool, seed-text: Str, shuffle: Bool) -> Int {
+pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool, seed-text: Str, shuffle: Bool, native-only: Bool) -> Int {
   let roots =
     match (paths)
       | [] -> ["."]
@@ -826,7 +833,7 @@ pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool
     match (Int.from-str(seed-text))
       | Some(n) -> n
       | None -> default-seed()
-  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, seed, shuffle)
+  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, seed, shuffle, native-only)
   match (gather(roots, Gathered([], Map.empty(), [])))
     | Err(_) -> finish-gather-error()
     | Ok(got) -> run-files(got, opts, clean, quiet || json-mode-on(), cc, runtime, roots)
