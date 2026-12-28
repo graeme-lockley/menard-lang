@@ -1,0 +1,143 @@
+; Test probe: build or refresh the documentation model and print JSON.
+import std/io
+import std/json as Json
+import std/list
+import std/map as Map
+import std/sys
+import std/path as Path
+import "../../src/doc/scan.mnd"
+import "../../src/doc/model.mnd"
+
+let str-list-json(xs: List Str, acc: List (Json.Json)) -> List (Json.Json) =
+  match (xs)
+    | [] -> reverse(acc)
+    | h :: t -> str-list-json(t, Json.JsonStr(h) :: acc)
+
+let link-json(l: DocLink) -> Json.Json =
+  Json.JsonObject(Map.from-list([("name", Json.JsonStr(l.name)), ("module", Json.JsonStr(l.module)), ("anchor", Json.JsonStr(l.anchor))]))
+
+let links-json(ls: List DocLink, acc: List (Json.Json)) -> List (Json.Json) =
+  match (ls)
+    | [] -> reverse(acc)
+    | l :: rest -> links-json(rest, link-json(l) :: acc)
+
+let decl-json(d: DocDecl) -> Json.Json =
+  Json.JsonObject(Map.from-list([("name", Json.JsonStr(d.name)), ("kind", Json.JsonStr(d.kind)), ("signature", Json.JsonStr(d.signature)), ("summary", Json.JsonStr(d.summary)), ("docs", Json.JsonArray(str-list-json(d.docs, []))), ("tests", Json.JsonArray(str-list-json(d.tests, []))), ("line", Json.JsonInt(d.line)), ("end-line", Json.JsonInt(d.end-line)), ("refs", Json.JsonArray(str-list-json(d.refs, []))), ("links", Json.JsonArray(links-json(d.links, [])))]))
+
+let decls-json(ds: List DocDecl, acc: List (Json.Json)) -> List (Json.Json) =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest -> decls-json(rest, decl-json(d) :: acc)
+
+let import-json(i: DocImport) -> Json.Json =
+  Json.JsonObject(Map.from-list([("spec", Json.JsonStr(i.spec)), ("alias", Json.JsonStr(i.alias-name)), ("module", Json.JsonStr(i.module)), ("reexport", Json.JsonBool(i.reexport)), ("names", Json.JsonArray(str-list-json(i.names, []))), ("line", Json.JsonInt(i.line))]))
+
+let imports-json(is: List DocImport, acc: List (Json.Json)) -> List (Json.Json) =
+  match (is)
+    | [] -> reverse(acc)
+    | i :: rest -> imports-json(rest, import-json(i) :: acc)
+
+let error-json(e: ScanError) -> Json.Json =
+  Json.JsonObject(Map.from-list([("line", Json.JsonInt(e.line)), ("message", Json.JsonStr(e.message))]))
+
+let errors-json(es: List ScanError, acc: List (Json.Json)) -> List (Json.Json) =
+  match (es)
+    | [] -> reverse(acc)
+    | e :: rest -> errors-json(rest, error-json(e) :: acc)
+
+let module-json(m: ModuleDoc) -> Json.Json =
+  Json.JsonObject(Map.from-list([("module", Json.JsonStr(m.module)), ("path", Json.JsonStr(m.path)), ("root", Json.JsonStr(m.root)), ("tier", Json.JsonStr(m.tier)), ("summary", Json.JsonStr(m.summary)), ("header", Json.JsonArray(str-list-json(m.header, []))), ("decls", Json.JsonArray(decls-json(m.decls, []))), ("imports", Json.JsonArray(imports-json(m.imports, []))), ("errors", Json.JsonArray(errors-json(m.errors, []))), ("line-count", Json.JsonInt(m.line-count)), ("mtime", Json.JsonInt(m.mtime))]))
+
+let modules-json(ms: List ModuleDoc, acc: List (Json.Json)) -> List (Json.Json) =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest -> modules-json(rest, module-json(m) :: acc)
+
+let root-json(r: DocRoot) -> Json.Json =
+  Json.JsonObject(Map.from-list([("name", Json.JsonStr(r.name)), ("dir", Json.JsonStr(r.dir))]))
+
+let roots-json(rs: List DocRoot, acc: List (Json.Json)) -> List (Json.Json) =
+  match (rs)
+    | [] -> reverse(acc)
+    | r :: rest -> roots-json(rest, root-json(r) :: acc)
+
+let search-json-entry(e: SearchEntry) -> Json.Json =
+  Json.JsonObject(Map.from-list([("name", Json.JsonStr(e.name)), ("kind", Json.JsonStr(e.kind)), ("module", Json.JsonStr(e.module)), ("summary", Json.JsonStr(e.summary)), ("url", Json.JsonStr(e.url))]))
+
+let search-json-entries(es: List SearchEntry, acc: List (Json.Json)) -> List (Json.Json) =
+  match (es)
+    | [] -> reverse(acc)
+    | e :: rest -> search-json-entries(rest, search-json-entry(e) :: acc)
+
+let model-json(m: DocModel) -> Json.Json =
+  Json.JsonObject(Map.from-list([("version", Json.JsonInt(m.version)), ("roots", Json.JsonArray(roots-json(m.roots, []))), ("modules", Json.JsonArray(modules-json(m.modules, []))), ("search", Json.JsonArray(search-json-entries(m.search, []))), ("search-json", Json.JsonStr(model-search-json(m))), ("rebuilt", Json.JsonArray(str-list-json(m.rebuilt, []))), ("reparsed", Json.JsonArray(str-list-json(m.reparsed, [])))]))
+
+let module-ids(ms: List ModuleDoc, acc: List Str) -> List Str =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest -> module-ids(rest, m.module :: acc)
+
+let rebuilt-docs(m: DocModel, acc: List ModuleDoc) -> List ModuleDoc =
+  rebuilt-docs-loop(m.modules, m.rebuilt, acc)
+
+let rebuilt-docs-loop(ms: List ModuleDoc, rebuilt: List Str, acc: List ModuleDoc) -> List ModuleDoc =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest ->
+      if (has-name(rebuilt, m.module)) -> rebuilt-docs-loop(rest, rebuilt, m :: acc) | rebuilt-docs-loop(rest, rebuilt, acc)
+
+let has-name(xs: List Str, name: Str) -> Bool =
+  match (xs)
+    | [] -> false
+    | h :: t -> h == name || has-name(t, name)
+
+let summary-json(m: DocModel) -> Json.Json =
+  Json.JsonObject(Map.from-list([("version", Json.JsonInt(m.version)), ("module-count", Json.JsonInt(length(m.modules))), ("search-count", Json.JsonInt(length(m.search))), ("module-ids", Json.JsonArray(str-list-json(module-ids(m.modules, []), []))), ("rebuilt", Json.JsonArray(str-list-json(m.rebuilt, []))), ("reparsed", Json.JsonArray(str-list-json(m.reparsed, [])))]))
+
+let refresh-json(m0: DocModel, m1: DocModel) -> Json.Json =
+  Json.JsonObject(Map.from-list([("before", summary-json(m0)), ("after", summary-json(m1)), ("after-rebuilt-docs", Json.JsonArray(modules-json(rebuilt-docs(m1, []), [])))]))
+
+let change-json(m0: DocModel, m1: DocModel) -> Json.Json =
+  Json.JsonObject(Map.from-list([("before-version", Json.JsonInt(m0.version)), ("after-version", Json.JsonInt(m1.version)), ("rebuilt", Json.JsonArray(str-list-json(m1.rebuilt, []))), ("reparsed", Json.JsonArray(str-list-json(m1.reparsed, []))), ("rebuilt-docs", Json.JsonArray(modules-json(rebuilt-docs(m1, []), [])))]))
+
+let print-json(j: Json.Json) -> Int =
+  match (Json.encode(j))
+    | Ok(text) ->
+      {
+        let _ = write(stdout, text)
+        let _ = write(stdout, "\n")
+        0
+      }
+    | Err(_) -> 1
+
+let read-content(path: Str) -> Str =
+  match (read-file(path))
+    | Ok(s) -> s
+    | Err(_) -> ""
+
+let write-content(path: Str, s: Str) -> Int =
+  match (write-file(path, s))
+    | Ok(_) -> 0
+    | Err(_) -> 1
+
+let main() -> Int {
+  let mode = arg(0)
+  let base = arg(1)
+  if (mode == "build") -> print-json(model-json(load-model(base))) |
+  if (mode == "summary") -> print-json(summary-json(load-model(base))) |
+  if (mode == "refresh") ->
+    {
+      let m0 = load-model(base)
+      let m1 = refresh-model(base, m0)
+      print-json(refresh-json(m0, m1))
+    } |
+  if (mode == "change") ->
+    {
+      let m0 = load-model(base)
+      let rel = arg(2)
+      let content = read-content(arg(3))
+      let _ = write-content(Path.join(rel, base), content)
+      let m1 = refresh-model(base, m0)
+      print-json(change-json(m0, m1))
+    } | 2
+}

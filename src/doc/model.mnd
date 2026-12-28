@@ -1,0 +1,1092 @@
+; Documentation model for `mn doc`: deterministic root discovery, module and
+; declaration records, reader-based canonical signatures, import cross-links,
+; search entries and a per-module path + mtime cache.
+;
+; Shared by the live server, the static writer and `mn doc --check`. Runs under
+; both the host interpreter and native `./mn`.
+import std/fs
+import std/io
+import std/list
+import std/map as Map
+import std/path as Path
+import std/string as String
+import std/json as Json
+import "./scan.mnd"
+import "../reader/ast.mnd"
+import "../reader/read.mnd"
+import "../reader/print.mnd"
+
+; One discovered documentation root, in deterministic priority order.
+pub record DocRoot {
+  name: Str
+  dir: Str
+}
+
+; A resolved cross-link from a declaration to a declaration of another module.
+pub record DocLink {
+  name: Str
+  module: Str
+  anchor: Str
+}
+
+; One public declaration: doc comment, canonical signature, doctests, spans
+; and resolved links. `refs` is the type-symbol list used to recompute links.
+pub record DocDecl {
+  name: Str
+  kind: Str
+  signature: Str
+  summary: Str
+  docs: List Str
+  tests: List Str
+  exported: Bool
+  line: Int
+  end-line: Int
+  links: List DocLink
+  refs: List Str
+}
+
+; One import or re-export with its resolved target module id.
+pub record DocImport {
+  spec: Str
+  alias-name: Str
+  module: Str
+  reexport: Bool
+  names: List Str
+  line: Int
+}
+
+; One indexed module file and its public surface.
+pub record ModuleDoc {
+  module: Str
+  path: Str
+  root: Str
+  tier: Str
+  summary: Str
+  header: List Str
+  decls: List DocDecl
+  imports: List DocImport
+  errors: List ScanError
+  source: Str
+  line-count: Int
+  mtime: Int
+}
+
+; One search entry: module or public declaration.
+pub record SearchEntry {
+  name: Str
+  kind: Str
+  module: Str
+  summary: Str
+  url: Str
+}
+
+; An in-memory documentation snapshot. `rebuilt` lists modules whose model was
+; rebuilt or relinked on this build; `reparsed` lists files actually read.
+pub record DocModel {
+  version: Int
+  roots: List DocRoot
+  modules: List ModuleDoc
+  search: List SearchEntry
+  rebuilt: List Str
+  reparsed: List Str
+}
+
+; Internal discovery candidate.
+record SourceRef {
+  path: Str
+  root: Str
+  default-module: Str
+}
+
+; Internal reader-extracted declaration signature.
+record ParsedDecl {
+  name: Str
+  kind: Str
+  signature: Str
+  refs: List Str
+}
+
+; Internal visible export entry.
+record ExportName {
+  name: Str
+  module: Str
+  anchor: Str
+}
+
+; The kind name used in search entries and JSON.
+pub let kind-name(k: DeclKind) -> Str =
+  match (k)
+    | LetDecl -> "let"
+    | RuntimeDecl -> "runtime"
+    | RecordDecl -> "record"
+    | TypeDecl -> "type"
+    | AliasDecl -> "alias"
+
+let has-str(xs: List Str, s: Str) -> Bool =
+  match (xs)
+    | [] -> false
+    | h :: t -> h == s || has-str(t, s)
+
+let add-unique(xs: List Str, s: Str) -> List Str =
+  if (has-str(xs, s)) -> xs | append([s], xs)
+
+let add-unique-rev(xs: List Str, s: Str) -> List Str =
+  if (has-str(xs, s)) -> xs | s :: xs
+
+let unique-preserve(xs: List Str, acc: List Str) -> List Str =
+  match (xs)
+    | [] -> reverse(acc)
+    | h :: t -> unique-preserve(t, add-unique-rev(acc, h))
+
+let join-path(rel: Str, base: Str) -> Str =
+  Path.join(rel, base)
+
+; Byte equality of two strings.
+let str-eq(a: Str, b: Str) -> Bool =
+  a == b
+
+; The number of source lines, ignoring a trailing newline's empty tail.
+let count-lines(s: Str) -> Int =
+  length(String.lines(s))
+
+; ---------------------------------------------------------------------------
+; Reader AST signatures
+let sym-str(a: Ast) -> Maybe Str =
+  match (a)
+    | SymNode(n, _) -> Some(n)
+    | _ -> None
+
+let head-str(a: Ast) -> Maybe Str =
+  match (a)
+    | ParenNode(h :: _, _) -> sym-str(h)
+    | _ -> None
+
+let is-pub-form(a: Ast) -> Bool =
+  match (head-str(a))
+    | Some("pub") -> true
+    | _ -> false
+
+let without-pub(a: Ast) -> Ast =
+  match (a)
+    | ParenNode(SymNode("pub", _) :: rest, sp) -> ParenNode(rest, sp)
+    | _ -> a
+
+let decl-name-ast(a: Ast) -> Str =
+  match (a)
+    | SymNode(n, _) -> n
+    | ParenNode(SymNode(n, _) :: _, _) -> n
+    | _ -> ""
+
+; Split a parameter list at the `->` symbol.
+let split-arrow(xs: List Ast, acc: List Ast) -> List Ast * List Ast =
+  match (xs)
+    | [] -> (reverse(acc), [])
+    | h :: t ->
+      match (sym-str(h))
+        | Some(n) ->
+          if (n == "->") -> (reverse(acc), t) | split-arrow(t, h :: acc)
+        | None -> split-arrow(t, h :: acc)
+
+; Reconstruct a dotted projection `A.B` / `A.B.C` from the reader's
+; `(project A B)` AST.
+let dotted-name(a: Ast) -> Maybe Str =
+  match (a)
+    | SymNode(n, _) -> Some(n)
+    | ParenNode(SymNode("project", _) :: obj :: field :: _, _) ->
+      match (dotted-name(obj))
+        | Some(left) ->
+          match (dotted-name(field))
+            | Some(right) -> Some(String.concat(left, String.concat(".", right)))
+            | None -> None
+        | None -> None
+    | _ -> None
+
+; Symbols in a type expression, in source order.
+let collect-syms(a: Ast, acc: List Str) -> List Str =
+  match (a)
+    | SymNode(n, _) ->
+      if (n == "->" || n == "Fn") -> acc | add-unique-rev(acc, n)
+    | ParenNode(SymNode("project", _) :: _, _) ->
+      match (dotted-name(a))
+        | Some(n) -> add-unique-rev(acc, n)
+        | None -> collect-syms-list(ast-children(a), acc)
+    | ParenNode(xs, _) -> collect-syms-list(xs, acc)
+    | BracketNode(xs, _) -> collect-syms-list(xs, acc)
+    | _ -> acc
+
+let ast-children(a: Ast) -> List Ast =
+  match (a)
+    | ParenNode(xs, _) -> xs
+    | _ -> []
+
+let collect-syms-list(xs: List Ast, acc: List Str) -> List Str =
+  match (xs)
+    | [] -> acc
+    | h :: t -> collect-syms-list(t, collect-syms(h, acc))
+
+; Symbols in one parameter's type.
+let param-type-refs(p: Ast, acc: List Str) -> List Str =
+  match (p)
+    | ParenNode(SymNode("param", _) :: _ :: ty :: _, _) -> collect-syms(ty, acc)
+    | ParenNode(_ :: ty :: _, _) -> collect-syms(ty, acc)
+    | _ -> acc
+
+let param-refs(ps: List Ast, acc: List Str) -> List Str =
+  match (ps)
+    | [] -> acc
+    | p :: t -> param-refs(t, param-type-refs(p, acc))
+
+; Symbols in record fields.
+let field-refs(fields: List Ast, acc: List Str) -> List Str =
+  match (fields)
+    | [] -> acc
+    | f :: t ->
+      {
+        let next =
+          match (f)
+            | ParenNode(_ :: ty :: _, _) -> collect-syms(ty, acc)
+            | _ -> acc
+        field-refs(t, next)
+      }
+
+; Symbols in variant constructor argument types.
+let ctor-refs(ctors: List Ast, acc: List Str) -> List Str =
+  match (ctors)
+    | [] -> acc
+    | c :: t ->
+      {
+        let next =
+          match (c)
+            | ParenNode(_ :: args, _) -> collect-syms-list(args, acc)
+            | _ -> acc
+        ctor-refs(t, next)
+      }
+
+let trim-prefix(prefix: Str, s: Str) -> Str =
+  if (String.starts-with(prefix, s)) -> String.drop(String.length(prefix), s) | s
+
+; Collapse whitespace and trim.
+let collapse-space(s: Str) -> Str =
+  String.join(" ", String.words(s))
+
+; Normalize a printed record to one canonical line with comma-separated fields.
+let canonical-record-lines(ls: List Str) -> Str =
+  match (ls)
+    | [] -> ""
+    | head :: rest ->
+      {
+        let inner = drop-last-line(rest, [])
+        let fields = map-trim-lines(inner, [])
+        let open = trim-blank-head(head)
+        String.concat(open, String.concat(" { ", String.concat(String.join(", ", fields), " }")))
+      }
+
+; Drop the final `}` line from the multiline record printer output.
+let drop-last-line(ls: List Str, acc: List Str) -> List Str =
+  match (ls)
+    | [] -> reverse(acc)
+    | _ :: [] -> reverse(acc)
+    | h :: t -> drop-last-line(t, h :: acc)
+
+let map-trim-lines(ls: List Str, acc: List Str) -> List Str =
+  match (ls)
+    | [] -> reverse(acc)
+    | h :: t ->
+      {
+        let v = String.trim(h)
+        if (v == "") -> map-trim-lines(t, acc) | map-trim-lines(t, v :: acc)
+      }
+
+; `record Point {` -> `record Point`.
+let trim-blank-head(h: Str) -> Str {
+  let t = String.trim(h)
+  let n = String.length(t)
+  if (n > 0 && String.byte(n - 1, t) == 123) -> String.trim(String.slice(0, n - 1, t)) | t
+}
+
+let strip-bar-line(s: Str) -> Str {
+  let t = String.trim(s)
+  if (String.starts-with("|", t)) -> String.trim(String.drop(1, t)) | t
+}
+
+; Normalize printed variant output to `type Name = Ctor | Ctor`.
+let canonical-variant-lines(ls: List Str) -> Str =
+  match (ls)
+    | [] -> ""
+    | head :: rest ->
+      {
+        let h = String.trim(head)
+        let ctors = map-bars(rest, [])
+        String.concat(h, String.concat(" ", String.join(" | ", ctors)))
+      }
+
+let map-bars(ls: List Str, acc: List Str) -> List Str =
+  match (ls)
+    | [] -> reverse(acc)
+    | h :: t ->
+      {
+        let v = strip-bar-line(h)
+        if (v == "") -> map-bars(t, acc) | map-bars(t, v :: acc)
+      }
+
+; Render a signature from the reader AST using src/reader/print.mnd.
+let signature-of-form(inner: Ast, kind: Str) -> Str =
+  match (kind)
+    | "let" ->
+      {
+        let rendered = print-form(synthetic-defn(inner, "let"))
+        if (String.starts-with("let ", rendered)) -> String.drop(4, rendered) | rendered
+      }
+    | "runtime" ->
+      {
+        let rendered = print-form(synthetic-defn(inner, "runtime"))
+        if (String.starts-with("runtime ", rendered)) -> String.drop(8, rendered) | rendered
+      }
+    | "record" -> canonical-record-lines(String.split("\n", print-form(inner)))
+    | "type" -> canonical-variant-lines(String.split("\n", print-form(inner)))
+    | "alias" -> collapse-space(print-form(inner))
+    | _ -> collapse-space(print-form(inner))
+
+; Build a body-less defn/runtime form so the printer emits just the signature.
+let synthetic-defn(inner: Ast, keyword: Str) -> Ast =
+  match (inner)
+    | ParenNode(head :: name :: rest, sp) ->
+      {
+        match (split-arrow(rest, []))
+          | (params, ret :: _) ->
+            {
+              let tail = append([SymNode("->", sp), ret], params)
+              ParenNode(append(tail, [head, name]), sp)
+            }
+          | (_, []) -> ParenNode([head, name], sp)
+      }
+    | _ -> inner
+
+let form-kind(inner: Ast) -> Str =
+  match (head-str(inner))
+    | Some("defn") -> "let"
+    | Some("runtime") -> "runtime"
+    | Some("defrec") -> "record"
+    | Some("variant") -> "type"
+    | Some("alias") -> "alias"
+    | _ -> ""
+
+let form-name(inner: Ast) -> Str =
+  match (inner)
+    | ParenNode(_ :: name :: _, _) -> decl-name-ast(name)
+    | _ -> ""
+
+let form-refs(inner: Ast, kind: Str) -> List Str =
+  match (kind)
+    | "let" -> defn-refs(inner)
+    | "runtime" -> defn-refs(inner)
+    | "record" ->
+      match (inner)
+        | ParenNode(_ :: _ :: fields, _) -> unique-preserve(field-refs(fields, []), [])
+        | _ -> []
+    | "type" ->
+      match (inner)
+        | ParenNode(_ :: _ :: ctors, _) -> unique-preserve(ctor-refs(ctors, []), [])
+        | _ -> []
+    | "alias" ->
+      match (inner)
+        | ParenNode(_ :: _ :: rhs :: _, _) -> unique-preserve(collect-syms(rhs, []), [])
+        | _ -> []
+    | _ -> []
+
+let defn-refs(inner: Ast) -> List Str =
+  match (inner)
+    | ParenNode(_ :: _ :: rest, _) ->
+      match (split-arrow(rest, []))
+        | (params, ret :: _) ->
+          {
+            let with-params = param-refs(params, [])
+            let with-ret = collect-syms(ret, with-params)
+            unique-preserve(with-ret, [])
+          }
+        | (_, []) -> unique-preserve(param-refs(rest, []), [])
+    | _ -> []
+
+let parsed-decl-of(form: Ast) -> ParsedDecl {
+  let inner = without-pub(form)
+  let kind = form-kind(inner)
+  let name = form-name(inner)
+  let sig =
+    if (kind == "") -> "" | signature-of-form(inner, kind)
+  ParsedDecl(name, kind, sig, form-refs(inner, kind))
+}
+
+let parsed-forms(forms: List Ast, acc: List ParsedDecl) -> List ParsedDecl =
+  match (forms)
+    | [] -> reverse(acc)
+    | f :: rest ->
+      {
+        let kind = form-kind(without-pub(f))
+        if (kind == "") -> parsed-forms(rest, acc) | parsed-forms(rest, parsed-decl-of(f) :: acc)
+      }
+
+let find-parsed(name: Str, kind: Str, ds: List ParsedDecl) -> Maybe ParsedDecl =
+  match (ds)
+    | [] -> None
+    | d :: rest ->
+      if (d.name == name && d.kind == kind) -> Some(d) | find-parsed(name, kind, rest)
+
+let find-parsed-name(name: Str, ds: List ParsedDecl) -> Maybe ParsedDecl =
+  match (ds)
+    | [] -> None
+    | d :: rest ->
+      if (d.name == name) -> Some(d) | find-parsed-name(name, rest)
+
+; Fallback symbol tokens from a scanner signature when the reader failed.
+let token-refs-from-text(s: Str, acc: List Str) -> List Str =
+  token-refs-walk(s, 0, String.length(s), "", acc)
+
+let token-refs-walk(s: Str, i: Int, n: Int, cur: Str, acc: List Str) -> List Str =
+  if (i >= n) -> flush-token(cur, acc) |
+  {
+    let b = String.byte(i, s)
+    if (is-ident-byte(b)) -> token-refs-walk(s, i + 1, n, String.concat(cur, String.slice(i, 1, s)), acc) | token-refs-walk(s, i + 1, n, "", flush-token(cur, acc))
+  }
+
+let flush-token(cur: Str, acc: List Str) -> List Str =
+  if (cur == "" || cur == "record" || cur == "type" || cur == "alias" || cur == "let" || cur == "runtime") -> acc | add-unique-rev(acc, cur)
+
+let is-ident-byte(b: Int) -> Bool =
+  b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 || b == 95 || b == 45 || b == 63 || b == 33
+
+; ---------------------------------------------------------------------------
+; Discovery
+let is-hidden(name: Str) -> Bool =
+  String.length(name) > 0 && String.byte(0, name) == 46
+
+let is-excluded-dir(name: Str) -> Bool =
+  is-hidden(name) || name == "tests" || name == "build" || name == "node_modules"
+
+let path-no-ext(p: Str) -> Str {
+  let ext = Path.extname(p)
+  if (ext == "") -> p | String.slice(0, String.length(p) - String.length(ext), p)
+}
+
+let walk-mnd(base: Str, rel: Str, acc: List Str) -> List Str =
+  match (list-dir(join-path(rel, base)))
+    | Err(_) -> acc
+    | Ok(names) -> walk-mnd-names(base, rel, names, acc)
+
+let walk-mnd-names(base: Str, rel: Str, names: List Str, acc: List Str) -> List Str =
+  match (names)
+    | [] -> acc
+    | name :: rest ->
+      {
+        let full = join-path(name, join-path(rel, base))
+        let child-rel = join-path(name, rel)
+        if (is-dir(full)) ->
+          if (is-excluded-dir(name)) -> walk-mnd-names(base, rel, rest, acc) | walk-mnd-names(base, rel, rest, walk-mnd(base, child-rel, acc)) | if (lib-name(name)) -> walk-mnd-names(base, rel, rest, child-rel :: acc) | walk-mnd-names(base, rel, rest, acc)
+      }
+
+; Discover `stdlib/`, `src/` and the current project root. The project
+; manifest (TOOL-09) is not present yet, so the project root uses the `.mnd`
+; walk fallback with tests/build/hidden exclusions.
+pub let discover-roots(base: Str) -> List DocRoot {
+  let stdlib =
+    if (is-dir(join-path("stdlib", base))) -> [DocRoot("stdlib", "stdlib")] | []
+  let src =
+    if (is-dir(join-path("src", base))) -> [DocRoot("src", "src")] | []
+  let project = [DocRoot("project", ".")]
+  append(project, append(src, stdlib))
+}
+
+let default-module-of(root: Str, rel-under-root: Str) -> Str =
+  if (root == "stdlib") -> String.concat("std/", path-no-ext(rel-under-root)) | if (root == "src") -> String.concat("src/", path-no-ext(rel-under-root)) | path-no-ext(rel-under-root)
+
+let refs-for-root(base: Str, root: DocRoot, acc: List SourceRef) -> List SourceRef {
+  let files = walk-mnd(base, root.dir, [])
+  refs-for-files(root, files, acc)
+}
+
+let strip-root-prefix(dir: Str, f: Str) -> Str =
+  if (dir == ".") -> f |
+  {
+    let prefix = String.concat(dir, "/")
+    if (String.starts-with(prefix, f)) -> String.drop(String.length(prefix), f) | f
+  }
+
+let refs-for-files(root: DocRoot, files: List Str, acc: List SourceRef) -> List SourceRef =
+  match (files)
+    | [] -> acc
+    | f :: rest ->
+      {
+        let rel = strip-root-prefix(root.dir, f)
+        let path =
+          if (root.dir == ".") -> rel | join-path(rel, root.dir)
+        let src-ref = SourceRef(path, root.name, default-module-of(root.name, rel))
+        refs-for-files(root, rest, src-ref :: acc)
+      }
+
+let add-src-ref-if-new(src-ref: SourceRef, acc: List SourceRef) -> List SourceRef =
+  match (acc)
+    | [] -> [src-ref]
+    | h :: t ->
+      if (h.path == src-ref.path) -> acc | h :: add-src-ref-if-new(src-ref, t)
+
+; Collect unique source refs in root priority order.
+let collect-refs(base: Str, roots: List DocRoot, acc: List SourceRef) -> List SourceRef =
+  match (roots)
+    | [] -> reverse(acc)
+    | r :: rest ->
+      {
+        let candidates = refs-for-root(base, r, [])
+        let next = add-refs-unique(candidates, acc)
+        collect-refs(base, rest, next)
+      }
+
+let add-refs-unique(candidates: List SourceRef, acc: List SourceRef) -> List SourceRef =
+  match (candidates)
+    | [] -> acc
+    | c :: rest -> add-refs-unique(rest, add-src-ref-if-new(c, acc))
+
+; ---------------------------------------------------------------------------
+; Module construction
+let doc-import-of(i: ImportScan) -> DocImport =
+  DocImport(i.spec, i.alias-name, i.spec, i.reexport, i.names, i.line)
+
+let doc-imports-of(is: List ImportScan, acc: List DocImport) -> List DocImport =
+  match (is)
+    | [] -> reverse(acc)
+    | i :: rest -> doc-imports-of(rest, doc-import-of(i) :: acc)
+
+let type-snippet(sig: Str) -> Str =
+  match (String.index-of("=", sig))
+    | None -> sig
+    | Some(at) ->
+      {
+        let left = String.trim-right(String.slice(0, at, sig))
+        let tail = String.trim(String.drop(at + 1, sig))
+        if (tail == "") -> String.concat(left, " =") | String.concat(left, String.concat(" =\n  | ", String.replace(" | ", "\n  | ", tail)))
+      }
+
+let snippet-of(d: DeclScan) -> Str =
+  match (d.kind)
+    | LetDecl -> String.concat("let ", String.concat(d.signature, " = 0"))
+    | RuntimeDecl -> String.concat("runtime ", d.signature)
+    | RecordDecl -> d.signature
+    | TypeDecl -> type-snippet(d.signature)
+    | AliasDecl -> d.signature
+
+let parsed-decl-of-scan(d: DeclScan) -> ParsedDecl =
+  match (read-all(snippet-of(d)))
+    | Ok(form :: _) ->
+      {
+        let inner = without-pub(form)
+        let kind = kind-name(d.kind)
+        let sig = signature-of-form(inner, kind)
+        let refs = form-refs(inner, kind)
+        ParsedDecl(d.name, kind, sig, refs)
+      }
+    | _ -> ParsedDecl(d.name, kind-name(d.kind), d.signature, unique-preserve(token-refs-from-text(d.signature, []), []))
+
+let decl-with-sig(d: DeclScan, module: Str) -> DocDecl {
+  let p = parsed-decl-of-scan(d)
+  DocDecl(p.name, kind-name(d.kind), p.signature, d.summary, d.docs, d.tests, d.exported, d.line, d.end-line, [], p.refs)
+}
+
+let public-decls(ds: List DeclScan, module: Str, acc: List DocDecl) -> List DocDecl =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest ->
+      if (d.exported) -> public-decls(rest, module, decl-with-sig(d, module) :: acc) | public-decls(rest, module, acc)
+
+let module-id-of(ms: ModuleScan, src-ref: SourceRef) -> Str =
+  if (ms.module != "") -> ms.module | src-ref.default-module
+
+; Read, scan and one-declaration-at-a-time parse a module file from disk.
+let build-module-file(base: Str, src-ref: SourceRef) -> ModuleDoc {
+  let abs = join-path(src-ref.path, base)
+  let mtime = mtime(abs)
+  match (read-file(abs))
+    | Err(_) ->
+      {
+        let err = ScanError(1, String.concat("error: cannot read ", src-ref.path))
+        ModuleDoc(src-ref.default-module, src-ref.path, src-ref.root, "", "", [], [], [], [err], "", 0, mtime)
+      }
+    | Ok(src) ->
+      {
+        let ms = scan-text(src-ref.path, src)
+        let module = module-id-of(ms, src-ref)
+        let decls = public-decls(ms.decls, module, [])
+        ModuleDoc(module, src-ref.path, src-ref.root, ms.tier, ms.summary, ms.header, decls, doc-imports-of(ms.imports, []), ms.errors, src, count-lines(src), mtime)
+      }
+}
+
+; Find a previously cached module by path.
+let find-module-by-path(ms: List ModuleDoc, path: Str) -> Maybe ModuleDoc =
+  match (ms)
+    | [] -> None
+    | m :: rest ->
+      if (m.path == path) -> Some(m) | find-module-by-path(rest, path)
+
+let find-module-by-name(ms: List ModuleDoc, name: Str) -> Maybe ModuleDoc =
+  match (ms)
+    | [] -> None
+    | m :: rest ->
+      if (m.module == name) -> Some(m) | find-module-by-name(rest, name)
+
+; Build/load one ref, reusing a cached module when path + mtime match.
+let load-one(base: Str, src-ref: SourceRef, prior: List ModuleDoc) -> ModuleDoc * Bool * Bool {
+  let mtime = mtime(join-path(src-ref.path, base))
+  match (find-module-by-path(prior, src-ref.path))
+    | Some(m) ->
+      if (m.mtime == mtime) -> (m, false, false) |
+      {
+        let m2 = build-module-file(base, src-ref)
+        (m2, true, true)
+      }
+    | None ->
+      {
+        let m2 = build-module-file(base, src-ref)
+        (m2, true, true)
+      }
+}
+
+let load-all(base: Str, refs: List SourceRef, prior: List ModuleDoc, mods: List ModuleDoc, parsed: List Str, rebuilt: List Str) -> List ModuleDoc * List Str * List Str =
+  match (refs)
+    | [] -> (reverse(mods), reverse(parsed), reverse(rebuilt))
+    | r :: rest ->
+      match (load-one(base, r, prior))
+        | (m, did-parse, _) ->
+          {
+            let parsed-next =
+              if (did-parse) -> add-unique-rev(parsed, m.module) | parsed
+            let rebuilt-next =
+              if (did-parse) -> add-unique-rev(rebuilt, m.module) | rebuilt
+            load-all(base, rest, prior, m :: mods, parsed-next, rebuilt-next)
+          }
+
+; ---------------------------------------------------------------------------
+; Imports and re-export visibility
+let rel-path-target(spec: Str, from-path: Str) -> Str =
+  Path.normalize(join-path(spec, Path.dirname(from-path)))
+
+; Resolve one import spec against the current module list.
+let resolve-import-target(spec: Str, from-path: Str, mods: List ModuleDoc) -> Str =
+  if (String.starts-with(".", spec)) ->
+    {
+      let target = rel-path-target(spec, from-path)
+      match (find-module-by-path(mods, target))
+        | Some(m) -> m.module
+        | None -> target
+    } |
+  match (find-module-by-name(mods, spec))
+    | Some(m) -> m.module
+    | None -> spec
+
+let resolve-import-of(i: DocImport, from-path: Str, mods: List ModuleDoc) -> DocImport =
+  DocImport(i.spec, i.alias-name, resolve-import-target(i.spec, from-path, mods), i.reexport, i.names, i.line)
+
+let resolve-imports(is: List DocImport, from-path: Str, mods: List ModuleDoc, acc: List DocImport) -> List DocImport =
+  match (is)
+    | [] -> reverse(acc)
+    | i :: rest -> resolve-imports(rest, from-path, mods, resolve-import-of(i, from-path, mods) :: acc)
+
+let with-resolved-imports(m: ModuleDoc, mods: List ModuleDoc) -> ModuleDoc =
+  ModuleDoc(m.module, m.path, m.root, m.tier, m.summary, m.header, m.decls, resolve-imports(m.imports, m.path, mods, []), m.errors, m.source, m.line-count, m.mtime)
+
+let reset-import-modules(is: List DocImport, acc: List DocImport) -> List DocImport =
+  match (is)
+    | [] -> reverse(acc)
+    | i :: rest -> reset-import-modules(rest, DocImport(i.spec, i.alias-name, i.spec, i.reexport, i.names, i.line) :: acc)
+
+let own-export-list(ds: List DocDecl, module: Str, acc: List ExportName) -> List ExportName =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest -> own-export-list(rest, module, ExportName(d.name, module, d.name) :: acc)
+
+; Build initial module -> own exports map.
+let initial-exports(ms: List ModuleDoc, acc: Map Str (List ExportName)) -> Map Str (List ExportName) =
+  match (ms)
+    | [] -> acc
+    | m :: rest -> initial-exports(rest, Map.set(m.module, own-export-list(m.decls, m.module, []), acc))
+
+let has-export-name(es: List ExportName, name: Str) -> Bool =
+  match (es)
+    | [] -> false
+    | e :: rest -> e.name == name || has-export-name(rest, name)
+
+let filter-exports-by-names(es: List ExportName, names: List Str, acc: List ExportName) -> List ExportName =
+  match (es)
+    | [] -> reverse(acc)
+    | e :: rest ->
+      if (names == [] || has-str(names, e.name)) -> filter-exports-by-names(rest, names, e :: acc) | filter-exports-by-names(rest, names, acc)
+
+let add-export-missing(es: List ExportName, e: ExportName) -> List ExportName * Bool =
+  if (has-export-name(es, e.name)) -> (es, false) | (append([e], es), true)
+
+let merge-reexports(es: List ExportName, incoming: List ExportName) -> List ExportName * Bool =
+  match (incoming)
+    | [] -> (es, false)
+    | e :: rest ->
+      match (add-export-missing(es, e))
+        | (next, changed) ->
+          match (merge-reexports(next, rest))
+            | (final, later) -> (final, changed || later)
+
+let reexport-imports(m: ModuleDoc, exp: Map Str (List ExportName), es: List ExportName) -> List ExportName * Bool =
+  reexport-imports-loop(m.imports, exp, es, false)
+
+let reexport-imports-loop(is: List DocImport, exp: Map Str (List ExportName), es: List ExportName, changed: Bool) -> List ExportName * Bool =
+  match (is)
+    | [] -> (es, changed)
+    | i :: rest ->
+      if (not(i.reexport)) -> reexport-imports-loop(rest, exp, es, changed) |
+      match (Map.lookup(i.module, exp))
+        | None -> reexport-imports-loop(rest, exp, es, changed)
+        | Some(incoming) ->
+          match (merge-reexports(es, filter-exports-by-names(incoming, i.names, [])))
+            | (next, ch) -> reexport-imports-loop(rest, exp, next, changed || ch)
+
+let reexport-one(m: ModuleDoc, exp: Map Str (List ExportName), next: Map Str (List ExportName)) -> Map Str (List ExportName) =
+  match (Map.lookup(m.module, exp))
+    | None -> next
+    | Some(es) ->
+      match (reexport-imports(m, exp, es))
+        | (es2, _) -> Map.set(m.module, es2, next)
+
+let reexport-pass(ms: List ModuleDoc, exp: Map Str (List ExportName), next: Map Str (List ExportName)) -> Map Str (List ExportName) =
+  match (ms)
+    | [] -> next
+    | m :: rest -> reexport-pass(rest, exp, reexport-one(m, exp, next))
+
+let export-map-count(exp: Map Str (List ExportName)) -> Int =
+  export-pairs-count(Map.to-list(exp), 0)
+
+let export-pairs-count(ps: List (Str * List ExportName), acc: Int) -> Int =
+  match (ps)
+    | [] -> acc
+    | p :: rest -> export-pairs-count(rest, acc + length(p.2))
+
+let reexport-loop(ms: List ModuleDoc, exp: Map Str (List ExportName), n: Int) -> Map Str (List ExportName) =
+  if (n <= 0) -> exp |
+  {
+    let next = reexport-pass(ms, exp, exp)
+    if (export-map-count(next) == export-map-count(exp)) -> exp | reexport-loop(ms, next, n - 1)
+  }
+
+let build-exports(ms: List ModuleDoc) -> Map Str (List ExportName) {
+  let start = initial-exports(ms, Map.empty())
+  reexport-loop(ms, start, 16)
+}
+
+let lookup-export(exp: Map Str (List ExportName), module: Str, name: Str) -> Maybe ExportName =
+  match (Map.lookup(module, exp))
+    | None -> None
+    | Some(es) -> find-export-name(es, name)
+
+let find-export-name(es: List ExportName, name: Str) -> Maybe ExportName =
+  match (es)
+    | [] -> None
+    | e :: rest ->
+      if (e.name == name) -> Some(e) | find-export-name(rest, name)
+
+; ---------------------------------------------------------------------------
+; Link resolution
+let split-dot(s: Str) -> Str * Str =
+  match (String.index-of(".", s))
+    | None -> ("", "")
+    | Some(at) -> (String.slice(0, at, s), String.drop(at + 1, s))
+
+; Resolve a bare name through the current module and its imports.
+let resolve-bare(name: Str, m: ModuleDoc, exp: Map Str (List ExportName)) -> Maybe DocLink =
+  match (lookup-export(exp, m.module, name))
+    | Some(e) -> Some(DocLink(name, e.module, e.anchor))
+    | None -> resolve-through-imports(name, m.imports, exp)
+
+let resolve-through-imports(name: Str, is: List DocImport, exp: Map Str (List ExportName)) -> Maybe DocLink =
+  match (is)
+    | [] -> None
+    | i :: rest ->
+      if (i.names != [] && not(has-str(i.names, name))) -> resolve-through-imports(name, rest, exp) |
+      if (i.alias-name != "") -> resolve-through-imports(name, rest, exp) |
+      match (lookup-export(exp, i.module, name))
+        | Some(e) -> Some(DocLink(name, e.module, e.anchor))
+        | None -> resolve-through-imports(name, rest, exp)
+
+; Resolve an aliased qualified name such as `Net.Conn`.
+let resolve-qualified(name: Str, m: ModuleDoc, exp: Map Str (List ExportName)) -> Maybe DocLink =
+  match (split-dot(name))
+    | (qual, rest) ->
+      if (qual == "") -> None |
+      {
+        let target-name =
+          match (String.index-of(".", rest))
+            | None -> rest
+            | Some(_) -> ""
+        if (target-name == "") -> resolve-bare(rest, m, exp) | resolve-qualified-import(qual, target-name, m.imports, exp)
+      }
+
+let resolve-qualified-import(qual: Str, name: Str, is: List DocImport, exp: Map Str (List ExportName)) -> Maybe DocLink =
+  match (is)
+    | [] -> None
+    | i :: rest ->
+      if (i.alias-name == qual) ->
+        match (lookup-export(exp, i.module, name))
+          | Some(e) -> Some(DocLink(name, e.module, e.anchor))
+          | None -> resolve-qualified-import(qual, name, rest, exp) | resolve-qualified-import(qual, name, rest, exp)
+
+let resolve-src-ref(name: Str, m: ModuleDoc, exp: Map Str (List ExportName)) -> Maybe DocLink =
+  if (String.contains(".", name)) -> resolve-qualified(name, m, exp) | resolve-bare(name, m, exp)
+
+let add-link(link: DocLink, acc: List DocLink) -> List DocLink =
+  if (has-link(acc, link)) -> acc | link :: acc
+
+let has-link(ls: List DocLink, l: DocLink) -> Bool =
+  match (ls)
+    | [] -> false
+    | h :: rest -> h.name == l.name && h.module == l.module && h.anchor == l.anchor || has-link(rest, l)
+
+let refs-links(refs: List Str, m: ModuleDoc, exp: Map Str (List ExportName), acc: List DocLink) -> List DocLink =
+  match (refs)
+    | [] -> reverse(acc)
+    | r :: rest ->
+      match (resolve-src-ref(r, m, exp))
+        | Some(l) -> refs-links(rest, m, exp, add-link(l, acc))
+        | None -> refs-links(rest, m, exp, acc)
+
+let decls-with-links(ds: List DocDecl, m: ModuleDoc, exp: Map Str (List ExportName), acc: List DocDecl) -> List DocDecl =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest ->
+      {
+        let links = sort-links(refs-links(d.refs, m, exp, []))
+        let next = DocDecl(d.name, d.kind, d.signature, d.summary, d.docs, d.tests, d.exported, d.line, d.end-line, links, d.refs)
+        decls-with-links(rest, m, exp, next :: acc)
+      }
+
+let sort-links(ls: List DocLink) -> List DocLink =
+  sort-links-insert(ls, [])
+
+let sort-links-insert(ls: List DocLink, acc: List DocLink) -> List DocLink =
+  match (ls)
+    | [] -> acc
+    | h :: rest -> sort-links-insert(rest, insert-link(acc, h))
+
+; Byte-order string comparison, negative when a precedes b.
+let str-compare(a: Str, b: Str) -> Int =
+  str-compare-from(a, b, 0, String.length(a), String.length(b))
+
+let str-compare-from(a: Str, b: Str, i: Int, na: Int, nb: Int) -> Int =
+  if (i >= na && i >= nb) -> 0 |
+  if (i >= na) -> -1 |
+  if (i >= nb) -> 1 |
+  {
+    let ca = String.byte(i, a)
+    let cb = String.byte(i, b)
+    if (ca != cb) -> ca - cb | str-compare-from(a, b, i + 1, na, nb)
+  }
+
+let str-less(a: Str, b: Str) -> Bool =
+  str-compare(a, b) < 0
+
+let link-before(a: DocLink, b: DocLink) -> Bool =
+  if (a.name != b.name) -> str-less(a.name, b.name) | str-less(a.module, b.module)
+
+let insert-link(xs: List DocLink, l: DocLink) -> List DocLink =
+  match (xs)
+    | [] -> [l]
+    | h :: t ->
+      if (link-before(l, h)) -> l :: xs | h :: insert-link(t, l)
+
+let with-links(m: ModuleDoc, exp: Map Str (List ExportName)) -> ModuleDoc =
+  ModuleDoc(m.module, m.path, m.root, m.tier, m.summary, m.header, decls-with-links(m.decls, m, exp, []), m.imports, m.errors, m.source, m.line-count, m.mtime)
+
+let link-modules(ms: List ModuleDoc, affected: List Str, exp: Map Str (List ExportName), acc: List ModuleDoc) -> List ModuleDoc =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest ->
+      if (affected == [] || has-str(affected, m.module)) -> link-modules(rest, affected, exp, with-links(m, exp) :: acc) | link-modules(rest, affected, exp, m :: acc)
+
+; ---------------------------------------------------------------------------
+; Search entries and JSON
+let doc-url(module: Str, anchor: Str) -> Str =
+  if (anchor == "") -> String.concat("module/", module) | String.concat("module/", String.concat(module, String.concat("#", anchor)))
+
+let search-entry-decl(module: Str, d: DocDecl) -> SearchEntry =
+  SearchEntry(d.name, d.kind, module, d.summary, doc-url(module, d.name))
+
+let search-entry-module(m: ModuleDoc) -> SearchEntry =
+  SearchEntry(m.module, "module", m.module, m.summary, doc-url(m.module, ""))
+
+let search-module-entries(m: ModuleDoc) -> List SearchEntry =
+  search-entry-module(m) :: search-decl-entries(m.module, m.decls, [])
+
+let search-decl-entries(module: Str, ds: List DocDecl, acc: List SearchEntry) -> List SearchEntry =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest -> search-decl-entries(module, rest, search-entry-decl(module, d) :: acc)
+
+let search-entry-json(e: SearchEntry) -> Json.Json =
+  Json.JsonObject(Map.from-list([("name", Json.JsonStr(e.name)), ("kind", Json.JsonStr(e.kind)), ("module", Json.JsonStr(e.module)), ("summary", Json.JsonStr(e.summary)), ("url", Json.JsonStr(e.url))]))
+
+let search-entries-json(es: List SearchEntry, acc: List (Json.Json)) -> List (Json.Json) =
+  match (es)
+    | [] -> reverse(acc)
+    | e :: rest -> search-entries-json(rest, search-entry-json(e) :: acc)
+
+; Deterministic search index JSON array (object keys sorted by std/json).
+pub let search-json(entries: List SearchEntry) -> Str =
+  match (Json.encode(Json.JsonArray(search-entries-json(entries, []))))
+    | Ok(s) -> s
+    | Err(_) -> "[]"
+
+; JavaScript global for `file://` static search.
+pub let search-index-js(entries: List SearchEntry) -> Str =
+  String.concat("globalThis.MENARD_DOC_SEARCH_INDEX = ", String.concat(search-json(entries), ";\n"))
+
+; ---------------------------------------------------------------------------
+; Model build and incremental refresh
+
+; Prior modules by path map, for detecting removed files.
+let names-of-modules(ms: List ModuleDoc, acc: List Str) -> List Str =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest -> names-of-modules(rest, m.module :: acc)
+
+let removed-modules(prior: List ModuleDoc, refs: List SourceRef, acc: List Str) -> List Str =
+  match (prior)
+    | [] -> reverse(acc)
+    | m :: rest ->
+      if (has-ref-path(refs, m.path)) -> removed-modules(rest, refs, acc) | removed-modules(rest, refs, m.module :: acc)
+
+let has-ref-path(refs: List SourceRef, path: Str) -> Bool =
+  match (refs)
+    | [] -> false
+    | r :: rest -> r.path == path || has-ref-path(rest, path)
+
+; Direct dependents of changed modules: modules whose imports mention them.
+let imports-changed(m: ModuleDoc, changed: List Str) -> Bool =
+  imports-changed-loop(m.imports, changed)
+
+let imports-changed-loop(is: List DocImport, changed: List Str) -> Bool =
+  match (is)
+    | [] -> false
+    | i :: rest -> has-str(changed, i.module) || imports-changed-loop(rest, changed)
+
+let add-direct-dependents(ms: List ModuleDoc, changed: List Str, acc: List Str) -> List Str =
+  match (ms)
+    | [] -> acc
+    | m :: rest ->
+      if (has-str(acc, m.module)) -> add-direct-dependents(rest, changed, acc) | if (imports-changed(m, changed)) -> add-direct-dependents(rest, changed, m.module :: acc) | add-direct-dependents(rest, changed, acc)
+
+; Transitive dependent closure, bounded by module count.
+let dependent-closure(ms: List ModuleDoc, changed: List Str, acc: List Str, n: Int) -> List Str =
+  if (n <= 0) -> acc |
+  {
+    let next = add-direct-dependents(ms, acc, acc)
+    if (length(next) == length(acc)) -> acc | dependent-closure(ms, changed, next, n - 1)
+  }
+
+; Sort modules by module id using a Map keyed by module name.
+let sort-modules(ms: List ModuleDoc) -> List ModuleDoc {
+  let m = map-modules-to-map(ms, Map.empty())
+  map-pairs-to-modules(Map.to-list(m), [])
+}
+
+let map-modules-to-map(ms: List ModuleDoc, acc: Map Str ModuleDoc) -> Map Str ModuleDoc =
+  match (ms)
+    | [] -> acc
+    | m :: rest -> map-modules-to-map(rest, Map.set(m.module, m, acc))
+
+let map-pairs-to-modules(ps: List (Str * ModuleDoc), acc: List ModuleDoc) -> List ModuleDoc =
+  match (ps)
+    | [] -> reverse(acc)
+    | p :: rest -> map-pairs-to-modules(rest, p.2 :: acc)
+
+let sort-strings(xs: List Str) -> List Str =
+  if (xs == []) -> [] | sort(xs)
+
+let rebuilt-of(cold: Bool, final-mods: List ModuleDoc, affected: List Str) -> List Str =
+  match (cold)
+    | true -> names-of-modules(final-mods, [])
+    | false -> sort-strings(affected)
+
+let version-of(cold: Bool, rebuilt: List Str, parsed-ids: List Str, prior-version: Int) -> Int =
+  match (cold)
+    | true -> 1
+    | false ->
+      if (rebuilt == [] && parsed-ids == []) -> prior-version | prior-version + 1
+
+let affected-modules(cold: Bool, prior-modules: List ModuleDoc, refs: List SourceRef, mods: List ModuleDoc, parsed-rebuilt: List Str) -> List Str =
+  match (cold)
+    | true -> []
+    | false -> affected-modules-calc(prior-modules, refs, mods, parsed-rebuilt)
+
+let affected-modules-calc(prior-modules: List ModuleDoc, refs: List SourceRef, mods: List ModuleDoc, parsed-rebuilt: List Str) -> List Str {
+  let removed = removed-modules(prior-modules, refs, [])
+  let changed = append(removed, parsed-rebuilt)
+  let closure = dependent-closure(mods, changed, changed, length(mods) + 2)
+  unique-preserve(closure, [])
+}
+
+let build-with-cache(base: Str, prior: DocModel, cold: Bool) -> DocModel {
+  let prior-modules =
+    if (cold) -> [] | prior.modules
+  let roots = discover-roots(base)
+  let refs = collect-refs(base, roots, [])
+  match (load-all(base, refs, prior-modules, [], [], []))
+    | (raw-mods, parsed-ids, parsed-rebuilt) ->
+      {
+        let sorted-raw = sort-modules(raw-mods)
+        let with-module-targets = resolve-all-imports(sorted-raw)
+        let exp = build-exports(with-module-targets)
+        let affected = affected-modules(cold, prior-modules, refs, with-module-targets, parsed-rebuilt)
+        let linked = link-modules(with-module-targets, affected, exp, [])
+        let final-mods = sort-modules(linked)
+        let entries = search-of-modules-sorted(final-mods, [])
+        let rebuilt = rebuilt-of(cold, final-mods, affected)
+        let version = version-of(cold, rebuilt, parsed-ids, prior.version)
+        DocModel(version, roots, final-mods, entries, rebuilt, sort-strings(parsed-ids))
+      }
+}
+
+let resolve-all-imports(ms: List ModuleDoc) -> List ModuleDoc =
+  map-resolved-imports(ms, ms, [])
+
+let map-resolved-imports(ms: List ModuleDoc, all: List ModuleDoc, acc: List ModuleDoc) -> List ModuleDoc =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest -> map-resolved-imports(rest, all, with-resolved-imports(m, all) :: acc)
+
+let search-of-modules-sorted(ms: List ModuleDoc, acc: List SearchEntry) -> List SearchEntry =
+  match (ms)
+    | [] -> acc
+    | m :: rest -> search-of-modules-sorted(rest, append(search-module-entries(m), acc))
+
+; Cold build from disk.
+pub let load-model(base: Str) -> DocModel =
+  build-with-cache(base, DocModel(0, [], [], [], [], []), true)
+
+; Incremental refresh: unchanged path + mtime modules are reused; changed
+; modules and their import dependents are relinked; version bumps on change.
+pub let refresh-model(base: Str, prior: DocModel) -> DocModel =
+  build-with-cache(base, prior, false)
+
+; Find one module by module id.
+pub let find-module(m: DocModel, name: Str) -> Maybe ModuleDoc =
+  find-module-by-name(m.modules, name)
+
+; Lookup one declaration by module id and name.
+pub let find-decl(m: DocModel, module: Str, name: Str) -> Maybe DocDecl =
+  match (find-module(m, module))
+    | None -> None
+    | Some(md) -> find-decl-in(md.decls, name)
+
+let find-decl-in(ds: List DocDecl, name: Str) -> Maybe DocDecl =
+  match (ds)
+    | [] -> None
+    | d :: rest ->
+      if (d.name == name) -> Some(d) | find-decl-in(rest, name)
+
+; Search entries for a snapshot.
+pub let model-search(m: DocModel) -> List SearchEntry =
+  m.search
+
+pub let model-search-json(m: DocModel) -> Str =
+  search-json(m.search)

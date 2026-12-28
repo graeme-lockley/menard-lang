@@ -121,6 +121,7 @@ marked omitted are included in this map because the README table is shorter.
 | `src/test/doctest.mnd` | `@test` lines and doctests | yes |
 | `src/test/paths.mnd` | Test path helpers | no — omitted from the Modules table |
 | `src/test/run.mnd` | `mn test` runner | yes |
+| `src/doc/model.mnd` | Documentation model: root discovery, reader signatures, links, search and mtime cache | no — omitted from the Modules table |
 | `src/doc/scan.mnd` | Shared doc-comment scanner for docs catalogue and `mn doc` | no — omitted from the Modules table |
 | `src/tools/docs.mnd` | Library doc-comment checker | no — omitted from the Modules table |
 | `src/tools/docs.test.mnd` | Colocated docs-tool tests | no — omitted from the Modules table |

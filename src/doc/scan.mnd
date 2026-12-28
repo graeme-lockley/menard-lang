@@ -532,8 +532,10 @@ let scan-lines(ls: List Str, line-no: Int, docs: List Str, module: Str, st: Scan
 
 ; Lines of s, keeping blanks so a blank line can end a doc comment.
 ; @test split-keep("a\nb\n", 0, 0, 4, []) => ["a", "b", ""]
-pub let split-keep(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str =
-  if (i > n) -> reverse(acc) | if (i == n || String.byte(i, s) == 10) -> split-keep(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc) | split-keep(s, i + 1, start, n, acc)
+pub let split-keep(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str {
+  loop (pos = i, seg = start, out = acc)
+    if (pos > n) -> reverse(out) | if (pos == n || String.byte(pos, s) == 10) -> recur(pos + 1, pos + 1, String.slice(seg, pos - seg, s) :: out) | recur(pos + 1, seg, out)
+}
 
 ; Scan source text as a module.
 pub let scan-text(path: Str, src: Str) -> ModuleScan {
