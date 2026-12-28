@@ -210,10 +210,9 @@ describe("documentation tooling docs", () => {
     expect(buildF).not.toContain("planned, not present yet");
   });
 
-  test("decisions records the dated ADR, Current rules, Topic index and readiness note", () => {
+  test("decisions records the dated ADR, Topic index and readiness note", () => {
     expect(decisions).toContain(`<a id="${adrAnchor}" name="${adrAnchor}"></a>`);
     expect(decisions).toContain(`## 2026-12-28 — ${adrTitle}`);
-    expect(decisions).toContain(`| tooling | ${adrLink} |`);
     expect(decisions).toContain(`- ${adrLink}`);
 
     const adrStart = decisions.indexOf(`<a id="${adrAnchor}"`);

@@ -39,7 +39,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
-| tooling | [2026-12-28 — `mn doc`: one Menard documentation model for server, static site and check (TOOL-05)](#d-2026-12-28-tool-05) |
+| tooling | [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02) |
