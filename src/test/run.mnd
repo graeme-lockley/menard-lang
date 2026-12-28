@@ -535,11 +535,24 @@ let has-line(lines: List Str, want: Str) -> Bool =
     | line :: rest ->
       if (line == want) -> true | has-line(rest, want)
 
-let keep-output(lines: List Str, pass-line: Str, fail-line: Str, acc: List Str) -> List Str =
+record Capture {
+  proto: List Str
+  output: List Str
+}
+
+let split-capture(lines: List Str, proto: List Str, output: List Str) -> Capture =
   match (lines)
-    | [] -> reverse(acc)
+    | [] -> Capture(reverse(proto), reverse(output))
     | line :: rest ->
-      if (line == pass-line || line == fail-line || String.starts-with("file ", line) || String.starts-with("mn-test-seed ", line) || String.starts-with("mn-test-failing ", line) || String.starts-with("mn-test-message ", line)) -> keep-output(rest, pass-line, fail-line, acc) | keep-output(rest, pass-line, fail-line, line :: acc)
+      match (String.index-of("\u{1e}", line))
+        | None -> split-capture(rest, proto, line :: output)
+        | Some(i) -> {
+            let head = String.slice(0, i, line)
+            let tail = String.slice(i + 1, String.length(line) - i - 1, line)
+            let output2 =
+              if (String.length(head) > 0) -> head :: output | output
+            split-capture(rest, tail :: proto, output2)
+          }
 
 let prefixed-line(lines: List Str, prefix: Str) -> Str =
   match (lines)
@@ -591,12 +604,17 @@ let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
       {
         let elapsed = now-ms() - started
         let exit-bad = status-exit-code(st) != 0
-        let lines = split-lines(text)
+        let captured = split-capture(split-lines(text), [], [])
+        let lines =
+          match (captured)
+            | Capture(proto, _) -> proto
+        let output =
+          match (captured)
+            | Capture(_, out) -> out
         let pass-line = String.concat("pass ", c.name)
         let fail-line = String.concat("fail ", c.name)
         let passed = has-line(lines, pass-line)
         let failed = has-line(lines, fail-line)
-        let output = keep-output(lines, pass-line, fail-line, [])
         let detail = detail-of(lines)
         let msg-assert = fail-message(c.name, detail)
         if (failed || exit-bad) ->

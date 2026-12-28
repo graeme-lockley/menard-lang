@@ -17,7 +17,7 @@ import std/string as String
 import std/string-buffer as Buf
 
 ; Bump when extraction semantics change (e.g. reserved @test-* markers).
-let gen-version = "; #gen 3\n"
+let gen-version = "; #gen 4\n"
 
 pub record CaseInfo {
   name: Str

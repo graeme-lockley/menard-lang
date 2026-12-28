@@ -408,6 +408,26 @@ test "broken" = unbound-name
   );
 
   test(
+    "test output without a trailing newline does not corrupt the result marker",
+    () => {
+      const path = join(dir, "stdout-no-newline.test.mnd");
+      writeFileSync(
+        path,
+        `; @module ${path}
+import std/io
+
+test "writes without newline" = write(stdout, "hi") == Ok(())
+`,
+      );
+      const result = runHost([path, "--show-output"], cache);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("    hi\n  pass writes without newline\n");
+      expect(result.stdout).toMatch(/1 passed/);
+    },
+    240_000,
+  );
+
+  test(
     "--shuffle --seed N produces the same order and reports it",
     () => {
       function orderLine(result: RunResult): string {

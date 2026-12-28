@@ -285,8 +285,12 @@ let field-span(field: Str) -> Span =
 let field-of(target: Ast, field: Str) -> Ast =
   ParenNode([sym("project"), target, sym(field)], field-span(field))
 
+; Protocol lines start with ASCII unit separator so test output with no
+; trailing newline cannot merge into a `pass` or `fail` marker.
+let proto-prefix = "\u{1e}"
+
 let detail-println(prefix: Str, target: Ast, field: Str) -> Ast =
-  ParenNode([sym("println"), str-node(prefix), field-of(target, field)], field-span(field))
+  ParenNode([sym("println"), str-node(proto-prefix), str-node(prefix), field-of(target, field)], field-span(field))
 
 ; `println` writes a string literal as text and an `Int` as digits. A
 ; computed `str-concat` would be printed as a pointer, so the prefix and
@@ -297,11 +301,11 @@ let test-stmt(name: Ast, expr: Ast) -> Ast =
       {
         let r = sym("mn-test-result")
         let passed = field-of(r, "passed")
-        let pass = ParenNode([sym("println"), str-node("pass "), name], blank())
-        let fail-lines = ParenNode([sym("do"), ParenNode([sym("println"), str-node("fail "), name], blank()), detail-println("mn-test-seed ", r, "seed"), detail-println("mn-test-failing ", r, "failing"), detail-println("mn-test-message ", r, "message")], blank())
+        let pass = ParenNode([sym("println"), str-node(proto-prefix), str-node("pass "), name], blank())
+        let fail-lines = ParenNode([sym("do"), ParenNode([sym("println"), str-node(proto-prefix), str-node("fail "), name], blank()), detail-println("mn-test-seed ", r, "seed"), detail-println("mn-test-failing ", r, "failing"), detail-println("mn-test-message ", r, "message")], blank())
         ParenNode([sym("let"), r, target, ParenNode([sym("if"), passed, pass, fail-lines], blank())], blank())
       }
-    | None -> ParenNode([sym("if"), expr, ParenNode([sym("println"), str-node("pass "), name], blank()), ParenNode([sym("println"), str-node("fail "), name], blank())], blank())
+    | None -> ParenNode([sym("if"), expr, ParenNode([sym("println"), str-node(proto-prefix), str-node("pass "), name], blank()), ParenNode([sym("println"), str-node(proto-prefix), str-node("fail "), name], blank())], blank())
 
 let test-stmts(tests: List Ast) -> List Ast =
   match (tests)
@@ -1431,7 +1435,7 @@ let suite-key(paths: List Str) -> Str {
 }
 
 let marker-call(display: Str) -> Ast =
-  ParenNode([sym("println"), str-node("file "), str-node(display)], blank())
+  ParenNode([sym("println"), str-node(proto-prefix), str-node("file "), str-node(display)], blank())
 
 let case-calls(cases: List SuiteSym) -> List Ast =
   match (cases)
