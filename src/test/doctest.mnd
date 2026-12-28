@@ -19,9 +19,19 @@ import std/string-buffer as Buf
 ; Bump when extraction semantics change (e.g. reserved @test-* markers).
 let gen-version = "; #gen 2\n"
 
+pub record CaseInfo {
+  name: Str
+  line: Int
+  start: Int
+  end: Int
+  native: Bool
+  bare: Bool
+}
+
 pub record DocCase {
   generated: Str
   original: Str
+  cases: List CaseInfo
 }
 
 record Line {
@@ -50,6 +60,7 @@ record Draft {
   before: Str
   compared: Bool
   parts: List Part
+  native: Bool
 }
 
 record Imp {
@@ -74,6 +85,10 @@ record Named {
   name: Str
   compared: Bool
   parts: List Part
+  line: Int
+  start: Int
+  end: Int
+  native: Bool
 }
 
 let blank-span() -> Span =
@@ -263,12 +278,12 @@ let join-raw(prev: Str, more: Str) -> Str =
 let directive-body(body: Str) -> Bool =
   String.starts-with("@test", body) || String.starts-with("@module", body)
 
-let take-continuations(rest: List Line, depth: Int, in-str: Bool, done: Bool, parts: List Part, raw: Str, before: Str) -> Draft =
-  if (depth == 0) -> Draft(0, raw, before, done, reverse(parts)) |
+let take-continuations(rest: List Line, depth: Int, in-str: Bool, done: Bool, parts: List Part, raw: Str, before: Str, native: Bool) -> Draft =
+  if (depth == 0) -> Draft(0, raw, before, done, reverse(parts), native) |
   match (rest)
-    | [] -> Draft(0, raw, before, done, reverse(parts))
+    | [] -> Draft(0, raw, before, done, reverse(parts), native)
     | Line(_, _, text) :: more ->
-      if (text == "" || not(is-comment(text)) || directive-body(comment-body(text))) -> Draft(0, raw, before, done, reverse(parts)) |
+      if (text == "" || not(is-comment(text)) || directive-body(comment-body(text))) -> Draft(0, raw, before, done, reverse(parts), native) |
       {
         let code =
           if (String.length(text) == 0) -> "" | String.slice(1, String.length(text) - 1, text)
@@ -276,15 +291,14 @@ let take-continuations(rest: List Line, depth: Int, in-str: Bool, done: Bool, pa
         match (step)
           | Step(rewritten, depth2, in2, done2, before2) ->
             match (rest)
-              | Line(num, start, _) :: _ -> take-continuations(more, depth2, in2, done2, Part(num, start, String.concat(" ", rewritten)) :: parts, join-raw(raw, code), before2)
-              | [] -> Draft(0, raw, before, done, reverse(parts))
+              | Line(num, start, _) :: _ -> take-continuations(more, depth2, in2, done2, Part(num, start, String.concat(" ", rewritten)) :: parts, join-raw(raw, code), before2, native)
+              | [] -> Draft(0, raw, before, done, reverse(parts), native)
       }
 
-let start-test(line: Line, rest: List Line) -> Draft =
+let start-tagged(line: Line, rest: List Line, cut: Int, native: Bool) -> Draft =
   match (line)
     | Line(num, start, text) ->
       {
-        let cut = tag-end(text)
         let body =
           if (cut >= String.length(text)) -> "" | String.slice(cut, String.length(text) - cut, text)
         let step = rewrite-from(body, 0, false, false, "")
@@ -292,16 +306,40 @@ let start-test(line: Line, rest: List Line) -> Draft =
           | Step(rewritten, depth, in-str, done, before) ->
             {
               let first = Part(num, start, String.concat(spaces(cut, ""), rewritten))
-              let cont = take-continuations(rest, depth, in-str, done, [first], body, before)
+              let cont = take-continuations(rest, depth, in-str, done, [first], body, before, native)
               match (cont)
-                | Draft(_, raw, before2, compared, parts) -> Draft(num, raw, before2, compared, parts)
+                | Draft(_, raw, before2, compared, parts, nat) -> Draft(num, raw, before2, compared, parts, nat)
             }
       }
+
+let start-test(line: Line, rest: List Line) -> Draft =
+  match (line)
+    | Line(_, _, text) -> start-tagged(line, rest, tag-end(text), false)
+
+let find-native-tag(text: Str, i: Int, n: Int) -> Int =
+  if (i + 12 > n) -> 0 | if (String.slice(i, 12, text) == "@test-native") -> i | find-native-tag(text, i + 1, n)
+
+let native-tag-end(text: Str) -> Int {
+  let n = String.length(text)
+  let at = find-native-tag(text, 0, n)
+  let after = at + 12
+  if (after < n && String.byte(after, text) == 32) -> after + 1 | after
+}
+
+let native-body-empty(body: Str) -> Bool {
+  let rest =
+    if (String.length(body) == 12) -> "" | String.slice(12, String.length(body) - 12, body)
+  trim(rest) == ""
+}
+
+let start-native(line: Line, rest: List Line) -> Draft =
+  match (line)
+    | Line(_, _, text) -> start-tagged(line, rest, native-tag-end(text), true)
 
 ; How many source lines a draft consumed, including the first.
 let draft-span(d: Draft) -> Int =
   match (d)
-    | Draft(_, _, _, _, parts) -> length(parts)
+    | Draft(_, _, _, _, parts, _) -> length(parts)
 
 let drop-lines(xs: List Line, n: Int) -> List Line =
   if (n <= 0) -> xs |
@@ -365,7 +403,7 @@ let add-test(sc: Scan, d: Draft) -> Scan =
 
 let draft-before(d: Draft) -> Str =
   match (d)
-    | Draft(_, _, b, _, _) -> b
+    | Draft(_, _, b, _, _, _) -> b
 
 let scan-module(num: Int, start: Int, body: Str, rest: List Line, sc: Scan) -> Scan =
   match (sc)
@@ -384,6 +422,12 @@ let scan-comment(line: Line, rest: List Line, sc: Scan, body: Str) -> Scan =
     | Line(num, start, _) ->
       if (String.starts-with("@module ", body)) -> scan-module(num, start, body, rest, sc) |
       if (String.starts-with("@test-import", body)) -> scan-extra(line, body, rest, sc) |
+      if (String.starts-with("@test-native", body)) ->
+        if (native-body-empty(body)) -> scan-lines(rest, sc) |
+        {
+          let d = start-native(line, rest)
+          scan-lines(drop-lines(rest, draft-span(d) - 1), add-test(sc, d))
+        } |
       if (String.starts-with("@test-", body)) -> scan-lines(rest, sc) |
       if (String.starts-with("@test", body)) ->
         {
@@ -424,16 +468,32 @@ let choose-name(base: Str, line: Int, used: List Str) -> Str {
   }
 }
 
+let part-start(parts: List Part, fallback: Int) -> Int =
+  match (parts)
+    | Part(_, start, _) :: _ -> start
+    | [] -> fallback
+
+let part-end(parts: List Part, fallback: Int) -> Int =
+  match (parts)
+    | Part(_, start, text) :: _ -> start + String.length(text)
+    | [] -> fallback
+
 let name-drafts(ds: List Draft, used: List Str, acc: List Named) -> List Named =
   match (ds)
     | [] -> reverse(acc)
     | d :: rest ->
       match (d)
-        | Draft(line, raw, _, compared, parts) ->
+        | Draft(line, raw, _, compared, parts, native) ->
           {
             let name = choose-name(collapse(raw), line, used)
-            name-drafts(rest, name :: used, Named(name, compared, parts) :: acc)
+            let start = part-start(parts, 0)
+            let end = part-end(parts, start + 1)
+            name-drafts(rest, name :: used, Named(name, compared, parts, line, start, end, native) :: acc)
           }
+
+let info-of(named: Named) -> CaseInfo =
+  match (named)
+    | Named(name, _, _, line, start, end, native) -> CaseInfo(name, line, start, end, native, false)
 
 let emit-source(sb: StringBuffer, display: Str, line: Int, start: Int) -> Unit {
   Buf.append!(sb, "; #source ")
@@ -461,7 +521,7 @@ let emit-parts(sb: StringBuffer, display: Str, parts: List Part) -> Unit =
 
 let emit-test(sb: StringBuffer, display: Str, t: Named) -> Unit =
   match (t)
-    | Named(name, compared, parts) ->
+    | Named(name, compared, parts, _, _, _, _) ->
       {
         Buf.append!(sb, "test ")
         Buf.append!(sb, quoted(name))
@@ -568,26 +628,73 @@ let drop-gen(abs: Str) -> Unit {
   ()
 }
 
+let decl-name-line(text: Str) -> Maybe Str {
+  let t = trim(text)
+  let start =
+    if (String.starts-with("pub let ", t)) -> 8 | if (String.starts-with("let ", t)) -> 4 | if (String.starts-with("pub defn ", t)) -> 9 | if (String.starts-with("defn ", t)) -> 5 | if (String.starts-with("pub record ", t)) -> 11 | if (String.starts-with("record ", t)) -> 7 | -1
+  if (start < 0 || start >= String.length(t)) -> None |
+  {
+    let n = String.length(t)
+    let stop = decl-name-end(t, start, n)
+    if (stop <= start) -> None | Some(String.slice(start, stop - start, t))
+  }
+}
+
+let decl-name-end(t: Str, i: Int, n: Int) -> Int =
+  if (i >= n) -> i |
+  {
+    let b = String.byte(i, t)
+    if (is-ident-cont(b)) -> decl-name-end(t, i + 1, n) | i
+  }
+
+let skip-bare-line(text: Str) -> Bool {
+  let t = trim(text)
+  if (t == "") -> true | is-comment(text)
+}
+
+let bare-decl-name(ls: List Line, fallback: Int) -> Str =
+  match (ls)
+    | [] -> String.concat("line ", show(fallback))
+    | Line(_, _, text) :: rest ->
+      if (skip-bare-line(text)) -> bare-decl-name(rest, fallback) |
+      match (decl-name-line(text))
+        | Some(name) -> name
+        | None -> String.concat("line ", show(fallback))
+
+let collect-bare(ls: List Line, acc: List CaseInfo) -> List CaseInfo =
+  match (ls)
+    | [] -> reverse(acc)
+    | Line(num, start, text) :: rest ->
+      if (is-comment(text) && trim(comment-body(text)) == "@test-native") ->
+        {
+          let name = bare-decl-name(rest, num)
+          collect-bare(rest, CaseInfo(name, num, start, start + 1, true, true) :: acc)
+        } | collect-bare(rest, acc)
+
 let one-source(abs: Str, display: Str, src: Str, failed: Ref Bool) -> Maybe DocCase {
-  let sc = finish-scan(scan-lines(lines-of(src), empty-scan()))
+  let lines = lines-of(src)
+  let sc = finish-scan(scan-lines(lines, empty-scan()))
+  let bare = collect-bare(lines, [])
   match (sc)
     | Scan(_, _, _, _, _, tests, saw) ->
       if (not(saw)) ->
         {
           drop-gen(abs)
-          None
+          if (bare == []) -> None | Some(DocCase("", display, bare))
         } |
       if (tests == []) ->
         {
           drop-gen(abs)
-          None
+          if (bare == []) -> None | Some(DocCase("", display, bare))
         } |
       {
         let gen = doctest-path(abs)
-        if (gen-fresh(abs, gen)) -> Some(DocCase(gen, display)) |
+        let named = name-drafts(tests, [], [])
+        let infos = append(bare, map-infos(named, []))
+        if (gen-fresh(abs, gen)) -> Some(DocCase(gen, display, infos)) |
         {
-          let text = render(display, abs, sc, name-drafts(tests, [], []))
-          if (write-if-changed(gen, text)) -> Some(DocCase(gen, display)) |
+          let text = render(display, abs, sc, named)
+          if (write-if-changed(gen, text)) -> Some(DocCase(gen, display, infos)) |
           {
             set!(failed, true)
             report-span-help(display, src, blank-span(), "error", "E_TEST", "cannot write generated tests", catalogue-help("E_TEST"))
@@ -596,6 +703,11 @@ let one-source(abs: Str, display: Str, src: Str, failed: Ref Bool) -> Maybe DocC
         }
       }
 }
+
+let map-infos(named: List Named, acc: List CaseInfo) -> List CaseInfo =
+  match (named)
+    | [] -> reverse(acc)
+    | n :: rest -> map-infos(rest, info-of(n) :: acc)
 
 let consider(path: Str, failed: Ref Bool, acc: List DocCase) -> List DocCase =
   if (String.ends-with(".test.mnd", path) || not(String.ends-with(".mnd", path))) -> acc |

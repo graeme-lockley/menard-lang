@@ -282,6 +282,8 @@ let install-intrinsics(env: TypeEnv) -> Unit {
   value-set(env, "=", Scheme(["a"], t-fn([TParam("a"), TParam("a")], t-bool())))
   value-set(env, "compare", Scheme(["a"], t-fn([TParam("a"), TParam("a")], t-int())))
   value-set(env, "dump", Scheme(["a"], t-fn([TParam("a")], t-unit())))
+  value-set(env, "mn_arg_count", Scheme([], t-fn([], t-int())))
+  value-set(env, "mn_arg", Scheme([], t-fn([t-int()], t-str())))
 }
 
 let install-ref-ops(env: TypeEnv) -> Unit {

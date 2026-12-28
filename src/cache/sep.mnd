@@ -281,8 +281,24 @@ let test-stmts(tests: List Ast) -> List Ast =
     | ParenNode([name, expr], _) :: rest -> test-stmt(name, expr) :: test-stmts(rest)
     | _ :: rest -> test-stmts(rest)
 
-let test-main(tests: List Ast) -> Ast =
-  ParenNode([sym("defn"), sym("main"), sym("->"), sym("Int"), ParenNode(append-asts([sym("do")], append-asts(test-stmts(tests), [int-node(0)])), blank())], blank())
+; The selector is arg 2: `"0"` runs the first test, and so on. Without it
+; (a direct binary run with only the seed), every test in the file runs.
+let test-select(tests: List Ast, idx: Int) -> Ast =
+  match (tests)
+    | [] -> int-node(0)
+    | ParenNode([name, expr], _) :: rest ->
+      {
+        let sel-cond = ParenNode([sym("="), ParenNode([sym("mn_arg"), int-node(2)], blank()), str-node(show(idx))], blank())
+        let body = ParenNode(append-asts([sym("do"), test-stmt(name, expr)], [int-node(0)]), blank())
+        ParenNode([sym("if"), sel-cond, body, test-select(rest, idx + 1)], blank())
+      }
+    | _ :: rest -> test-select(rest, idx)
+
+let test-main(tests: List Ast) -> Ast {
+  let all = ParenNode(append-asts([sym("do")], append-asts(test-stmts(tests), [int-node(0)])), blank())
+  let body = ParenNode([sym("if"), ParenNode([sym(">"), ParenNode([sym("mn_arg_count")], blank()), int-node(2)], blank()), test-select(tests, 0), all], blank())
+  ParenNode([sym("defn"), sym("main"), sym("->"), sym("Int"), body], blank())
+}
 
 let drop-main(forms: List Ast, acc: List Ast) -> List Ast =
   match (forms)
@@ -1399,12 +1415,25 @@ let case-syms(cases: List SuiteSym) -> List Str =
     | [] -> []
     | SuiteSym(_, name) :: rest -> name :: case-syms(rest)
 
-; Inits once, then a `file <path>` marker and that file's `mn_<hash>_main`.
+; The suite selector is arg 1: `"0"` picks the first module, `"1"` the next.
+; Without it, all modules run in order: each inits once, then a `file <path>`
+; marker and that file's `mn_<hash>_main`.
 ; The marker is two string literals: a computed concat would print as a pointer.
+let suite-branch(cases: List SuiteSym, idx: Int) -> Ast =
+  match (cases)
+    | [] -> int-node(0)
+    | SuiteSym(display, name) :: rest ->
+      {
+        let sel-cond = ParenNode([sym("="), ParenNode([sym("mn_arg"), int-node(1)], blank()), str-node(show(idx))], blank())
+        let then = ParenNode(append-asts([sym("do"), marker-call(display), ParenNode([sym(name)], blank())], [int-node(0)]), blank())
+        ParenNode([sym("if"), sel-cond, then, suite-branch(rest, idx + 1)], blank())
+      }
+
 let suite-bootstrap(inits: List Str, cases: List SuiteSym) -> List Ast {
-  let calls = append-asts(calls-of(inits), case-calls(cases))
-  let body = append-asts(calls, [int-node(0)])
-  [ParenNode(append-asts([sym("defn"), sym("main"), sym("->"), sym("Int")], body), blank())]
+  let all-do = ParenNode(append-asts([sym("do")], append-asts(case-calls(cases), [int-node(0)])), blank())
+  let dispatch = ParenNode([sym("if"), ParenNode([sym(">"), ParenNode([sym("mn_arg_count")], blank()), int-node(1)], blank()), suite-branch(cases, 0), all-do], blank())
+  let body = ParenNode(append-asts([sym("do")], append-asts(calls-of(inits), [dispatch])), blank())
+  [ParenNode(append-asts([sym("defn"), sym("main"), sym("->"), sym("Int")], [body]), blank())]
 }
 
 let collect-cases(displays: List Str, paths: List Str, done: Map Str Iface) -> Result (List SuiteSym) Str =

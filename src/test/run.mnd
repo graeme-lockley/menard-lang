@@ -17,8 +17,10 @@ import "./doctest.mnd"
 import std/console
 import std/fs
 import std/io
+import std/json as Json
 import std/list
 import std/map as Map
+import std/path as Path
 import std/proc
 import std/string as String
 import std/test
@@ -166,73 +168,67 @@ let file-line(path: Str, ok: Bool, on: Bool) -> Unit =
     ()
   }
 
+let file-skipped-line(path: Str, on: Bool) -> Unit =
+  if (json-mode-on()) -> () |
+  {
+    write(stdout, path)
+    write(stdout, " ... ")
+    write(stdout, paint(on, "[33m", "skipped"))
+    write(stdout, "\n")
+    ()
+  }
+
 let rev-strs(xs: List Str, acc: List Str) -> List Str =
   match (xs)
     | [] -> acc
     | x :: rest -> rev-strs(rest, x :: acc)
 
-; `file <path>` is printed by the suite bootstrap before that file's tests.
-let file-path(line: Str) -> Maybe Str =
-  if (String.starts-with("file ", line)) -> Some(String.slice(5, String.length(line) - 5, line)) | None
-
-record RunAcc {
-  path: Str
-  lines: List Str
-  passed: Int
-  failed: Int
+record Case {
+  display: Str
+  file: Str
+  source: Str
+  file-index: Int
+  case-index: Int
+  name: Str
+  line: Int
+  start: Int
+  end: Int
+  native: Bool
+  bare: Bool
 }
 
-; `exit-bad` is the process status, applied only to the file that was
-; running when the process stopped. A panic aborts the rest of the suite.
-let flush-file(path: Str, lines: List Str, verbose: Bool, show-output: Bool, on: Bool, exit-bad: Bool, originals: Map Str Str) -> Counts =
-  if (String.length(path) == 0) ->
-    if (exit-bad) -> Counts(0, 1) | Counts(0, 0) |
-  {
-    let ordered = rev-strs(lines, [])
-    if (verbose || show-output) -> print-verbose(ordered, on, show-output)
-    match (count-lines(ordered))
-      | Counts(p, f) ->
-        {
-          let bad = f > 0 || exit-bad
-          file-line(shown-path(path, originals), not(bad), on)
-          if (f > 0) -> explain-file(path, ordered, originals)
-          if (bad && f == 0) -> Counts(p, 1) | Counts(p, f)
-        }
-  }
+record Outcome {
+  target: Case
+  status: Str
+  ms: Int
+  message: Str
+  output: List Str
+  err: Str
+}
 
-let take-lines(lines: List Str, acc: RunAcc, verbose: Bool, show-output: Bool, on: Bool, originals: Map Str Str) -> RunAcc =
-  match (lines)
-    | [] -> acc
-    | line :: rest ->
-      match (acc)
-        | RunAcc(path, buf, passed, failed) ->
-          match (file-path(line))
-            | Some(next) ->
-              match (flush-file(path, buf, verbose, show-output, on, false, originals))
-                | Counts(p, f) -> take-lines(rest, RunAcc(next, [], passed + p, failed + f), verbose, show-output, on, originals)
-            | None -> take-lines(rest, RunAcc(path, line :: buf, passed, failed), verbose, show-output, on, originals)
+record Totals {
+  passed: Int
+  failed: Int
+  skipped: Int
+  failed-keys: List Str
+  failed-cases: List Case
+}
 
-let finish-acc(acc: RunAcc, verbose: Bool, show-output: Bool, on: Bool, exit-bad: Bool, err: Str, originals: Map Str Str) -> Counts =
-  match (acc)
-    | RunAcc(path, buf, passed, failed) ->
-      {
-        match (flush-file(path, buf, verbose, show-output, on, exit-bad, originals))
-          | Counts(p, f) ->
-            {
-              if (exit-bad && String.length(err) > 0) ->
-                {
-                  write(stderr, err)
-                  write(stderr, "\n")
-                  ()
-                }
-              Counts(passed + p, failed + f)
-            }
-      }
+record FileState {
+  display: Str
+  passed: Int
+  failed: Int
+  skipped: Int
+}
 
-let report-suite-error(msg: Str, started: Int, on: Bool) -> Int {
-  if (String.length(msg) > 0 && not(json-mode-on())) -> report-plain(msg)
-  if (not(json-mode-on())) -> summary(Counts(0, 1), now-ms() - started, on)
-  1
+record Options {
+  verbose: Bool
+  show-output: Bool
+  on: Bool
+  filter: Str
+  list-only: Bool
+  only-failed: Bool
+  seed: Int
 }
 
 let cat(xs: List Str, ys: List Str) -> List Str =
@@ -240,16 +236,26 @@ let cat(xs: List Str, ys: List Str) -> List Str =
     | [] -> ys
     | h :: t -> h :: cat(t, ys)
 
+let cat-cases(xs: List Case, ys: List Case) -> List Case =
+  match (xs)
+    | [] -> ys
+    | h :: t -> h :: cat-cases(t, ys)
+
+let cat-docs(xs: List DocCase, ys: List DocCase) -> List DocCase =
+  match (xs)
+    | [] -> ys
+    | h :: t -> h :: cat-docs(t, ys)
+
 let case-files(cases: List DocCase) -> List Str =
   match (cases)
     | [] -> []
-    | DocCase(gen, _) :: rest -> gen :: case-files(rest)
+    | DocCase(gen, _, _) :: rest ->
+      if (String.length(gen) == 0) -> case-files(rest) | gen :: case-files(rest)
 
-; A source that produced a generated module is run as that module.
 let is-origin(p: Str, cases: List DocCase) -> Bool =
   match (cases)
     | [] -> false
-    | DocCase(_, orig) :: rest -> same-path(p, orig) || is-origin(p, rest)
+    | DocCase(_, orig, _) :: rest -> same-path(p, orig) || is-origin(p, rest)
 
 let without-origins(xs: List Str, cases: List DocCase) -> List Str =
   match (xs)
@@ -260,11 +266,13 @@ let without-origins(xs: List Str, cases: List DocCase) -> List Str =
 let originals-of(cases: List DocCase, acc: Map Str Str) -> Map Str Str =
   match (cases)
     | [] -> acc
-    | DocCase(gen, orig) :: rest -> originals-of(rest, Map.set(gen, orig, acc))
+    | DocCase(gen, orig, _) :: rest ->
+      if (String.length(gen) == 0) -> originals-of(rest, acc) | originals-of(rest, Map.set(gen, orig, acc))
 
 record Gathered {
   files: List Str
   originals: Map Str Str
+  docs: List DocCase
 }
 
 let same-path(a: Str, b: Str) -> Bool =
@@ -292,8 +300,6 @@ let join-sp(xs: List Str) -> Str =
     | h :: [] -> h
     | h :: t -> String.concat(h, String.concat(" ", join-sp(t)))
 
-; The path as it should be printed: relative to the working directory,
-; without a leading `./`.
 let present(path: Str) -> Str =
   display-path(canonical-path(path))
 
@@ -310,43 +316,453 @@ let gather(paths: List Str, got: Gathered) -> Result Gathered Str =
         | Err(_) -> Err("")
         | Ok(cases) ->
           match (got)
-            | Gathered(files, originals) -> gather(rest, Gathered(cat-new(files, cat(without-origins(present-list(discover(p)), cases), case-files(cases))), originals-of(cases, originals)))
+            | Gathered(files, originals, docs) -> gather(rest, Gathered(cat-new(files, cat(without-origins(present-list(discover(p)), cases), case-files(cases))), originals-of(cases, originals), cat-docs(docs, cases)))
 
-let run-files(path: Str, files: List Str, originals: Map Str Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str) -> Int {
-  let on = tty-color(1)
-  let started = now-ms()
-  match (build-suite(files, path, clean, cc, runtime, quiet))
-    | Err(msg) -> report-suite-error(msg, started, on)
-    | Ok(bin) ->
-      match (spawn-capture([bin, show(default-seed())], ""))
-        | Err(_) -> report-suite-error(String.concat("cannot spawn ", bin), started, on)
-        | Ok(SpawnOutput(st, text, err)) ->
-          {
-            let exit-bad = status-exit-code(st) != 0
-            let acc = take-lines(split-lines(text), RunAcc("", [], 0, 0), verbose, show-output, on, originals)
-            let totals = finish-acc(acc, verbose, show-output, on, exit-bad, err, originals)
-            if (not(json-mode-on())) -> summary(totals, now-ms() - started, on)
-            match (totals)
-              | Counts(_, f) ->
-                if (f > 0) -> 1 | 0
-          }
+let doc-of(file: Str, docs: List DocCase) -> Maybe DocCase =
+  match (docs)
+    | [] -> None
+    | DocCase(gen, orig, infos) :: rest ->
+      if (String.length(gen) > 0 && same-path(file, gen)) -> Some(DocCase(gen, orig, infos)) | doc-of(file, rest)
+
+let collect-form-infos(forms: List Ast, acc: List CaseInfo) -> List CaseInfo =
+  match (forms)
+    | [] -> reverse(acc)
+    | ParenNode([h, n, expr], _) :: rest ->
+      match (sym-text(h))
+        | Some("test") ->
+          match (str-text(n))
+            | Some(name) ->
+              {
+                let sp = ast-span(expr)
+                collect-form-infos(rest, CaseInfo(name, sp.line, sp.start, sp.end, false, false) :: acc)
+              }
+            | None -> collect-form-infos(rest, acc)
+        | _ -> collect-form-infos(rest, acc)
+    | _ :: rest -> collect-form-infos(rest, acc)
+
+let file-infos(file: Str) -> List CaseInfo =
+  match (read-file(file))
+    | Err(_) -> []
+    | Ok(src) ->
+      match (read-all(src))
+        | Err(_) -> []
+        | Ok(forms) -> collect-form-infos(forms, [])
+
+let doc-cases(infos: List CaseInfo, display: Str, source: Str, file: Str, fidx: Int, idx: Int, acc: List Case) -> List Case =
+  match (infos)
+    | [] -> reverse(acc)
+    | CaseInfo(name, line, start, end, native, bare) :: rest ->
+      {
+        let shown =
+          if (bare) -> source | display
+        let c =
+          Case(
+            shown,
+            file,
+            source,
+            fidx,
+            if (bare) -> -1 | idx,
+            name,
+            line,
+            start,
+            end,
+            native,
+            bare
+          )
+        doc-cases(
+          rest,
+          display,
+          source,
+          file,
+          fidx,
+          if (bare) -> idx | idx + 1,
+          c :: acc
+        )
+      }
+
+let raw-cases(infos: List CaseInfo, file: Str, fidx: Int, idx: Int, acc: List Case) -> List Case =
+  match (infos)
+    | [] -> reverse(acc)
+    | CaseInfo(name, line, start, end, native, bare) :: rest ->
+      {
+        let c =
+          Case(
+            file,
+            file,
+            file,
+            fidx,
+            if (bare) -> -1 | idx,
+            name,
+            line,
+            start,
+            end,
+            native,
+            bare
+          )
+        raw-cases(
+          rest,
+          file,
+          fidx,
+          if (bare) -> idx | idx + 1,
+          c :: acc
+        )
+      }
+
+let file-cases(file: Str, fidx: Int, docs: List DocCase) -> List Case =
+  match (doc-of(file, docs))
+    | Some(DocCase(gen, orig, infos)) -> doc-cases(infos, doctest-label(orig), orig, file, fidx, 0, [])
+    | None -> raw-cases(file-infos(file), file, fidx, 0, [])
+
+let cases-for-files(files: List Str, docs: List DocCase, idx: Int) -> List Case =
+  match (files)
+    | [] -> []
+    | f :: rest -> cat-cases(file-cases(f, idx, docs), cases-for-files(rest, docs, idx + 1))
+
+let extra-bare(docs: List DocCase) -> List Case =
+  match (docs)
+    | [] -> []
+    | DocCase(gen, orig, infos) :: rest ->
+      if (String.length(gen) == 0) -> cat-cases(doc-cases(infos, orig, orig, "", -1, 0, []), extra-bare(rest)) | extra-bare(rest)
+
+let all-cases(files: List Str, docs: List DocCase) -> List Case =
+  cat-cases(cases-for-files(files, docs, 0), extra-bare(docs))
+
+let filter-match(c: Case, filter: Str) -> Bool =
+  if (filter == "") -> true | String.contains(filter, c.name) || String.contains(filter, c.display)
+
+let failed-file() -> Str =
+  Path.join("failed-tests", cache-root())
+
+let failed-key(c: Case) -> Str =
+  String.concat(c.display, String.concat("|", c.name))
+
+let load-failed-lines(lines: List Str, acc: Map Str Bool) -> Map Str Bool =
+  match (lines)
+    | [] -> acc
+    | line :: rest ->
+      if (String.length(line) == 0) -> load-failed-lines(rest, acc) | load-failed-lines(rest, Map.set(line, true, acc))
+
+let load-failed() -> Map Str Bool =
+  match (read-file(failed-file()))
+    | Err(_) -> Map.empty()
+    | Ok(text) -> load-failed-lines(split-lines(text), Map.empty())
+
+let is-failed-key(c: Case, failed: Map Str Bool) -> Bool =
+  match (Map.lookup(failed-key(c), failed))
+    | Some(_) -> true
+    | None -> false
+
+let select-cases(cases: List Case, opts: Options, failed: Map Str Bool, acc: List Case) -> List Case =
+  match (cases)
+    | [] -> reverse(acc)
+    | c :: rest ->
+      {
+        let ok-filter = filter-match(c, opts.filter)
+        let ok-failed =
+          if (opts.only-failed) -> is-failed-key(c, failed) | true
+        if (ok-filter && ok-failed) -> select-cases(rest, opts, failed, c :: acc) | select-cases(rest, opts, failed, acc)
+      }
+
+let is-runnable-case(c: Case) -> Bool =
+  not(c.native) && not(c.bare)
+
+let has-runnable(cases: List Case) -> Bool =
+  match (cases)
+    | [] -> false
+    | c :: rest ->
+      if (is-runnable-case(c)) -> true | has-runnable(rest)
+
+let json-escape-line(c: Case, status: Str, ms: Int, message: Str, seed: Int) -> Str {
+  let m = Map.empty() |> Map.set("name", Json.JsonStr(c.name)) |> Map.set("path", Json.JsonStr(c.display)) |> Map.set("status", Json.JsonStr(status)) |> Map.set("ms", Json.JsonInt(ms)) |> Map.set("message", Json.JsonStr(message)) |> Map.set("seed", Json.JsonInt(seed))
+  match (Json.encode(Json.JsonObject(m)))
+    | Ok(text) -> text
+    | Err(_) -> "{}"
 }
 
-pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str) -> Int {
-  let roots =
-    match (paths)
-      | [] -> ["."]
-      | _ -> paths
-  match (gather(roots, Gathered([], Map.empty())))
-    | Err(_) -> 1
-    | Ok(got) ->
-      match (got)
-        | Gathered(files, originals) ->
-          match (files)
+let print-json(c: Case, status: Str, ms: Int, message: Str, seed: Int) -> Unit {
+  write(stdout, json-escape-line(c, status, ms, message, seed))
+  write(stdout, "\n")
+  ()
+}
+
+let print-skip-line(name: Str, on: Bool) -> Unit =
+  if (json-mode-on()) -> () |
+  {
+    write(stdout, "  ")
+    write(stdout, paint(on, "[33m", String.concat("skip ", name)))
+    write(stdout, " (native only)\n")
+    ()
+  }
+
+let print-result-line(name: Str, passed: Bool, on: Bool) -> Unit {
+  write(stdout, "  ")
+  write(
+    stdout,
+    if (passed) -> paint(on, "[32m", String.concat("pass ", name)) | paint(on, "[31m", String.concat("fail ", name))
+  )
+  write(stdout, "\n")
+  ()
+}
+
+let print-output-lines(lines: List Str) -> Unit =
+  match (lines)
+    | [] -> ()
+    | line :: rest ->
+      {
+        write(stdout, "    ")
+        write(stdout, line)
+        write(stdout, "\n")
+        print-output-lines(rest)
+      }
+
+let has-line(lines: List Str, want: Str) -> Bool =
+  match (lines)
+    | [] -> false
+    | line :: rest ->
+      if (line == want) -> true | has-line(rest, want)
+
+let keep-output(lines: List Str, pass-line: Str, fail-line: Str, acc: List Str) -> List Str =
+  match (lines)
+    | [] -> reverse(acc)
+    | line :: rest ->
+      if (line == pass-line || line == fail-line || String.starts-with("file ", line)) -> keep-output(rest, pass-line, fail-line, acc) | keep-output(rest, pass-line, fail-line, line :: acc)
+
+let first-nonempty-line(text: Str, fallback: Str) -> Str =
+  match (split-lines(text))
+    | [] -> fallback
+    | line :: rest ->
+      if (String.length(line) > 0) -> line | first-nonempty-line(join-sp(rest), fallback)
+
+let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
+  let started = now-ms()
+  match (spawn-capture([bin, show(opts.seed), show(c.file-index), show(c.case-index)], ""))
+    | Err(_) -> Outcome(c, "failed", now-ms() - started, String.concat("cannot spawn ", bin), [], "")
+    | Ok(SpawnOutput(st, text, err)) ->
+      {
+        let elapsed = now-ms() - started
+        let exit-bad = status-exit-code(st) != 0
+        let lines = split-lines(text)
+        let pass-line = String.concat("pass ", c.name)
+        let fail-line = String.concat("fail ", c.name)
+        let passed = has-line(lines, pass-line)
+        let failed = has-line(lines, fail-line)
+        let output = keep-output(lines, pass-line, fail-line, [])
+        let msg-assert = String.concat("assertion failed: ", c.name)
+        if (failed || exit-bad) ->
+          {
+            let msg =
+              if (failed) -> msg-assert | if (String.length(err) > 0) -> first-nonempty-line(err, "test process failed") | "test process failed"
+            Outcome(c, "failed", elapsed, msg, output, err)
+          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err) | Outcome(c, "failed", elapsed, "test produced no result", output, err)
+      }
+}
+
+let add-total(totals: Totals, outcome: Outcome) -> Totals =
+  match (totals)
+    | Totals(p, f, s, keys, cases) ->
+      if (outcome.status == "passed") -> Totals(p + 1, f, s, keys, cases) |
+      if (outcome.status == "failed") ->
+        {
+          let c = outcome.target
+          Totals(p, f + 1, s, failed-key(c) :: keys, outcome.target :: cases)
+        } | Totals(p, f, s + 1, keys, cases)
+
+let flush-file-state(fs: FileState, on: Bool) -> Unit =
+  if (String.length(fs.display) == 0) -> () |
+  if (json-mode-on()) -> () |
+  match (fs)
+    | FileState(d, passed, failed, skipped) ->
+      if (failed > 0) -> file-line(d, false, on) | if (passed > 0) -> file-line(d, true, on) | if (skipped > 0) -> file-skipped-line(d, on)
+
+let print-outcome(outcome: Outcome, opts: Options) -> Unit =
+  match (outcome)
+    | Outcome(c, status, _ms, _msg, output, _err) ->
+      if (json-mode-on()) -> () |
+      {
+        if (opts.show-output) -> print-output-lines(output)
+        if (status == "skipped") -> print-skip-line(c.name, opts.on) | if (opts.verbose || opts.show-output) -> print-result-line(c.name, status == "passed", opts.on)
+      }
+
+let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str, fs: FileState, totals: Totals) -> Totals =
+  match (cases)
+    | [] ->
+      {
+        flush-file-state(fs, opts.on)
+        totals
+      }
+    | c :: rest ->
+      {
+        let next-fs =
+          match (fs)
+            | FileState(d, p, f, s) ->
+              if (d == c.display) -> fs |
+              {
+                flush-file-state(fs, opts.on)
+                FileState(c.display, 0, 0, 0)
+              }
+        if (not(is-runnable-case(c))) ->
+          {
+            if (json-mode-on()) -> print-json(c, "skipped", 0, "native only", opts.seed)
+            let out = Outcome(c, "skipped", 0, "native only", [], "")
+            print-outcome(out, opts)
+            let added = add-total(totals, out)
+            let fs2 =
+              match (next-fs)
+                | FileState(d, p, f, s) -> FileState(d, p, f, s + 1)
+            run-cases(rest, opts, bin, originals, fs2, added)
+          } |
+        {
+          let out = run-one(c, opts, bin)
+          if (json-mode-on()) -> print-json(c, out.status, out.ms, out.message, opts.seed)
+          print-outcome(out, opts)
+          if (out.status == "failed") ->
+            {
+              if (not(json-mode-on())) ->
+                {
+                  explain-file(c.file, [String.concat("fail ", c.name)], originals)
+                }
+            }
+          let added = add-total(totals, out)
+          let fs2 =
+            match (next-fs)
+              | FileState(d, p, f, s) ->
+                if (out.status == "passed") -> FileState(d, p + 1, f, s) | FileState(d, p, f + 1, s)
+          run-cases(rest, opts, bin, originals, fs2, added)
+        }
+      }
+
+let unique-keys(keys: List Str, seen: Map Str Bool, acc: List Str) -> List Str =
+  match (keys)
+    | [] -> reverse(acc)
+    | k :: rest ->
+      match (Map.lookup(k, seen))
+        | Some(_) -> unique-keys(rest, seen, acc)
+        | None -> unique-keys(rest, Map.set(k, true, seen), k :: acc)
+
+let save-failed(totals: Totals) -> Unit =
+  match (totals)
+    | Totals(_, _, _, keys, _) ->
+      {
+        let text = String.join("\n", unique-keys(keys, Map.empty(), []))
+        let p = failed-file()
+        let stale =
+          match (read-file(p))
+            | Ok(old) -> old != text
+            | Err(_) -> String.length(text) > 0
+        if (stale) ->
+          {
+            ensure-dir(Path.dirname(p))
+            match (write-file(p, text))
+              | Ok(_) -> ()
+              | Err(_) -> ()
+          }
+      }
+
+let report-suite-error(msg: Str, started: Int, on: Bool) -> Int {
+  if (json-mode-on()) -> flush-diagnostics-json() |
+  {
+    if (String.length(msg) > 0) -> report-plain(msg)
+    summary(Counts(0, 1), now-ms() - started, on)
+  }
+  1
+}
+
+let sort-by-shown(files: List Str, originals: Map Str Str) -> List Str =
+  sort-by(fn (p) = shown-path(p, originals), files)
+
+let totals-init() -> Totals =
+  Totals(0, 0, 0, [], [])
+
+let print-list(cases: List Case, opts: Options) -> Unit =
+  if (json-mode-on()) ->
+    match (cases)
+      | [] -> ()
+      | c :: rest ->
+        {
+          print-json(c, "skipped", 0, "listed", opts.seed)
+          print-list(rest, opts)
+        } |
+  match (cases)
+    | [] -> ()
+    | c :: rest ->
+      {
+        write(stdout, String.concat(c.display, String.concat(": ", c.name)))
+        write(stdout, "\n")
+        print-list(rest, opts)
+      }
+
+let finish-run(totals: Totals, started: Int, on: Bool, opts: Options, save: Bool) -> Int =
+  match (totals)
+    | Totals(p, f, s, keys, bad) ->
+      {
+        if (save && not(opts.list-only)) -> save-failed(totals)
+        if (not(json-mode-on())) -> summary(Counts(p, f), now-ms() - started, on)
+        if (f > 0) -> 1 | 0
+      }
+
+let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, runtime: Str, roots: List Str) -> Int {
+  let started = now-ms()
+  let on = opts.on
+  match (got)
+    | Gathered(files, originals, docs) ->
+      {
+        let sorted-files = sort-by-shown(files, originals)
+        let cases = all-cases(sorted-files, docs)
+        let failed =
+          if (opts.only-failed) -> load-failed() | Map.empty()
+        let selected = select-cases(cases, opts, failed, [])
+        if (opts.list-only) ->
+          {
+            match (selected)
+              | [] -> 0
+              | _ ->
+                {
+                  print-list(selected, opts)
+                  0
+                }
+          } |
+        if (selected == []) ->
+          {
+            if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
+            0
+          } |
+        {
+          let need-run = has-runnable(selected)
+          if (not(need-run)) ->
+            {
+              let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init())
+              finish-run(totals, started, on, opts, false)
+            } |
+          match (sorted-files)
             | [] ->
               {
                 report-plain(String.concat("no tests found in ", join-sp(roots)))
                 1
               }
-            | _ :: _ -> run-files(join-sp(roots), sort-by(fn (p) = shown-path(p, originals), files), originals, clean, verbose, show-output, quiet, cc, runtime)
+            | _ :: _ ->
+              match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+                | Err(msg) -> report-suite-error(msg, started, on)
+                | Ok(bin) ->
+                  {
+                    let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init())
+                    finish-run(totals, started, on, opts, true)
+                  }
+        }
+      }
+}
+
+let finish-gather-error() -> Int {
+  if (json-mode-on()) -> flush-diagnostics-json()
+  1
+}
+
+pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool) -> Int {
+  let roots =
+    match (paths)
+      | [] -> ["."]
+      | _ -> paths
+  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, default-seed())
+  match (gather(roots, Gathered([], Map.empty(), [])))
+    | Err(_) -> finish-gather-error()
+    | Ok(got) -> run-files(got, opts, clean, quiet || json-mode-on(), cc, runtime, roots)
 }
