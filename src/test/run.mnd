@@ -807,10 +807,20 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
                 }
           } |
         if (selected == []) ->
-          {
-            if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
-            0
-          } |
+          match (sorted-files)
+            | [] ->
+              {
+                if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
+                0
+              }
+            | _ :: _ ->
+              match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+                | Err(msg) -> report-suite-error(msg, started, on)
+                | Ok(_) ->
+                  {
+                    if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
+                    0
+                  } |
         {
           print-run-header(opts, selected)
           let need-run = has-runnable(selected, opts)
