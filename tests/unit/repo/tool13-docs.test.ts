@@ -159,7 +159,7 @@ describe("eval and repl docs match the code", () => {
       "## 2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)";
     expect(decisions).toContain(heading);
     expect(decisions).toMatch(
-      /\| tooling \| \[2026-12-27 — `mn eval` and the Menard-native REPL \(TOOL-13\)\]\(#d-2026-12-27-tool-13\) \|/,
+      /\| tooling \| \[2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts \(TOOL-06\)\]\(#d-2026-12-28-tool-06\) \|/,
     );
     const toolingIndex = section(decisions, "### tooling");
     expect(toolingIndex).toContain(

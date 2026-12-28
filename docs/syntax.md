@@ -653,8 +653,9 @@ error. Or-patterns stay on one component. `when` stays on the arm.
 
 ## 7. Test annotations
 
-`; @module`, `; @test`, and `; @test-import` stay line comments. `./mn test`
-extracts them into a generated module under the cache and runs that module.
+`; @module`, `; @test`, `; @test-native`, and `; @test-import` stay line
+comments. `./mn test` extracts them into a generated module under the cache,
+compiles that module once, and runs each selected case in its own child process.
 With no path it tests the current directory. Each further argument is another
 path, so a shell glob is every file it expands to.
 A compile error or a failed assertion is reported against the original file.
@@ -668,6 +669,12 @@ source path).
 An `@test` starts at that tag and continues through following comment lines
 until every `{`, `(`, and `[` is closed. A blank line, a non-comment line, or
 the next `@test` ends it.
+
+`; @test-native` uses the same expression and continuation grammar, but marks a
+case that only runs on the native build. By default `mn test` reports it as
+`skipped` in text and JSON — never `passed` — and `--native-only` runs only
+executable native-only cases. A bare `; @test-native` marker with no assertion
+is also reported as skipped with message `native only marker`.
 
 ```
 ; @module std/list

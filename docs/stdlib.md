@@ -619,9 +619,10 @@ A child is an argument vector. There is no shell string.
 | --- | --- |
 | `spawn(argv)` | Run a program. `Result SpawnStatus SpawnError`. |
 | `spawn-capture(argv, stdin)` | Run it and collect stdout and stderr. |
+| `spawn-capture-timeout(argv, stdin, timeout)` | Like `spawn-capture`, but kill the child and return `Err(TimedOut)` when it outlives `timeout` milliseconds. A non-positive timeout means no deadline. |
 | `status-exit-code(s)` | `Exited(n)` as `n`, `Signalled(n)` as `128 + n`. |
 
-`SpawnStatus` is `Exited` or `Signalled`. `SpawnOutput` holds the status and the two captured strings.
+`SpawnStatus` is `Exited` or `Signalled`. `SpawnOutput` holds the status and the two captured strings. `SpawnError` includes `TimedOut`; `mn test --timeout` uses this per-case deadline seam.
 
 ## Sys
 
@@ -820,7 +821,7 @@ Parsing an argument list that the program already holds.
 
 `import std/test`
 
-Used by `./mn test`. A `*.test.mnd` file is a test file, and so is any other `.mnd` file whose source contains `@test`.
+Used by `./mn test`. A `*.test.mnd` file is a test file, and so is any other `.mnd` file whose source contains `@test` or `@test-native`. The command-line flags (`--filter`, `--list`, `--failed`, `--json`, `--timeout`, `--seed`, `--shuffle`, `--native-only`, `--verbose`, `--show-output`, `--quiet`, and `--clean`) are documented in [guide.md Tests](guide.md#tests). A `@test-native` case is reported as `skipped` in text and JSON by default and runs only under `--native-only`; a bare `@test-native` marker is skipped too.
 
 | Name | |
 | --- | --- |
@@ -857,9 +858,11 @@ pub record TestResult {
 | `derive-seed(run, name)` | Pure per-test seed derivation: fold the bytes of `name` with `h = (h * 131 + byte) % 1000000007`, then take the first `Rng.int` draw from `Rng.seed(run + h)`. |
 | `seed(name)` | `derive-seed(run-seed(), name)`: the deterministic seed for a named test. |
 
-The runner currently supplies only the fixed default seed through `arg(0)`;
-selecting a seed from the command line belongs to the later test-runner work
-(TOOL-06). The module imports `std/random` for the pure-Menard PRNG; see the
+The runner supplies the run seed through `arg(0)`: `--seed N` selects it, the
+default is `0`, and the run header prints the seed. The same seed derives the
+deterministic `--shuffle` order, and failure output names the seed and the
+failing generated value. See [guide.md Tests](guide.md#tests) for the full flag
+list. The module imports `std/random` for the pure-Menard PRNG; see the
 [Random section](#random). Generative tests use that PRNG and are **not for
 cryptography**.
 

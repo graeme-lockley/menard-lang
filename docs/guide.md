@@ -842,24 +842,54 @@ expression; the right-hand side is the expected value.
 ```
 
 `./mn test` discovers `*.test.mnd` files and any other `.mnd` file that
-carries `@test`, and runs them as one process.
+carries `@test` or `@test-native`, compiles the selected files into a cached
+suite binary, and runs each selected case in its own child process so its
+output, timing, and timeout are isolated.
 
 ```bash
 ./mn test
 ./mn test examples/sc.mnd
+./mn test --filter add --verbose
+./mn test --list
+./mn test --failed
+./mn test --shuffle --seed 7
+./mn test --native-only
+./mn test --timeout 1000 --json
 ./mn test examples/sc.mnd --show-output
 ```
+
+A `; @test-native` annotation marks a case that only runs on the native build.
+By default `mn test` reports it as `skipped` in text and JSON — never as
+`passed` — and a bare `; @test-native` marker with no assertion is also skipped.
+`--native-only` runs only executable native-only cases.
+
+| Flag | Effect |
+| --- | --- |
+| `--filter <substr>` | Run only cases whose name or path contains `substr`. |
+| `--list` | Print selected tests without compiling or running their bodies; under `--json` each listed item is `skipped` with message `listed`. |
+| `--failed` | Rerun only tests that failed on the previous run. The record lives under the cache root as `failed-tests`, not in the repository; a passing selected run clears it. |
+| `--json` | Write one JSON object per test on stdout with `name`, `path`, `status` (`passed`, `failed`, or `skipped`), `ms`, `message`, `seed`, and `index`. Compile failures keep the single version-1 diagnostics object described in [diagnostics.md](diagnostics.md). |
+| `--timeout <ms>` | Give each case a per-case deadline in milliseconds. A case that outlives it is killed, fails with `E_TEST_TIMEOUT` (`timed out after <ms>ms`), and makes the run exit non-zero. Both the native driver and the host-interpreted driver honour it. |
+| `--seed <N>` | Pass `N` to `Test.run-seed()` and derive the deterministic shuffle order. The default is `0`. |
+| `--shuffle` | Run selected tests in deterministic seed-derived order and print the `order` line; the same seed gives the same order. |
+| `--native-only` | Run only executable `@test-native` cases. |
+| `--verbose` | Print each test name as it runs. |
+| `--show-output` | Show the captured stdout and stderr of each test. |
+| `--quiet` | Suppress progress output. |
+| `--clean` | Rebuild the cached suite binary instead of reusing it. |
 
 The standard library's own modules are full of these lines. Reading
 [stdlib/list.mnd](../stdlib/list.mnd) is a good way to see the style.
 
-Tests have a deterministic default run seed of `0`, and each named test can
-derive its own seed with `Test.seed(name)`; `Test.derive-seed(run, name)` and
-`Test.run-seed()` expose the same pure derivation. `Test.for-all(seed,
-iterations, gen, prop)` runs a property over generated values, stops at the
-first failure, and returns a `TestResult` whose `passed`, `iterations`, `seed`,
-`failing`, and `message` fields report what happened. A failing message names
-the iteration, the seed, and the failing value (which must be showable).
+Tests have a deterministic default run seed of `0`, printed as `seed 0` in the
+run header, and each named test can derive its own seed with `Test.seed(name)`;
+`Test.derive-seed(run, name)` and `Test.run-seed()` expose the same pure
+derivation. `Test.for-all(seed, iterations, gen, prop)` runs a property over
+generated values, stops at the first failure, and returns a `TestResult` whose
+`passed`, `iterations`, `seed`, `failing`, and `message` fields report what
+happened. A failing message names the iteration, the seed, and the failing
+value (which must be showable); failure output also prints the run seed and the
+failing generated value, and `--seed N` selects it.
 
 ```menard-fragment
 import std/random as Random
@@ -880,9 +910,11 @@ let report =
 Imported as `Test`, the helpers are `Test.seed`, `Test.for-all`, and
 `Test.TestResult`; `import std/random as Random` supplies the `Random` handle
 and its draws. The PRNG is deterministic and explicit-seed only; it is **not
-for cryptography**. The runner currently passes only the fixed default seed, so
-a future command-line seed selector can reuse `Test.run-seed()` without changing
-tests. See [stdlib.md](stdlib.md#random).
+for cryptography**. The runner passes `--seed N` (default `0`) to the suite
+binary as `arg(0)`, which `Test.run-seed()` reads; failures print the seed and
+the failing generated value, and `--shuffle` derives a deterministic order from
+the same seed. See [stdlib.md](stdlib.md#random) and
+[stdlib.md#test](stdlib.md#test).
 
 ## Evaluating and the REPL
 

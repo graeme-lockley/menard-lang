@@ -9,7 +9,7 @@ Commands provided by `./mn` (native) and `bun run host/src/cli/menard.ts`
 | `mn emit` | Emit LLVM bitcode |
 | `mn build` | Compile to a native binary |
 | `mn run` | Compile and run |
-| `mn test` | Run `@test` lines / `*.test.mnd` suites |
+| `mn test` | Run `@test` lines / `*.test.mnd` suites (see [`mn test`](#mn-test)) |
 | `mn inter` | Reference interpreter on the TypeScript host |
 | `mn fmt` | Format `.mnd` files (see [formatting.md](formatting.md)) |
 | `mn eval` | Evaluate one expression in a module context (native `./mn` only) |
@@ -19,6 +19,45 @@ Commands provided by `./mn` (native) and `bun run host/src/cli/menard.ts`
 available only on the native `./mn` driver. The TypeScript host CLI keeps its
 reference interpreter (`mn inter`) as the test oracle and does not implement
 `eval` or `repl`.
+
+## `mn test`
+
+`mn test [paths…]` discovers `*.test.mnd` files and any other `.mnd` file that
+carries `@test` or `@test-native`, compiles them into a cached suite binary,
+and runs each selected case in its own child process. With no path it tests
+the current directory.
+
+```
+usage: mn test [--json] [--verbose] [--show-output] [--quiet] [--clean] [--filter substr] [--list] [--failed] [--seed N] [--shuffle] [--native-only] [--timeout MS] [paths…]
+  --json          Machine-readable results, one JSON object per test
+  --verbose       Print each test name
+  --show-output   Show program stdout/stderr
+  --filter        Only run tests whose name or path contains substr
+  --list          List selected tests without running them
+  --failed        Only rerun tests that failed last time
+  --seed N        Pass N to Test.run-seed() and derive shuffle order
+  --shuffle       Run selected tests in deterministic seed order
+  --native-only   Run only executable @test-native cases
+  --timeout MS    Kill a case after MS milliseconds and report E_TEST_TIMEOUT
+```
+
+| Flag | Effect |
+| --- | --- |
+| `--filter <substr>` | Select cases whose name or path contains `substr`. |
+| `--list` | List selected cases without compiling or running them. |
+| `--failed` | Rerun only failures recorded in `<MENARD_CACHE>/failed-tests`. |
+| `--json` | Emit one JSON object per test on stdout: `name`, `path`, `status` (`passed`, `failed`, or `skipped`), `ms`, `message`, `seed`, and `index`. Compile failures remain the single version-1 diagnostics object in [diagnostics.md](diagnostics.md). |
+| `--seed <N>` | Pass `N` to `Test.run-seed()`; default `0`. |
+| `--shuffle` | Run in deterministic seed-derived order and report the `order` line. |
+| `--native-only` | Run only executable `@test-native` cases. |
+| `--timeout <ms>` | Kill a case that outlives the relative deadline and fail it with `E_TEST_TIMEOUT`. |
+| `--verbose`, `--show-output`, `--quiet`, `--clean` | Print each name, show captured child output, suppress progress, rebuild the cached suite. |
+
+A `@test-native` case is `skipped` in text and JSON by default, never `passed`.
+The default run seed `0` is printed as `seed 0`; failure output prints the seed
+and the failing generated value. Both the native driver and the host-interpreted
+driver honour `--timeout`. See [guide.md Tests](guide.md#tests) and
+[syntax.md §7](syntax.md#7-test-annotations).
 
 ## `mn fmt`
 

@@ -70,6 +70,10 @@ is a non-goal:
 - **Evaluation** — `mn eval` evaluates one expression in a module context and
   `mn repl` is a Menard-driven interactive mode over the same evaluator; both
   reuse the compiler front end and need no TypeScript interpreter.
+- **Test runner ergonomics** — `mn test` discovers `@test` and `@test-native`
+  cases and supports `--filter`, `--list`, `--failed`, `--json`, `--seed`,
+  `--shuffle`, `--native-only`, and `--timeout`; seeded generative tests use
+  pure-Menard `std/random` (LIB-13).
 - **Foreign FFI at a named boundary** — non-`mn_*` `extern` declarations live
   only in modules under `/ffi/` (for example OpenSSL wrappers and the SQLite
   proving ground), and ambient `mn_*` calls live only in the seam modules
@@ -95,9 +99,11 @@ language is better for having declined:
   (§2.16).
 - **`self-hosting the runtime`** and **a second compiler** in any other language
   (§3.5).
-- **Shell-string command execution, `fork`, signal handling, child timeouts,
-  per-spawn environment or working directory, and streaming child I/O** (§2.15).
-  Process execution is argv-vector only.
+- **Shell-string command execution, `fork`, signal handling, child timeouts on
+  the public process API, per-spawn environment or working directory, and
+  streaming child I/O** (§2.15). Process execution is argv-vector only; the test
+  runner's own per-case deadline is part of the harness, not a general
+  process-control surface.
 - **A general FFI beyond the seam modules and `/ffi/`** — the closed list above
   is the whole foreign boundary.
 
@@ -1464,11 +1470,11 @@ close operations are inert.
 | `std/time` | `@stable` | clock and Menard calendar helpers (§2.15 host-seam wrapper) |
 | `std/path` | `@stable` | POSIX-only path and URL-shaped string helpers (Menard); Windows paths are out of scope |
 | `std/json` | `@stable` | JSON types (`Json`, `JsonPos`, `JsonError`); `encode(v)` and `encode-pretty(v)` return `Result Str JsonError` with sorted keys, canonical finite `Float.to-str` text (§2.13), and `UnsupportedFloat` for `nan`/`inf`/`-inf`; `decode(s)` returns `Result Json JsonError` with errors carrying `JsonPos` offset/line/column, and `error-message` names the expected token or number grammar (Menard) |
-| `std/proc` | `@stable` | argv process spawning and exit-status helpers (§2.15 host-seam wrapper) |
+| `std/proc` | `@stable` | argv process spawning, timed capture and exit-status helpers (§2.15 host-seam wrapper) |
 | `std/sys` | `@stable` | environment and process helpers (§2.15 host-seam wrapper) |
 | `std/console` | `@stable` | `tty-color`, `paint` |
 | `std/cli` | `@stable` | flag and positional parsing over an argument list |
-| `std/test` | `@stable` | discovery, pass/fail counts, the summary line, `TestResult`, `for-all`, and seed helpers `default-seed`, `run-seed`, `derive-seed`, `seed` |
+| `std/test` | `@stable` | discovery, pass/fail counts, the summary line, `TestResult`, `for-all`, seed helpers `default-seed`, `run-seed`, `derive-seed`, `seed`, and the `@test`/`@test-native` runner model (`--filter`, `--list`, `--failed`, `--json`, `--seed`, `--shuffle`, `--native-only`, `--timeout`) |
 | `std/task` | `@experimental` | cooperative `Task`, `Scope`, spawn/join, timers and cancellation |
 | `std/actor` | `@experimental` | bounded `Mailbox`, `Pid`, `Ask`, cast/call and named actors |
 | `std/supervisor` | `@experimental` | OTP-lite child specs, start/stop/restart and restart policy |
@@ -1500,7 +1506,11 @@ showable nor orderable; every draw advances only that handle. SplitMix64 is
 deterministic for an explicit seed and is not for cryptography. `std/test`
 builds seeded generative tests on it: the run seed defaults to `0`, each named
 test derives a seed from the run seed and its name, and `Test.for-all` returns a
-`TestResult` with the first failing value and seed.
+`TestResult` with the first failing value and seed. The runner's `--seed N`
+supplies that run seed (default `0`, printed in the run header); failure output
+prints the seed and the failing generated value, `--shuffle` derives a
+deterministic order from the same seed, and `@test-native` cases report
+`skipped` by default and run only under `--native-only`.
 
 The **Runtime ABI** (`mn_*`) and the **Platform API** (`stdlib/`) are different
 contracts. Programs depend on `std/…`. A small runtime does not imply a small
@@ -1615,6 +1625,10 @@ Consequences, all accepted:
   message. Accepted as a developer-velocity cost.
 - **A reader of Menard knows the entire syntax.** This is the benefit, and it is
   the point.
+- **Test annotations are comments, not syntax extensions.** `; @test`,
+  `; @test-native`, `; @test-import`, and `; @module` are extracted by the
+  `mn test` driver; the reader still sees comments and no user-defined syntax is
+  added.
 
 ### 2.10 Semantics notes
 
@@ -2153,12 +2167,15 @@ importing a seam module, and a CI lint can refuse a misplaced `extern`.
 `std/time` wraps the wall clock (`mn_now_ms`); filesystem metadata such as
 `mtime` stays on `std/fs`. Cooperative task deadlines use a separate monotonic
 clock (`mn_mono_ms`) and `mn_task_wait_until` / `mn_task_sleep_ms` on the
-internal task seam (`std/sched`) — not process-child timeouts (still refused in
-Tier 2). Public timeout wrappers live on `std/task`, `std/actor`, `std/net`, and
-`std/http`. On timeout, mailbox queues and TCP fds stay intact unless a
-documented rule says otherwise (e.g. a failed `connect-timeout` closes the
-socket). The interpreter advances a virtual monotonic clock to the next
-deadline when idle so tests stay deterministic.
+internal task seam (`std/sched`) — not the public process-spawn surface (Tier 2
+still refuses arbitrary child timeouts). The harness seam `spawn-capture-timeout`
+is the single deadline-bearing spawn helper: it kills its own captured child on
+the `mn test --timeout` deadline and returns `SpawnError.TimedOut`, without
+exposing signal control or a timeout variant of `spawn`. Public timeout wrappers
+live on `std/task`, `std/actor`, `std/net`, and `std/http`. On timeout, mailbox
+queues and TCP fds stay intact unless a documented rule says otherwise (e.g. a
+failed `connect-timeout` closes the socket). The interpreter advances a virtual
+monotonic clock to the next deadline when idle so tests stay deterministic.
 
 One thing is given up, and it should be stated plainly: one-glyph greppability
 for "can touch the outside world". The replacement is a grep for `extern`, or
@@ -2218,12 +2235,16 @@ remove(path: Str) -> Result Unit IoError
 rename(from: Str, to: Str) -> Result Unit IoError
 ```
 
-**Tier 1½ — process spawning.** Two functions, specified in the next
+**Tier 1½ — process spawning.** The argv functions specified in the next
 subsection.
 
-**Tier 2 — outside the surface.** Streaming *child* I/O, child timeouts,
-`kill`, signal handling, per-spawn working directory or environment, OS
-threads, a general `chdir!`. And two things refused **permanently**, not
+**Tier 2 — outside the surface.** Streaming *child* I/O, arbitrary child
+timeouts, `kill`, signal handling, per-spawn working directory or environment,
+OS threads, a general `chdir!`. The one deadline-bearing helper,
+`spawn-capture-timeout`, exists only for the `mn test` harness: it kills its own
+captured child on a relative millisecond deadline and returns
+`SpawnError.TimedOut`; there is no public `kill`, no signal control, and no
+timeout variant of `spawn`. Two things are refused **permanently**, not
 deferred:
 
 - **Shell-string execution** (`system`-style, "run this string"). Never.
@@ -2302,6 +2323,7 @@ exec-ing is an argument against the **string** form.
 ; std/proc
 spawn(argv: List Str) -> Result SpawnStatus SpawnError
 spawn-capture(argv: List Str, stdin: Str) -> Result SpawnOutput SpawnError
+spawn-capture-timeout(argv: List Str, stdin: Str, timeout: Int) -> Result SpawnOutput SpawnError
 
 type SpawnStatus =
   | Exited(Int)       ; the child's own exit code, 0..255 on POSIX
@@ -2319,14 +2341,17 @@ type SpawnError =
   | Permission
   | InvalidArgument
   | TooManyArguments
+  | TimedOut
   | Unsupported
 ```
 
-Two forms, and that is the whole surface: one that lets the child use our stdio,
-one that pipes it and feeds it a `Str` on stdin. Everything a build needs is
-here; everything else is refused (§1.3). Note that `NotFound` and `Permission` are
-nullary, so they are static singletons (§2.2.1) — the child's failure path
-allocates nothing.
+The forms above are the whole surface: one lets the child use our stdio, one
+pipes it and feeds it a `Str` on stdin, and the harness-only deadline variant
+kills its captured child and returns `TimedOut` after a relative millisecond
+deadline (a non-positive timeout means no deadline). Everything a build or the
+test harness needs is here; everything else is refused (§1.3). Note that
+`NotFound` and `Permission` are nullary, so they are static singletons (§2.2.1)
+— the child's failure path allocates nothing.
 
 Ten rules, each of which must hold identically in the C runtime and in the
 interpreter. The first six are the ones that make two implementations agree; the
@@ -2376,12 +2401,15 @@ rest are the ones that keep this from becoming a process-control library.
    precisely "a fresh image with a fresh heap" — covers the use case. The
    interpreter cannot usefully fork either, so this rule also happens to be what
    lets the two implementations agree on what a child *is*.
-8. **No signals, no timeouts, no streaming.** `Signalled` is *reported* and that
-   is all: the parent installs no handlers, forwards nothing, and kills nothing.
-   `spawn-capture` takes stdin as a whole `Str` up front. A hung child hangs the
-   build; child timeouts and signal handling are refused (§1.3). Refusing these
-   is also what keeps this surface from growing into a process-control library —
-   each one is a plausible-sounding addition that does not serve a compiler.
+8. **No signals, no general timeout, no streaming.** `Signalled` is *reported*
+   and that is all: the parent installs no handlers and forwards nothing.
+   `spawn-capture` takes stdin as a whole `Str` up front. The harness-only
+   `spawn-capture-timeout` adds one narrow deadline that kills its own captured
+   child and reports `TimedOut`; it is not a general process-control surface. A
+   hung child still hangs the build; arbitrary child timeouts and signal handling
+   are refused (§1.3). Refusing these is also what keeps this surface from
+   growing into a process-control library — each one is a plausible-sounding
+   addition that does not serve a compiler.
 9. **Errors are a closed Menard variant, never `errno` and never a message.**
    Same discipline as `IoError` below, and for the same reason: the *Menard*
    taxonomy is the contract, and a locale-dependent `strerror` must never reach a
@@ -2952,7 +2980,8 @@ These are mandatory for every emission, and each maps to an obligation in §2.11
 | **`dump`** | output captured on **fd 2** and asserted on **structurally**, never byte-compared; a cyclic `Ref` graph must terminate via the depth cap; a closure's dumped environment shows captured values (§2.16) |
 | **Canonical text** | one fixture per entry of the §2.13 table, byte-compared |
 | **Buffers** | append after `Buf.to-str` leaves the earlier `Str` **unchanged** (copy-on-write); `Buf.take-str!` then reuse; growth across many appends; `Buf.clear!` then reuse |
-| **Process spawning** | a **stub child** (§3.10) that echoes its `argv` and exits with a scripted status: the driver's `argv` construction is asserted **exactly**, the `SpawnStatus` decode is asserted, and every `SpawnError` case has a fixture (missing file, non-executable, a NUL in an argument, empty `argv`). The stub is the *only* child the suite spawns. |
+| **Process spawning** | a **stub child** (§3.10) that echoes its `argv` and exits with a scripted status: the driver's `argv` construction is asserted **exactly**, the `SpawnStatus` decode is asserted, and every `SpawnError` case has a fixture (missing file, non-executable, a NUL in an argument, empty `argv`, deadline expiry). The stub is the *only* child the process-spawning suite spawns; the test runner's per-case children and the compiler toolchain are separate harness processes. |
+| **Test runner** | `mn test` discovers `@test` and `@test-native` cases, isolates each case in a child process, reports `@test-native` as `skipped` in text and JSON unless `--native-only` runs only those, honours `--filter`, `--list`, and `--failed`, emits one JSON object per test, and enforces `--timeout` with `E_TEST_TIMEOUT` in both the native and host-interpreted drivers; `--seed` and `--shuffle` are deterministic, and failure output prints the seed and the failing generated value. |
 | **Driver** | end-to-end: the artifact `mn build` produces is **byte-identical** to the harness's (§1.2 criterion 3), and `rename` atomicity is tested by killing a build mid-flight and checking no artifact appeared |
 | Collector | stress mode: collect on *every* allocation; heap-verify mode |
 | **Host seam** | golden fixtures over a **virtual filesystem**, so the corpus is hermetic; `IoError` case mapping tested per failure mode |
@@ -3427,7 +3456,7 @@ These are the invariants the implementation watches. Each row is a way the repre
 | **`spawn` silently gets a `PATH` search**, or the toolchain is "whatever is on `PATH`" | Medium | The build depends on ambient state that no Menard source mentions; "which `clang` did I get?" | §2.15 rule 2: no implicit lookup; `find-on-path` in visible prelude code; `mn --print-toolchain` |
 | **A child inherits fd 1 while fd 1 carries the artifact** | Low | Interleaved garbage in emitted IR — a fixed-point failure with no compiler bug behind it | The driver's streaming path spawns nothing; §3.6 row |
 | **`fork` sneaks in** for a "simpler" spawn | Low | Copies the heap, the shadow stack and allocator state; a class of intermittent corruption in the child | §2.15 rule 7: `posix_spawn` only, stated as permanent |
-| **A hung child hangs `make bootstrap`** with no diagnosis | Medium | A build that never finishes, attributed to the compiler | Rule 8: no timeouts, stated as a known limitation; the driver prints its argv first, so the culprit is visible |
+| **A hung child hangs `make bootstrap`** with no diagnosis | Medium | A build that never finishes, attributed to the compiler | Rule 8: arbitrary child timeouts remain refused; `mn test --timeout` uses the narrow `spawn-capture-timeout` harness seam to kill a hung test case with `E_TEST_TIMEOUT`, while the driver prints its argv first so a build culprit is visible |
 | **The non-hermetic spawn tier spreads** into corpus tests | Medium | The hermetic-corpus claim quietly stops being true | Rule 10: spawning disabled by default in the interpreter, returning `(Unsupported)`; the `proc/` tier is named and fenced |
 | **`SpawnError`/status handling drifts between the interpreter and the runtime** | Medium | The driver behaves differently under the oracle than under the compiled binary — the one thing the oracle exists to prevent | Closed Menard variants, no `errno`, no messages; per-case fixtures over the stub child (§3.7); §3.9 host note |
 | **An absolute path reaches the IR** via `source_filename` once a driver handles paths (§3.4) | Medium | A fixed-point failure caused by a path-normalising helper called "for tidiness" | §2.11.I names it; §3.6 row; the gate supplies identical paths to stage0 and stage1 |
@@ -3669,8 +3698,11 @@ in two well-understood places.
       list, and no `PATH` lookup is implicit.
       Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control or chdir`;
       `tests/proc/spawn.test.ts::spawn stub-child exit status`.
-- [x] **No `fork`, no signals, no child timeouts, no `chdir!`.** `SpawnStatus`
-      keeps normal exit and signal death apart in the primitive.
+- [x] **No `fork`, no signals, no arbitrary child timeouts, no `chdir!`.**
+      `SpawnStatus` keeps normal exit and signal death apart in the primitive.
+      The only deadline-bearing helper is the harness seam
+      `spawn-capture-timeout`, which kills its own captured child and returns
+      `SpawnError.TimedOut`.
       Proof: `tests/docs/spec-conformance.test.ts::process seam executes argv only, with no shell, fork, signal control or chdir`.
 - [x] **Hermetic programs do not spawn.** A test that sets `spawnEnabled: true`
       lives under `tests/proc/`. The driver's clang triple probe may start

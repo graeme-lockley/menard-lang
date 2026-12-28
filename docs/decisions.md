@@ -39,7 +39,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
 | types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
-| tooling | [2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)](#d-2026-12-27-tool-13) |
+| tooling | [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
 | docs | [2026-12-27 — DOC-02: conformance map and measured sizing](#d-2026-12-27-doc-02) |
@@ -98,6 +98,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### tooling
 
+- [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06)
 - [2026-12-27 — `mn eval` and the Menard-native REPL (TOOL-13)](#d-2026-12-27-tool-13)
 - [2026-12-27 — Stable merge sort for `List` and the static pool (LIB-04)](#d-2026-12-27-lib-04)
 - [2026-09-25 — Compiler product is LLVM bitcode (ADR 40)](#d-2026-09-25-llvm-bitcode)
@@ -863,6 +864,93 @@ printers, and the ABI for no value-representation change.
 - No new diagnostic code, runtime ABI symbol, or bitcode change.
 - Spec §0, §2.3, §2.8.4, §3.3, the guide's “Polymorphism” section, and syntax
   §2.1 state the rule; tests in `tests/docs/local-poly.test.ts` pin it.
+
+---
+
+<a id="d-2026-12-28-tool-06" name="d-2026-12-28-tool-06"></a>
+
+## 2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)
+
+**Status:** current
+
+### The decision
+
+`mn test` runs each selected case in its own child process and accepts a
+complete selection/reporting surface: `--filter <substr>` matches a case name
+or path, `--list` prints selected cases without compiling or running their
+bodies, `--failed` reruns only failures recorded under the cache root as
+`failed-tests/<display>|<name>`, `--json` writes one JSON object per test
+(`index`, `message`, `ms`, `name`, `path`, `seed`, `status`), `--seed N` passes
+`N` to `Test.run-seed()` (default `0`, printed as `seed 0`), `--shuffle` orders
+cases deterministically from the same seed and prints the `order` line,
+`--native-only` runs only executable `@test-native` cases, and `--timeout MS`
+gives each case a relative millisecond deadline. Status is one of `passed`,
+`failed`, or `skipped`; a `@test-native` case is `skipped` in text and JSON by
+default and is never reported as `passed`. The fake `@test true` placeholders
+in `stdlib/net.mnd` and `stdlib/http.mnd` became real tests or `@test-native`
+cases, and the `supervise` placeholder in `stdlib/supervisor.mnd` became a real
+cancellation doctest.
+
+Seeded generative failures print the run seed and the failing generated value;
+`--seed` reaches `Test.run-seed()` through the suite binary's `arg(0)`.
+`--timeout` is implemented once as the process-seam helper
+`spawn-capture-timeout(argv, stdin, timeout)` (`mn_spawn_capture_timeout`),
+returning `Err(TimedOut)` after killing its own captured child; a non-positive
+timeout means no deadline. Both the native driver and the host-interpreted
+driver honour it, and expiry fails the case with `E_TEST_TIMEOUT` (`timed out
+after <ms>ms`) and a non-zero exit.
+
+Compile diagnostics under `mn test --json` remain the single schema-v1
+`{ "version": 1, "diagnostics": [ ... ] }` object described in
+[diagnostics.md](diagnostics.md), because a compile failure happens before any
+case runs and the version-1 contract is one object on stdout. Once the suite
+compiles, `--json` instead emits one JSON object per test per line; the two
+shapes never mix. The per-test shape is documented in
+[guide.md](guide.md#tests), [tooling.md](tooling.md#mn-test) and
+[diagnostics.md](diagnostics.md).
+
+### Why
+
+Filters, listing, JSON lines, failure memory, deterministic seeds and
+native-only cases make the colocated suite usable from CI and from an editor
+without changing the language or adding a general process-control API. The
+timeout seam is deliberately one narrow helper rather than a public `kill`,
+signal handler, or timeout variant of `spawn`; the rest of the process API stays
+argv-vector only and shell-free. The default seed is fixed and printed so a
+failure is reproducible; the shuffle order is derived from the same seed and
+reported so two runs can be compared exactly.
+
+### Rejected
+
+- A second public process-control surface (`kill`, signal handling, `spawn`
+  timeout): the harness needs only a deadline on its own captured child, and
+  §1.3 still refuses general child timeouts.
+- A JSON array wrapper around per-test objects: streaming one object per line
+  lets the runner report each case as it finishes and keeps the shape small,
+  while compile diagnostics keep their existing one-object schema.
+- Storing `--failed` state in the repository: the cache root keeps test
+  failure bookkeeping out of the working tree.
+- Treating `@test-native` as silently ignored: skipping must be visible in text
+  and JSON so a native-only case can never look like a pass under the
+  interpreter.
+
+### Consequences
+
+- `--filter`, `--list`, `--failed`, `--json`, `--seed`, `--shuffle`,
+  `--native-only`, and `--timeout` exist in `src/mn.mnd`/`src/test/run.mnd`;
+  `src/test/doctest.mnd` extracts `@test-native`; `stdlib/proc.mnd` and the
+  process seam gain `spawn-capture-timeout` and `SpawnError.TimedOut`.
+- `docs/guide.md#tests`, `docs/stdlib.md` (Test and Proc),
+  `docs/syntax.md#7-test-annotations`, `docs/tooling.md#mn-test`,
+  `docs/diagnostics.md`, `docs/errors.md`, `docs/menard-spec.md` (§1.3, §2.8.3,
+  §2.9, §2.15, §3.7, §6, §8) and `docs/runtime-abi.md` document the flags,
+  skipped native cases, seed defaults/shuffle, and the timeout seam.
+- Proof lives in `tests/unit/cli/test-runner.test.ts` (each flag, exit codes,
+  failing test, skipped native test, JSON shape, timeout in both drivers, seed
+  and shuffle order) and `tests/phase2/random-runner.test.ts` (seed reaches
+  `Test.run-seed()` and failures name the seed and failing value).
+- `make native-test` and the CI bootstrap job pass the new flags; the existing
+  argv-only spawning guarantees remain intact.
 
 ---
 

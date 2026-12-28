@@ -22,10 +22,9 @@ the header, snippet, and notes only (byte-compatible with earlier fixtures).
 
 ## JSON form (`--json`)
 
-`mn check --json`, `mn build --json`, `mn test --json` (compile / assertion
-diagnostics), and the compile phase of `mn run --json` write **one JSON
-object** to **stdout**. No human diagnostic text is mixed in.
-A successful check writes an empty list:
+`mn check --json`, `mn build --json`, `mn test --json` (compile failures), and
+the compile phase of `mn run --json` write **one JSON object** to **stdout**.
+No human diagnostic text is mixed in. A successful check writes an empty list:
 
 ```json
 { "version": 1, "diagnostics": [] }
@@ -66,6 +65,19 @@ Example (compile error):
   ]
 }
 ```
+
+### Test results (`mn test --json`)
+
+When `mn test` compiles and runs cases, `--json` writes **one JSON object per
+test per line** (JSON Lines) to stdout instead of the single diagnostics
+object: `name`, `path`, `status` (`passed`, `failed`, or `skipped`), `ms`,
+`message`, `seed`, and `index`. A skipped case carries `native only` (or
+`native only marker` for a bare `@test-native`) or `listed` under `--list`. A
+compile failure happens before any case runs and keeps the single schema-v1
+`{ "version": 1, "diagnostics": [ ... ] }` object above; the per-test lines
+never mix with a compile diagnostic object. Assertion failures still emit
+`E_TEST` / `E_TEST_TIMEOUT` diagnostics on stderr in text mode, while `--json`
+keeps stderr empty and records the message in the case object.
 
 ### Runtime panic (`mn run --json`)
 
