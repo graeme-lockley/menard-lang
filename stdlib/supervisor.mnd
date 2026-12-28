@@ -84,7 +84,20 @@ let watch-one[a](spec: ChildSpec a) -> Unit =
 ; One-for-one: spawn a watcher per child under a scope; park until cancel.
 ; Scaffolding — prefer start-children / stop-children when you need explicit
 ; lifecycle; this loop does not yet surface child exit reasons to callers.
-; @test true
+; @test {
+;   let t =
+;     Task.spawn(
+;       fn () {
+;         supervise([])
+;         0
+;       }
+;     )
+;   Task.yield()
+;   Task.cancel(t)
+;   match (Task.join(t))
+;     | Err(_) -> true
+;     | Ok(_) -> false
+; } => true
 pub let supervise[a](children: List (ChildSpec a)) -> Unit =
   Task.scope(
     fn (scope) {
