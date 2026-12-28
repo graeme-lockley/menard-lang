@@ -768,6 +768,11 @@ a body that neither replies nor exits can leave a caller waiting.
 `import std/supervisor as Supervisor`
 
 OTP-lite helpers (Build F). See [build-f-network.md](design/builds/f-network.md).
+`ChildSpec` pairs a zero-argument `start` thunk with a `Restart` policy;
+`Strategy` currently has the single constructor `OneForOne`. `should-restart`
+is permanent-always, transient-after-cancel, temporary-never. `supervise` is
+one-for-one watcher scaffolding that does not yet surface child exit reasons;
+prefer `start-children` / `stop-children` for explicit lifecycle.
 
 | Name | |
 | --- | --- |
@@ -914,6 +919,17 @@ failing generated value. See [guide.md Tests](guide.md#tests) for the full flag
 list. The module imports `std/random` for the pure-Menard PRNG; see the
 [Random section](#random). Generative tests use that PRNG and are **not for
 cryptography**.
+
+## Test-generative
+
+`Test.for-all` runs a seeded property over values from a generator and returns a
+`TestResult`. The call form is `for-all(seed, iterations, gen, prop)`; see
+[Generative tests](#generative-tests) under [Test](#test) for the seed helpers,
+failure message, and non-cryptographic PRNG note.
+
+| Function | |
+| --- | --- |
+| `for-all[a](base: Int, iterations: Int, gen: (Random) -> a, prop: (a) -> Bool) -> TestResult` | Run `prop` over values from `gen` using a fresh `Random.seed(seed)` for `iterations` draws, stopping at the first failure. Returns `TestResult`. |
 
 ## Sched
 
