@@ -11,6 +11,7 @@ import std/string as String
 import std/sys
 import "../../src/doc/model.mnd"
 import "../../src/doc/serve.mnd"
+import "../../src/doc/static.mnd"
 
 let method-of-name(name: Str) -> Http.Method =
   if (name == "GET") -> Http.GET | if (name == "HEAD") -> Http.HEAD | if (name == "POST") -> Http.POST | if (name == "PUT") -> Http.PUT | if (name == "DELETE") -> Http.DELETE | if (name == "OPTIONS") -> Http.OPTIONS | Http.OtherMethod(name)

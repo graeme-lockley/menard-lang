@@ -1,0 +1,24 @@
+; Test probe: write a static documentation site and report the file count.
+import std/io
+import std/json as Json
+import std/map as Map
+import std/sys
+import "../../src/doc/static.mnd"
+
+let print-json(j: Json.Json) -> Int =
+  match (Json.encode(j))
+    | Ok(text) ->
+      {
+        let _ = write(stdout, text)
+        let _ = write(stdout, "\n")
+        0
+      }
+    | Err(_) -> 1
+
+let main() -> Int {
+  let base = arg(0)
+  let out = arg(1)
+  match (write-static(base, out))
+    | Ok(count) -> print-json(Json.JsonObject(Map.from-list([("ok", Json.JsonBool(true)), ("count", Json.JsonInt(count))])))
+    | Err(msg) -> print-json(Json.JsonObject(Map.from-list([("ok", Json.JsonBool(false)), ("error", Json.JsonStr(msg))])))
+}
