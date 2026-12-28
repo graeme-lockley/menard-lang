@@ -1,0 +1,29 @@
+; Test probe: run the documentation check over a tree and print JSON.
+import std/io
+import std/json as Json
+import std/list
+import std/map as Map
+import std/sys
+import "../../src/doc/check.mnd"
+
+let str-list-json(xs: List Str, acc: List (Json.Json)) -> List (Json.Json) =
+  match (xs)
+    | [] -> reverse(acc)
+    | h :: t -> str-list-json(t, Json.JsonStr(h) :: acc)
+
+let print-json(j: Json.Json) -> Int =
+  match (Json.encode(j))
+    | Ok(text) ->
+      {
+        let _ = write(stdout, text)
+        let _ = write(stdout, "\n")
+        0
+      }
+    | Err(_) -> 1
+
+let main() -> Int {
+  let base = arg(0)
+  let doc-rel = arg(1)
+  let result = check-tree(base, doc-rel)
+  print-json(Json.JsonObject(Map.from-list([("ok", Json.JsonBool(result.ok)), ("checked", Json.JsonInt(result.checked)), ("errors", Json.JsonArray(str-list-json(result.errors, [])))])))
+}

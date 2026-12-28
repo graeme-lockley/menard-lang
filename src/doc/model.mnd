@@ -578,7 +578,9 @@ let parsed-decl-of-scan(d: DeclScan) -> ParsedDecl =
       {
         let inner = without-pub(form)
         let kind = kind-name(d.kind)
-        let sig = signature-of-form(inner, kind)
+        let raw-sig = signature-of-form(inner, kind)
+        let sig =
+          if (raw-sig == "" || raw-sig == "let" || raw-sig == "runtime") -> d.signature | raw-sig
         let refs = form-refs(inner, kind)
         ParsedDecl(d.name, kind, sig, refs)
       }

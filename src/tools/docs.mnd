@@ -91,6 +91,10 @@ let code-spans(s: Str, i: Int, n: Int, acc: List Str) -> List Str {
   }
 }
 
+; Every inline code span in s, in source order.
+pub let code-spans-of(s: Str) -> List Str =
+  code-spans(s, 0, String.length(s), [])
+
 let min-index(a: Int, b: Int) -> Int =
   if (a < 0) -> b | if (b < 0) -> a | if (a < b) -> a | b
 
@@ -105,10 +109,10 @@ let is-fn-sig(s: Str) -> Bool {
   }
 }
 
-let is-sig-like(s: Str) -> Bool =
+pub let is-sig-like(s: Str) -> Bool =
   if (String.starts-with("record ", s)) -> String.contains("{", s) && String.contains(": ", s) | if (String.starts-with("type ", s)) -> String.contains(" = ", s) | if (String.starts-with("alias ", s)) -> String.contains(" = ", s) | is-fn-sig(s)
 
-let sig-name(sig: Str) -> Str {
+pub let sig-name(sig: Str) -> Str {
   let body =
     if (String.starts-with("record ", sig)) -> String.slice(7, String.length(sig) - 7, sig) | if (String.starts-with("type ", sig)) -> String.slice(5, String.length(sig) - 5, sig) | if (String.starts-with("alias ", sig)) -> String.slice(6, String.length(sig) - 6, sig) | sig
   take-sym(body, 0, String.length(body))
@@ -121,7 +125,7 @@ let signature-spans(spans: List Str, acc: List Str) -> List Str =
       if (is-sig-like(s)) -> signature-spans(rest, add-unique-str(acc, s)) | signature-spans(rest, acc)
 
 ; Module `std/foo` lives under `## Foo`, with explicit multi-module headings.
-let heading-of(module: Str) -> Str =
+pub let heading-of(module: Str) -> Str =
   if (module == "std/string-buffer") -> "StringBuffer" |
   if (module == "std/http") -> "Http / Rest" |
   if (module == "std/rest") -> "Http / Rest" |

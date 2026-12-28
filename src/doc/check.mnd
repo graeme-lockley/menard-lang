@@ -1,0 +1,200 @@
+; Documentation completeness check for `mn doc --check`.
+;
+; Reuses the shared scanner/model (`src/doc/model.mnd` + `src/doc/scan.mnd`)
+; and the catalogue helpers in `src/tools/docs.mnd`, so the check, the rendered
+; pages and `docs/stdlib.md` cannot disagree about a doc comment or signature.
+; It checks `stdlib/` plus the current project (excluding the repository's
+; compiler `src/` and sample `examples/` trees when run at the repo root).
+import std/fs
+import std/io
+import std/list
+import std/path as Path
+import std/string as String
+import "./model.mnd"
+import "./scan.mnd"
+import "../tools/docs.mnd"
+
+; Result of a documentation completeness check: whether it passed, how many
+; public declarations were checked, and the formatted `error:` lines.
+pub record CheckResult {
+  ok: Bool
+  checked: Int
+  errors: List Str
+}
+
+record DocRow {
+  heading: Str
+  line: Int
+  span: Str
+}
+
+record LiveDecl {
+  module: Str
+  name: Str
+  kind: Str
+  sig: Str
+  path: Str
+  line: Int
+}
+
+record CheckState {
+  checked: Int
+  errors: List Str
+  live: List LiveDecl
+}
+
+let error-line(path: Str, line: Int, msg: Str) -> Str =
+  String.concat("error: ", path, ":", String.from-int(line), ": ", msg)
+
+let is-repo-base(base: Str) -> Bool =
+  exists(Path.join("src/mn.mnd", base)) && exists(Path.join("stdlib/fs.mnd", base))
+
+let load-doc-text(base: Str, doc-rel: Str) -> Result Str Str =
+  match (read-file(Path.join(doc-rel, base)))
+    | Ok(text) -> Ok(text)
+    | Err(_) -> Err("cannot read")
+
+let line-rows(spans: List Str, heading: Str, line-no: Int, acc: List DocRow) -> List DocRow =
+  match (spans)
+    | [] -> acc
+    | s :: rest -> line-rows(rest, heading, line-no, DocRow(heading, line-no, s) :: acc)
+
+let scan-doc-lines(lines: List Str, line-no: Int, heading: Str, acc: List DocRow) -> List DocRow =
+  match (lines)
+    | [] -> acc
+    | line :: rest ->
+      if (String.starts-with("## ", line)) -> scan-doc-lines(rest, line-no + 1, String.trim(String.drop(3, line)), acc) | if (heading == "") -> scan-doc-lines(rest, line-no + 1, heading, acc) | scan-doc-lines(rest, line-no + 1, heading, line-rows(code-spans-of(line), heading, line-no, acc))
+
+let rows-of-doc(text: Str) -> List DocRow =
+  reverse(scan-doc-lines(split-keep(text, 0, 0, String.length(text), []), 1, "", []))
+
+let rows-for-heading(rows: List DocRow, heading: Str, acc: List DocRow) -> List DocRow =
+  match (rows)
+    | [] -> reverse(acc)
+    | row :: rest ->
+      if (row.heading == heading) -> rows-for-heading(rest, heading, row :: acc) | rows-for-heading(rest, heading, acc)
+
+let has-row-sig(rows: List DocRow, sig: Str) -> Bool =
+  match (rows)
+    | [] -> false
+    | row :: rest -> row.span == sig || has-row-sig(rest, sig)
+
+let find-row-by-name(rows: List DocRow, name: Str) -> Maybe DocRow =
+  match (rows)
+    | [] -> None
+    | row :: rest ->
+      {
+        let match-name = sig-name(row.span) == name && is-sig-like(row.span)
+        if (match-name) -> Some(row) | find-row-by-name(rest, name)
+      }
+
+let push-error(st: CheckState, message: Str) -> CheckState =
+  CheckState(st.checked, message :: st.errors, st.live)
+
+let check-catalog-decl(m: ModuleDoc, d: DocDecl, rows: List DocRow, doc-display: Str, st: CheckState) -> CheckState {
+  let heading = heading-of(m.module)
+  let sec = rows-for-heading(rows, heading, [])
+  if (has-row-sig(sec, d.signature)) -> st |
+  match (find-row-by-name(sec, d.name))
+    | Some(row) -> push-error(st, error-line(m.path, d.line, String.concat("signature drift for pub ", d.kind, " ", d.name, ": documented `", row.span, "` at ", doc-display, ":", String.from-int(row.line), ", live `", d.signature, "`")))
+    | None -> push-error(st, error-line(m.path, d.line, String.concat("missing docs/stdlib.md row for pub ", d.kind, " ", d.name)))
+}
+
+let check-decl(m: ModuleDoc, d: DocDecl, rows: List DocRow, doc-display: Str, has-doc: Bool, is-stdlib: Bool, st: CheckState) -> CheckState {
+  let counted = CheckState(st.checked + 1, st.errors, st.live)
+  let after-doc =
+    if (d.docs == [] || d.summary == "") -> push-error(counted, error-line(m.path, d.line, String.concat("missing doc comment for pub ", d.kind, " ", d.name))) | counted
+  let after-test =
+    if ((d.kind == "let" || d.kind == "runtime") && d.tests == []) -> push-error(after-doc, error-line(m.path, d.line, String.concat("missing @test for pub ", d.kind, " ", d.name))) | after-doc
+  if (is-stdlib) ->
+    {
+      let live = LiveDecl(m.module, d.name, d.kind, d.signature, m.path, d.line)
+      let with-live = CheckState(after-test.checked, after-test.errors, live :: after-test.live)
+      if (has-doc) -> check-catalog-decl(m, d, rows, doc-display, with-live) | with-live
+    } | after-test
+}
+
+let check-decls(ds: List DocDecl, m: ModuleDoc, rows: List DocRow, doc-display: Str, has-doc: Bool, is-stdlib: Bool, st: CheckState) -> CheckState =
+  match (ds)
+    | [] -> st
+    | d :: rest ->
+      {
+        let next = check-decl(m, d, rows, doc-display, has-doc, is-stdlib, st)
+        check-decls(rest, m, rows, doc-display, has-doc, is-stdlib, next)
+      }
+
+let check-module(m: ModuleDoc, rows: List DocRow, doc-display: Str, repo: Bool, has-doc: Bool, st: CheckState) -> CheckState {
+  let skip = repo && (String.starts-with("src/", m.path) || String.starts-with("examples/", m.path))
+  if (skip) -> st | check-decls(m.decls, m, rows, doc-display, has-doc, m.root == "stdlib", st)
+}
+
+let check-modules(ms: List ModuleDoc, rows: List DocRow, doc-display: Str, repo: Bool, has-doc: Bool, st: CheckState) -> CheckState =
+  match (ms)
+    | [] -> st
+    | m :: rest ->
+      {
+        let next = check-module(m, rows, doc-display, repo, has-doc, st)
+        check-modules(rest, rows, doc-display, repo, has-doc, next)
+      }
+
+let heading-has-live(heading: Str, live: List LiveDecl) -> Bool =
+  match (live)
+    | [] -> false
+    | d :: rest -> heading-of(d.module) == heading || heading-has-live(heading, rest)
+
+let has-live-sig(heading: Str, sig: Str, live: List LiveDecl) -> Bool =
+  match (live)
+    | [] -> false
+    | d :: rest -> heading-of(d.module) == heading && d.sig == sig || has-live-sig(heading, sig, rest)
+
+let claimed-by-live(heading: Str, sig: Str, live: List LiveDecl) -> Bool =
+  match (live)
+    | [] -> false
+    | d :: rest -> heading-of(d.module) == heading && sig-name(sig) == d.name && d.sig != sig || claimed-by-live(heading, sig, rest)
+
+let check-stale-row(row: DocRow, live: List LiveDecl, doc-display: Str, st: CheckState) -> CheckState {
+  let sig-like = is-sig-like(row.span)
+  if (not(sig-like)) -> st | if (not(heading-has-live(row.heading, live))) -> st | if (has-live-sig(row.heading, row.span, live)) -> st | if (claimed-by-live(row.heading, row.span, live)) -> st | push-error(st, error-line(doc-display, row.line, String.concat("stale signature in docs/stdlib.md for ", row.heading, ": ", row.span)))
+}
+
+let check-stale-rows(rows: List DocRow, live: List LiveDecl, doc-display: Str, st: CheckState) -> CheckState =
+  match (rows)
+    | [] -> st
+    | row :: rest ->
+      {
+        let next = check-stale-row(row, live, doc-display, st)
+        check-stale-rows(rest, live, doc-display, next)
+      }
+
+let has-stdlib-live(live: List LiveDecl) -> Bool =
+  match (live)
+    | [] -> false
+    | _ :: _ -> true
+
+; Check `stdlib/` plus the current project under base, validating `stdlib/`
+; declarations against doc-rel (normally `docs/stdlib.md`). Pure: reads only
+; those files and never starts a server or writes anything.
+pub let check-tree(base: Str, doc-rel: Str) -> CheckResult {
+  let model = load-model(base)
+  let repo = is-repo-base(base)
+  let doc-display =
+    if (Path.is-absolute(doc-rel)) -> Path.basename(doc-rel) | doc-rel
+  let doc-result = load-doc-text(base, doc-rel)
+  let has-doc =
+    match (doc-result)
+      | Ok(_) -> true
+      | Err(_) -> false
+  let rows =
+    match (doc-result)
+      | Ok(text) -> rows-of-doc(text)
+      | Err(_) -> []
+  let checked-st = check-modules(model.modules, rows, doc-display, repo, has-doc, CheckState(0, [], []))
+  let live = reverse(checked-st.live)
+  let with-stale = check-stale-rows(rows, live, doc-display, checked-st)
+  let doc-errors =
+    if (has-doc || not(has-stdlib-live(live))) -> [] | [error-line(doc-display, 1, String.concat("cannot read ", doc-display))]
+  let all-rev =
+    if (doc-errors == []) -> with-stale.errors | append(doc-errors, with-stale.errors)
+  let errors = reverse(all-rev)
+  CheckResult(errors == [], checked-st.checked, errors)
+}

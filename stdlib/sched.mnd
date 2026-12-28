@@ -116,6 +116,7 @@ pub let wait-new() -> Int =
 pub let wait(cell: Int) -> Result Unit Unit =
   mn_task_wait(cell)
 
+; Errors waiting on a scheduler cell: cancellation or timeout.
 pub type WaitError =
   | WaitCancelled
   | WaitTimeout

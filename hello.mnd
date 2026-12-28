@@ -1,9 +1,10 @@
 ; Hello, world
-
 import "./fred.mnd"
 
 println("Hello, world!")
 
+; Add one to n.
+; @test adder(1) => 2
 pub let adder(n: Int) -> Int =
   n + 1
 

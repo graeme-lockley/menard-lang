@@ -9,12 +9,14 @@ pub type SpawnStatus =
   | Exited(Int)
   | Signalled(Int)
 
+; The result of running a child process.
 pub record SpawnOutput {
   status: SpawnStatus
   stdout: Str
   stderr: Str
 }
 
+; Errors spawning a process or waiting for it.
 pub type SpawnError =
   | NotFound
   | NotExecutable

@@ -9,6 +9,7 @@ pub import std/task (Cancelled)
 
 import std/list as List
 
+; Errors returned by actor calls: cancelled, dead or timed out.
 pub type ActorError =
   | ActorCancelled
   | ActorDead
@@ -22,6 +23,7 @@ pub type ActorError =
 pub let default-capacity() -> Int =
   1024
 
+; A mailbox queue with bounded capacity and space waiters.
 pub record Mailbox[a] {
   front: Ref (List a)
   back: Ref (List a)
@@ -371,6 +373,7 @@ pub let join[a](pid: Pid a) -> Result Unit Cancelled =
 pub let id[a](pid: Pid a) -> Int =
   pid-task-id(pid)
 
+; A typed call request carrying its reply mailbox.
 pub type Ask[req, res] =
   | Ask(req, Mailbox (Result res ActorError))
 

@@ -659,13 +659,13 @@ Pure Menard; path is last for pipes.
 
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
-| `JsonPos` | `JsonPos(offset, line, column)`: 0-based byte offset, 1-based byte line and column. | `record JsonPos { offset: Int, line: Int, column: Int }` |  |
+| `JsonPos` | `JsonPos(offset, line, column)`: 0-based byte offset, 1-based byte line and column. | `record JsonPos { offset: Int, line: Int, column: Int }` | A JSON source position: 0-based byte offset, 1-based line and column. |
 | `encode(v)` | `Result Str JsonError`. Compact JSON text with object keys sorted; finite floats use `Float.to-str`, non-finite floats (`nan`, `inf`, `-inf`) return `Err(UnsupportedFloat)`. | `encode(v: Json) -> Result Str JsonError` | Encode v as compact JSON text. Finite floats use canonical Float.to-str text; non-finite floats are UnsupportedFloat. Object keys are emitted sorted. |
 | `encode-pretty(v)` | `Result Str JsonError`. Same rules as `encode`, two spaces per depth level, empty arrays/objects stay `[]` and `{}`. | `encode-pretty(v: Json) -> Result Str JsonError` | Encode v as deterministic pretty JSON text: two spaces per depth level, empty arrays/objects stay [] and {}, and object keys are emitted sorted. |
 | `decode(s)` | `Result Json JsonError`. Strict RFC 8259; integer tokens that fit `Int` are `JsonInt`; fractions, exponents, and overflowing integers are `JsonFloat` via `Float.from-str`; malformed tokens and overflow to infinity are `BadNumber`. | `decode(s: Str) -> Result Json JsonError` | Decode a complete JSON value. Trailing non-whitespace is TrailingJunk. |
 | `error-message(e)` | `Str`. Formats `line L, column C (byte O): <detail>`, naming the expected token or number grammar; `UnsupportedFloat` names `nan`, `inf`, `-inf`. | `error-message(e: JsonError) -> Str` | Format a JSON error with line, column, byte offset and detail. |
-- `Json` — `type Json = JsonNull | JsonBool(Bool) | JsonInt(Int) | JsonFloat(Float) | JsonStr(Str) | JsonArray(List Json) | JsonObject(Map Str Json)`
-- `JsonError` — `type JsonError = UnexpectedEnd(JsonPos) | UnexpectedChar(JsonPos, Int) | BadEscape(JsonPos) | BadNumber(JsonPos) | TrailingJunk(JsonPos) | Expected(JsonPos, Str) | UnsupportedFloat`
+- `Json` — `type Json = JsonNull | JsonBool(Bool) | JsonInt(Int) | JsonFloat(Float) | JsonStr(Str) | JsonArray(List Json) | JsonObject(Map Str Json)` — A decoded JSON value.
+- `JsonError` — `type JsonError = UnexpectedEnd(JsonPos) | UnexpectedChar(JsonPos, Int) | BadEscape(JsonPos) | BadNumber(JsonPos) | TrailingJunk(JsonPos) | Expected(JsonPos, Str) | UnsupportedFloat` — JSON decode errors with source positions.
 
 `JsonPos` counts bytes: `offset` is 0-based, `line` and `column` are
 1-based, and `\n` resets the column to 1. Encoder object keys are always
@@ -687,9 +687,9 @@ A child is an argument vector. There is no shell string.
 | `spawn-capture(argv, stdin)` | Run it and collect stdout and stderr. | `spawn-capture(argv: List Str, stdin: Str) -> Result SpawnOutput SpawnError` | Run argv, feed stdin, and capture both streams. |
 | `spawn-capture-timeout(argv, stdin, timeout)` | Like `spawn-capture`, but kill the child and return `Err(TimedOut)` when it outlives `timeout` milliseconds. A non-positive timeout means no deadline. | `spawn-capture-timeout(argv: List Str, stdin: Str, timeout: Int) -> Result SpawnOutput SpawnError` | Like spawn-capture, but kill the child and return Err(TimedOut) when it outlives `timeout` milliseconds. A non-positive timeout means no deadline. |
 | `status-exit-code(s)` | `Exited(n)` as `n`, `Signalled(n)` as `128 + n`. | `status-exit-code(s: SpawnStatus) -> Int` | A process status as an exit code, folding signal death the way a shell does. |
-| `SpawnOutput` |  | `record SpawnOutput { status: SpawnStatus, stdout: Str, stderr: Str }` |  |
+| `SpawnOutput` |  | `record SpawnOutput { status: SpawnStatus, stdout: Str, stderr: Str }` | The result of running a child process. |
 - `SpawnStatus` — `type SpawnStatus = Exited(Int) | Signalled(Int)` — SpawnStatus tags are the C values 30 and 31. NotFound, Permission, and Unsupported are the IoError singletons; they are listed here so a SpawnError match is exhaustive, and they stay registered as IoError.
-- `SpawnError` — `type SpawnError = NotFound | NotExecutable | Permission | InvalidArgument | TooManyArguments | TimedOut | Unsupported`
+- `SpawnError` — `type SpawnError = NotFound | NotExecutable | Permission | InvalidArgument | TooManyArguments | TimedOut | Unsupported` — Errors spawning a process or waiting for it.
 
 `SpawnStatus` is `Exited` or `Signalled`. `SpawnOutput` holds the status and the two captured strings. `SpawnError` includes `TimedOut`; `mn test --timeout` uses this per-case deadline seam.
 
@@ -722,11 +722,11 @@ happens inside join, yield, mailbox receive, and (later) parkable I/O.
 | `yield()` | Cooperative yield (may suspend). | `yield() -> Unit` | Cooperative yield for long CPU work. |
 | `cancel(t)` | Request cancellation. | `cancel[a](t: Task a) -> Unit` | Request cancellation. Parked joiners unblock with Err(Cancelled). |
 | `release(t)` | Spend a task handle; retire the record once terminal and active joiners drain. A live handle is cancelled and orphaned. | `release[a](t: Task a) -> Unit` | Spend a task handle. Terminal children retire now; a live task is cancelled and retires when terminal and its active joiners drain. Stale ids are no-ops. |
-| `prune(scope)` | Release and drop terminal children from `scope`; live children stay registered. Call each iteration of long-lived accept loops. | `prune(s: Scope) -> Unit` |  |
+| `prune(scope)` | Release and drop terminal children from `scope`; live children stay registered. Call each iteration of long-lived accept loops. | `prune(s: Scope) -> Unit` | Prune retired children from a scope. |
 | `scope(body)` | Run `body(scope)`; on exit cancel and join children, then release them and clear the scope. | `scope[r](body: (Scope) -> r) -> r` | Run body with a scope. On exit, cancel unfinished children, join all, release their records, and clear the scope. |
 | `id(t)` | Debug task id (`Int`); not a wake handle. | `id[a](t: Task a) -> Int` | Opaque task id for debugging (not a wake handle). |
 | `self()` | Current task id. | `self() -> Int` | Current task id (debug). |
-- `Cancelled` — `type Cancelled = Cancelled`
+- `Cancelled` — `type Cancelled = Cancelled` — An operation or task was cancelled.
 - `JoinTimeout` — `type JoinTimeout = JoinTimeout` — Outer error for join-timeout (distinct from IoError.Timeout / ActorTimeout).
 - `Task` — `type Task[a] = Tid(Int)` — Phantom result type; ctor name is not `Task` so `import std/task as Task` works.
 
@@ -750,7 +750,7 @@ isolation boundary — shared `Ref` across tasks is allowed. See
 
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
-| `Mailbox a` | Two-list queue; receive + space wait cells; **bounded** (default 1024). | `record Mailbox[a] { front: Ref (List a), back: Ref (List a), cell: Int, space: Int, count: Ref Int, capacity: Int, alive: Ref Bool }` |  |
+| `Mailbox a` | Two-list queue; receive + space wait cells; **bounded** (default 1024). | `record Mailbox[a] { front: Ref (List a), back: Ref (List a), cell: Int, space: Int, count: Ref Int, capacity: Int, alive: Ref Bool }` | A mailbox queue with bounded capacity and space waiters. |
 | `mailbox-new()` |  | `mailbox-new[a]() -> Mailbox a` | Empty live mailbox with default capacity. |
 | `mailbox-new-bounded(capacity)` |  | `mailbox-new-bounded[a](capacity: Int) -> Mailbox a` | Empty live mailbox with explicit capacity (block-on-full send). |
 | `send(mb, msg)` | Enqueue; **parks when full**; `Err` on cancel/death. | `send[a](mb: Mailbox a, msg: a) -> Result Unit ActorError` | Send with backpressure: park when full until space or cancel/death. |
@@ -774,8 +774,8 @@ isolation boundary — shared `Ref` across tasks is allowed. See
 | `escalate(scope)` |  | `escalate(scope: Ref (List Int)) -> Unit` | Cancel every task id registered on a scope (nursery escalate). |
 | `serve-in(scope, handle)` |  | `serve-in[req, res](scope: Ref (List Int), handle: (req) -> res) -> Pid (Ask req res)` | Stateless server registered on a Task scope nursery. |
 | `serve-state-in(scope, init, step)` |  | `serve-state-in[req, res, s](scope: Ref (List Int), init: s, step: (s, req) -> s * res) -> Pid (Ask req res)` | Stateful server registered on a Task scope nursery. |
-- `ActorError` — `type ActorError = ActorCancelled | ActorDead | ActorTimeout`
-- `Ask` — `type Ask[req, res] = Ask(req, Mailbox (Result res ActorError))`
+- `ActorError` — `type ActorError = ActorCancelled | ActorDead | ActorTimeout` — Errors returned by actor calls: cancelled, dead or timed out.
+- `Ask` — `type Ask[req, res] = Ask(req, Mailbox (Result res ActorError))` — A typed call request carrying its reply mailbox.
 
 **`call` failure semantics.** `Ok(res)` on a normal reply. `Err(ActorDead)` when the
 target is already dead, dies (normal return) between dequeue and reply, or is
@@ -806,14 +806,14 @@ prefer `start-children` / `stop-children` for explicit lifecycle.
 
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
-| `ChildSpec` |  | `record ChildSpec[a] { start: () -> Pid a, restart: Restart }` |  |
+| `ChildSpec` |  | `record ChildSpec[a] { start: () -> Pid a, restart: Restart }` | A child to supervise: its start function and restart policy. |
 | `start-children(specs)` | Start each child once; return Pids. | `start-children[a](children: List (ChildSpec a)) -> List (Pid a)` | Start each child once; return Pids. |
 | `stop-children(pids)` | Cancel each Pid. | `stop-children[a](pids: List (Pid a)) -> Unit` | Cancel every child Pid (one-for-one stop). |
 | `restart-child(spec)` | Start one child again. | `restart-child[a](spec: ChildSpec a) -> Pid a` | Restart a single child by calling its start again. |
 | `supervise(specs)` | One-for-one watchers (scaffolding); prefer start/stop for explicit lifecycle. | `supervise[a](children: List (ChildSpec a)) -> Unit` | One-for-one: spawn a watcher per child under a scope; park until cancel. Scaffolding — prefer start-children / stop-children when you need explicit lifecycle; this loop does not yet surface child exit reasons to callers. |
 | `should-restart(policy, cancelled)` | Permanent always; Transient on cancel; Temporary never. | `should-restart(policy: Restart, cancelled: Bool) -> Bool` | Permanent always; Transient only after cancel; Temporary never. |
-- `Restart` — `type Restart = Permanent | Transient | Temporary`
-- `Strategy` — `type Strategy = OneForOne`
+- `Restart` — `type Restart = Permanent | Transient | Temporary` — Restart policy for a supervised child.
+- `Strategy` — `type Strategy = OneForOne` — Supervision strategy when a child fails.
 
 ## Net
 
@@ -921,7 +921,7 @@ Menard HTTP/1.1 (request line + headers + Content-Length body; no chunked encodi
 | Call | Notes | Canonical signature | Doc-comment summary |
 | --- | --- | --- | --- |
 | `Request` |  | `record Request { method: Method, path: Str, headers: Map Str Str, body: Str }` | Headers: lowercase names after parse; last-wins for duplicate names. |
-| `Response` |  | `record Response { status: Int, headers: Map Str Str, body: Str }` |  |
+| `Response` |  | `record Response { status: Int, headers: Map Str Str, body: Str }` | An HTTP response: status, headers and body. |
 | `Limits` |  | `record Limits { max-request-line: Int, max-header-block: Int, max-headers: Int, max-body: Int }` | Configurable size caps (CONC-04). |
 | `ServerConfig` |  | `record ServerConfig { conn-ms: Int, limits: Limits, max-connections: Int }` | Server admission configuration: per-connection deadline, byte/header limits, and maximum concurrently active connections. |
 | `default-limits()` | 8 KiB / 64 KiB / 100 headers / 8 MiB. | `default-limits() -> Limits` | Default limits: 8 KiB / 64 KiB / 100 headers / 8 MiB. |
@@ -967,8 +967,8 @@ the live `@test-native` marker for its declaration:
 - `request-timeout`: `@test-native` — **skipped** (native only).
 - `request`: `@test-native` — **skipped** (native only).
 
-- `Method` — `type Method = GET | POST | PUT | DELETE | HEAD | OPTIONS | OtherMethod(Str)`
-- `HttpError` — `type HttpError = NetErr(IoError) | BadRequest(Str) | HeaderLimit(Str) | BodyLimit(Str) | Incomplete | Closed`
+- `Method` — `type Method = GET | POST | PUT | DELETE | HEAD | OPTIONS | OtherMethod(Str)` — HTTP request method; unknown methods keep their spelling.
+- `HttpError` — `type HttpError = NetErr(IoError) | BadRequest(Str) | HeaderLimit(Str) | BodyLimit(Str) | Incomplete | Closed` — HTTP parse, transport and limit errors.
 
 ## Console
 
@@ -1094,4 +1094,4 @@ file.
 | `defer-push(thunk)` |  | `defer-push(thunk: () -> Unit) -> Unit` | Register a cleanup thunk for the current defer scope (LIFO). |
 | `defer-leave()` |  | `defer-leave() -> Unit` | Run LIFO cleanups for the current scope and pop it. |
 
-- `WaitError` — `type WaitError = WaitCancelled | WaitTimeout`
+- `WaitError` — `type WaitError = WaitCancelled | WaitTimeout` — Errors waiting on a scheduler cell: cancellation or timeout.

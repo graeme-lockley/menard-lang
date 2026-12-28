@@ -8,6 +8,7 @@ import std/map as Map
 import std/string as String
 import std/string-buffer as Buf
 
+; A decoded JSON value.
 pub type Json =
   | JsonNull
   | JsonBool(Bool)
@@ -17,12 +18,14 @@ pub type Json =
   | JsonArray(List Json)
   | JsonObject(Map Str Json)
 
+; A JSON source position: 0-based byte offset, 1-based line and column.
 pub record JsonPos {
   offset: Int
   line: Int
   column: Int
 }
 
+; JSON decode errors with source positions.
 pub type JsonError =
   | UnexpectedEnd(JsonPos)
   | UnexpectedChar(JsonPos, Int)

@@ -66,6 +66,7 @@ let config-with(conn-ms: Int, limits: Limits) -> ServerConfig =
   match (default-server-config())
     | ServerConfig(_, _, max-connections) -> ServerConfig(conn-ms, limits, max-connections)
 
+; HTTP request method; unknown methods keep their spelling.
 pub type Method =
   | GET
   | POST
@@ -83,12 +84,14 @@ pub record Request {
   body: Str
 }
 
+; An HTTP response: status, headers and body.
 pub record Response {
   status: Int
   headers: Map Str Str
   body: Str
 }
 
+; HTTP parse, transport and limit errors.
 pub type HttpError =
   | NetErr(IoError)
   | BadRequest(Str)

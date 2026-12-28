@@ -9,16 +9,19 @@ import std/list as List
 import std/sched as Sched
 import std/task as Task
 
+; Restart policy for a supervised child.
 pub type Restart =
   | Permanent
   | Transient
   | Temporary
 
+; A child to supervise: its start function and restart policy.
 pub record ChildSpec[a] {
   start: () -> Pid a
   restart: Restart
 }
 
+; Supervision strategy when a child fails.
 pub type Strategy =
   | OneForOne
 
