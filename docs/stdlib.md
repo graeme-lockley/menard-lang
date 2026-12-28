@@ -715,7 +715,7 @@ happens inside join, yield, mailbox receive, and (later) parkable I/O.
 | --- | --- | --- | --- |
 | `Scope` | `Ref (List Int)` of child ids for structured lifetimes. | `alias Scope = Ref (List Int)` | Scope is a ref to child task ids. |
 | `spawn(thunk)` | Start a zero-argument thunk; returns `Task a`. | `spawn[a](thunk: () -> a) -> Task a` | Spawn a zero-argument thunk. Shared Ref captures are allowed. |
-| `spawn-in(scope, thunk)` | Spawn and register the child on `scope`. | `spawn-in[a](scope: Scope, thunk: () -> a) -> Task a` | Spawn into a scope so exit cancels/joins the child. |
+| `spawn-in(scope, thunk)` | Spawn and register the child on `scope`. | `spawn-in[a](children: Scope, thunk: () -> a) -> Task a` | Spawn into a scope so exit cancels/joins the child. |
 | `join(t)` | `Result a Cancelled` — wait until done or cancelled. | `join[a](t: Task a) -> Result a Cancelled` | Wait for completion. Err(Cancelled) if the task was cancelled. |
 | `join-timeout(t, ms)` | `Result (Result a Cancelled) JoinTimeout` — relative deadline; does not cancel the child. | `join-timeout[a](t: Task a, ms: Int) -> Result (Result a Cancelled) JoinTimeout` | Wait up to ms for completion. Err(JoinTimeout) leaves the child running. |
 | `sleep-ms(ms)` | `Result Unit Cancelled` — real timer natively; virtual clock in the interpreter. | `sleep-ms(ms: Int) -> Result Unit Cancelled` | Sleep for ms milliseconds. Err(Cancelled) if cancelled while sleeping. |

@@ -1,5 +1,4 @@
 ; Test probe: handler-level responses, host validation and a native server.
-import std/http as Http
 import std/http
 import std/int as Int
 import std/io
@@ -13,22 +12,22 @@ import "../../src/doc/model.mnd"
 import "../../src/doc/serve.mnd"
 import "../../src/doc/static.mnd"
 
-let method-of-name(name: Str) -> Http.Method =
-  if (name == "GET") -> Http.GET | if (name == "HEAD") -> Http.HEAD | if (name == "POST") -> Http.POST | if (name == "PUT") -> Http.PUT | if (name == "DELETE") -> Http.DELETE | if (name == "OPTIONS") -> Http.OPTIONS | Http.OtherMethod(name)
+let method-of-name(name: Str) -> Method =
+  if (name == "GET") -> GET | if (name == "HEAD") -> HEAD | if (name == "POST") -> POST | if (name == "PUT") -> PUT | if (name == "DELETE") -> DELETE | if (name == "OPTIONS") -> OPTIONS | OtherMethod(name)
 
 let header-or(name: Str, headers: Map Str Str) -> Str =
   match (Map.lookup(name, headers))
     | None -> ""
     | Some(v) -> v
 
-let response-json(res: Http.Response) -> Json.Json =
+let response-json(res: Response) -> Json.Json =
   match (res)
     | Response(status, headers, body) -> Json.JsonObject(Map.from-list([("status", Json.JsonInt(status)), ("content-type", Json.JsonStr(header-or("Content-Type", headers))), ("allow", Json.JsonStr(header-or("Allow", headers))), ("body", Json.JsonStr(body))]))
 
 let collect-responses(i: Int, n: Int, site: DocSite, acc: List (Json.Json)) -> List (Json.Json) =
   if (i + 1 >= n) -> reverse(acc) |
   {
-    let req = Http.Request(method-of-name(arg(i)), arg(i + 1), Map.empty(), "")
+    let req = Request(method-of-name(arg(i)), arg(i + 1), Map.empty(), "")
     collect-responses(i + 2, n, site, response-json(respond(site, req)) :: acc)
   }
 

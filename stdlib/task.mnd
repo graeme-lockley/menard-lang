@@ -3,7 +3,7 @@
 ; Seam calls go through internal std/sched (this module is not a seam).
 ; @module std/task
 ; @experimental
-import std/list as List
+import std/list
 import std/sched as Sched
 
 ; An operation or task was cancelled.
@@ -37,11 +37,11 @@ pub let spawn[a](thunk: () -> a) -> Task a =
 ;   let s = ref([])
 ;   join(spawn-in(s, fn () = 5))
 ; } => Ok(5)
-pub let spawn-in[a](scope: Scope, thunk: () -> a) -> Task a {
+pub let spawn-in[a](children: Scope, thunk: () -> a) -> Task a {
   let t = spawn(thunk)
   let n = id(t)
-  let tail = deref(scope)
-  set!(scope, n :: tail)
+  let tail = deref(children)
+  set!(children, n :: tail)
   t
 }
 
@@ -96,7 +96,7 @@ pub let release[a](t: Task a) -> Unit =
 ; Calls release for each completed child; scope list is rewritten once.
 let prune-loop(ids: List Int, kept: List Int) -> List Int =
   match (ids)
-    | [] -> List.reverse(kept)
+    | [] -> reverse(kept)
     | n :: rest ->
       if (Sched.is-terminal(n)) ->
         {

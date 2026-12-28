@@ -1,0 +1,116 @@
+; Live reload for `mn doc --watch`: a 250 ms `Fs.mtime` poller that refreshes
+; the model when an indexed module changes, atomically swaps the serving
+; snapshot and bumps the version polled by `assets/doc/app.js`.
+;
+; The poller runs as a child of a `Task.scope`; exiting the scope (or an
+; explicit `stop-watcher`) cancels it and waits for the child to retire.
+import std/fs
+import std/http
+import std/list
+import std/map as Map
+import std/path as Path
+import std/string as String
+import std/task as Task
+import "./model.mnd"
+import "./serve.mnd"
+
+; How often the watcher checks indexed `.mnd` file modification times.
+pub let poll-interval-ms() -> Int =
+  250
+
+; One watched documentation tree: the served snapshot cell, the indexed
+; mtimes seen at the last poll and a stop flag for the poller.
+pub record Watcher {
+  base: Str
+  assets: Map Str Str
+  site: Ref DocSite
+  mtimes: Ref (List (Str * Int))
+  stopped: Ref Bool
+}
+
+; The version of the snapshot currently being served.
+pub let watcher-version(w: Watcher) -> Int {
+  let site = deref(w.site)
+  site.version
+}
+
+; The current snapshot in the shared cell.
+pub let watcher-site(w: Watcher) -> DocSite =
+  deref(w.site)
+
+; Stop the polling loop on its next wake-up (and cancel its sleep).
+pub let stop-watcher(w: Watcher) -> Unit =
+  set!(w.stopped, true)
+
+let module-mtimes(ms: List ModuleDoc, base: Str, acc: List (Str * Int)) -> List (Str * Int) =
+  match (ms)
+    | [] -> reverse(acc)
+    | m :: rest ->
+      {
+        let full = Path.join(m.path, base)
+        let t = mtime(full)
+        module-mtimes(rest, base, (m.path, t) :: acc)
+      }
+
+let mtimes-changed(base: Str, seen: List (Str * Int)) -> Bool =
+  match (seen)
+    | [] -> false
+    | entry :: rest ->
+      {
+        let full = Path.join(entry.1, base)
+        if (mtime(full) != entry.2) -> true | mtimes-changed(base, rest)
+      }
+
+; Build a watcher for a freshly loaded model. The snapshot starts matching
+; the model version and `watch` is enabled so pages carry version polling.
+pub let make-watcher(base: Str, model: DocModel, assets: Map Str Str) -> Watcher =
+  Watcher(base, assets, ref(make-site(model, assets, true)), ref(module-mtimes(model.modules, base, [])), ref(false))
+
+; Check mtimes once; when any indexed module changed, refresh the model,
+; atomically swap the snapshot and return the new snapshot. Unchanged polls
+; leave the version and snapshot untouched.
+pub let poll-watcher(w: Watcher) -> DocSite {
+  let prior = deref(w.site)
+  if (deref(w.stopped)) -> prior |
+  if (not(mtimes-changed(w.base, deref(w.mtimes)))) -> prior |
+  {
+    let next-model = refresh-model(w.base, prior.model)
+    let next = make-site(next-model, w.assets, true)
+    set!(w.mtimes, module-mtimes(next-model.modules, w.base, []))
+    set!(w.site, next)
+    next
+  }
+}
+
+; Poll every 250 ms until stopped or cancelled. `Task.sleep-ms` returns
+; `Err(Cancelled)` on cancellation, which exits the loop and retires the task.
+pub let watch-loop(w: Watcher) -> Unit =
+  match (Task.sleep-ms(poll-interval-ms()))
+    | Err(_) -> ()
+    | Ok(_) ->
+      if (deref(w.stopped)) -> () |
+      {
+        let _ = poll-watcher(w)
+        watch-loop(w)
+      }
+
+; Serve the watcher's live snapshot and poll for changes. The poller is a
+; scoped child; when serving returns its handle is cancelled and joined, then
+; the stop flag is set so no further poll can run. Native only.
+pub let serve-watch(listener: Int, w: Watcher) -> Result Unit HttpError =
+  Task.scope(
+    fn (scope) {
+      let poller =
+        Task.spawn-in(
+          scope,
+          fn () {
+            watch-loop(w)
+          }
+        )
+      let result = serve-listener-ref(listener, w.site)
+      set!(w.stopped, true)
+      Task.cancel(poller)
+      let _ = Task.join(poller)
+      result
+    }
+  )

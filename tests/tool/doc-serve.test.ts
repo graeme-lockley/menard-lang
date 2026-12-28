@@ -7,14 +7,19 @@
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { cleanupTempDirs, ensureMn, MN, startDoc } from "./doc-cli-harness.ts";
 
 const ROOT = join(import.meta.dir, "../..");
 const HOST = join(ROOT, "host/src/cli/menard.ts");
 const PROBE = join(ROOT, "tests/tool/doc-serve-probe.mnd");
 const hasClang = Bun.which("clang") !== null;
+const hasExistingMnDoc =
+  existsSync(MN) &&
+  spawnSync(MN, ["--help"], { cwd: ROOT, encoding: "utf-8", timeout: 15_000 }).stdout?.includes("doc") === true;
+const canRunCli = hasExistingMnDoc || hasClang;
 
 const FILES: Record<string, string> = {
   "stdlib/base.mnd": `; Base module.
@@ -56,6 +61,7 @@ function tempDir(prefix: string): string {
 
 afterAll(() => {
   for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+  cleanupTempDirs();
 });
 
 function fixture(): string {
@@ -379,6 +385,114 @@ describe("documentation server handler", () => {
         expect(r.status).toBe(2);
         expect(r.stdout).toContain("wildcard");
       }
+    },
+    { timeout: 180_000 },
+  );
+
+  test.skipIf(!canRunCli)(
+    "ephemeral-port mn doc lifecycle serves index, module, source, search, version and 404, then shuts down",
+    async () => {
+      const exe = ensureMn();
+      expect(exe).not.toBeNull();
+      const server = await startDoc(exe!, fixture());
+      try {
+        expect(server.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+        expect(Number(new URL(server.url).port)).toBeGreaterThan(0);
+
+        const root = await fetch(server.url);
+        expect(root.status).toBe(200);
+        const html = await root.text();
+        expect(html).toContain('data-module="app"');
+        expect(html).toContain('data-module="src/core"');
+        expect(html).toContain('data-module="std/base"');
+
+        const module = await fetch(`${server.url}module/std/base`);
+        expect(module.status).toBe(200);
+        expect(await module.text()).toContain('id="base"');
+
+        const source = await fetch(`${server.url}source/std/base`);
+        expect(source.status).toBe(200);
+        const sourceHtml = await source.text();
+        expect(sourceHtml).toContain('id="L7"');
+        expect(sourceHtml).toContain("pub let base(x: Int)");
+
+        const search = await fetch(`${server.url}search.json`);
+        expect(search.status).toBe(200);
+        const entries = (await search.json()) as { name: string; kind: string; module: string }[];
+        expect(entries.some((e) => e.kind === "module" && e.module === "std/base")).toBe(true);
+        expect(entries.some((e) => e.kind === "let" && e.name === "base")).toBe(true);
+
+        const version = await fetch(`${server.url}version`);
+        expect(version.status).toBe(200);
+        expect(await version.text()).toBe("1");
+
+        const missing = await fetch(`${server.url}module/std/nope`);
+        expect(missing.status).toBe(404);
+        expect(await missing.text()).toContain("404 — Not found");
+
+        const traversal = await fetch(`${server.url}module/%2e%2e/std/base`);
+        expect(traversal.status).toBe(404);
+
+        const head = await fetch(`${server.url}module/std/base`, { method: "HEAD" });
+        expect(head.status).toBe(200);
+        expect(await head.text()).toBe("");
+
+        const post = await fetch(server.url, { method: "POST" });
+        expect(post.status).toBe(405);
+        expect(post.headers.get("allow")).toBe("GET, HEAD");
+
+        const stopPromise = server.stop();
+        const code = await stopPromise;
+        expect(server.stderr()).not.toContain("panic");
+        expect(code === 0 || code === null).toBe(true);
+      } finally {
+        await server.stop();
+      }
+    },
+    { timeout: 180_000 },
+  );
+
+  test.skipIf(!canRunCli)(
+    "mn doc rejects bad flag combinations, ports and wildcard hosts with exit 2",
+    () => {
+      const exe = ensureMn()!;
+      const out = join(tempDir("menard-doc-cli-out-"), "site");
+      const cases: { args: string[]; needle: string }[] = [
+        { args: ["doc", "--static", out, "--watch"], needle: "--static cannot be combined with --watch" },
+        { args: ["doc", "--check", "--watch"], needle: "--check cannot be combined" },
+        { args: ["doc", "--check", "--port", "0"], needle: "--check cannot be combined" },
+        { args: ["doc", "--host", "0.0.0.0", "--port", "0"], needle: "wildcard" },
+        { args: ["doc", "--host", "::", "--port", "0"], needle: "wildcard" },
+        { args: ["doc", "--port", "65536"], needle: "port must be between" },
+        { args: ["doc", "--port", "abc"], needle: "--port requires an integer" },
+        { args: ["doc", "--static"], needle: "--static requires a directory" },
+      ];
+      for (const c of cases) {
+        const r = spawnSync(exe, c.args, {
+          cwd: fixture(),
+          encoding: "utf-8",
+          timeout: 15_000,
+        });
+        expect(r.status, `${c.args.join(" ")}: ${r.stderr}`).toBe(2);
+        expect(r.stderr).toContain(c.needle);
+        expect(r.stderr).toContain("usage: mn doc");
+      }
+      const help = spawnSync(exe, ["doc", "--help"], {
+        cwd: ROOT,
+        encoding: "utf-8",
+        timeout: 15_000,
+      });
+      expect(help.status).toBe(0);
+      for (const flag of ["--host", "--port", "--static", "--watch", "--check", "--no-open"]) {
+        expect(help.stdout).toContain(flag);
+      }
+      const interHelp = spawnSync(
+        "bun",
+        [HOST, "run", "src/mn.mnd", "--", "doc", "--help"],
+        { cwd: ROOT, encoding: "utf-8", timeout: 60_000 },
+      );
+      expect(interHelp.status).toBe(0);
+      expect(interHelp.stdout).toContain("usage: mn doc");
     },
     { timeout: 180_000 },
   );

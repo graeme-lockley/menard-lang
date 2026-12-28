@@ -108,6 +108,7 @@ stability-lint:
 	bun run tools/stability-lint.ts
 
 docs-check:
+	bun run host/src/cli/menard.ts run src/mn.mnd -- doc --check
 	cd host && bun test --timeout 30000 ../tests/docs
 
 # Format check over the four trees the review names. Uses the host CLI so the

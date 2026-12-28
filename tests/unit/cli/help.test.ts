@@ -51,6 +51,17 @@ describe("CLI --help", () => {
       expect(r.stdout).toContain("run");
       expect(r.stdout).toContain("test");
       expect(r.stdout).toContain("fmt");
+      expect(r.stdout).toContain("doc");
+    });
+
+    test("mn doc --help prints the documentation flags and exits 0", () => {
+      const r = run(MN, ["doc", "--help"]);
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("usage: mn doc");
+      for (const flag of ["--host", "--port", "--static", "--watch", "--check", "--no-open"]) {
+        expect(r.stdout).toContain(flag);
+      }
+      expect(r.stderr).toBe("");
     });
 
     test("mn check --help prints check flags and exits 0", () => {

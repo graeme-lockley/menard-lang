@@ -11,7 +11,7 @@ import std/net as Net
 pub import std/io (IoError)
 
 import std/int as Int
-import std/list as List
+import std/list
 import std/map as Map
 import std/sched as Sched
 import std/string as String
@@ -293,7 +293,7 @@ let complete-request(fd: Int, head: RequestHead, deadline: Int) -> Result Reques
 
 ; Render headers as `Name: value\r\n` lines.
 let format-headers(headers: Map Str Str) -> Str =
-  List.fold(
+  fold(
     fn (acc, k) {
       match (Map.lookup(k, headers))
         | None -> acc

@@ -54,10 +54,16 @@ import std/proc
 import std/string as String
 import std/sys
 import std/time
+import std/int as Int
+import "./doc/check.mnd"
+import "./doc/model.mnd"
+import "./doc/serve.mnd"
+import "./doc/static.mnd"
+import "./doc/watch.mnd"
 
 ; Flags the driver understands. A valued flag consumes the next word.
 let mn-flags() -> List Flag =
-  [Flag("--help", false), Flag("--version", false), Flag("--print-toolchain", false), Flag("--dump-after=reader", false), Flag("--dump-after=desugar", false), Flag("--dump-after=type", false), Flag("--dump-after=close", false), Flag("--dump-after=root", false), Flag("--dump-after=derive", false), Flag("--show-result", false), Flag("--filter", true), Flag("--list", false), Flag("--failed", false), Flag("--seed", true), Flag("--shuffle", false), Flag("--native-only", false), Flag("--timeout", true), Flag("--clean", false), Flag("--verbose", false), Flag("--show-output", false), Flag("--quiet", false), Flag("--json", false), Flag("--check", false), Flag("--stdin", false), Flag("-o", true), Flag("--cc", true), Flag("--runtime", true)]
+  [Flag("--help", false), Flag("--version", false), Flag("--print-toolchain", false), Flag("--dump-after=reader", false), Flag("--dump-after=desugar", false), Flag("--dump-after=type", false), Flag("--dump-after=close", false), Flag("--dump-after=root", false), Flag("--dump-after=derive", false), Flag("--show-result", false), Flag("--filter", true), Flag("--list", false), Flag("--failed", false), Flag("--seed", true), Flag("--shuffle", false), Flag("--native-only", false), Flag("--timeout", true), Flag("--clean", false), Flag("--verbose", false), Flag("--show-output", false), Flag("--quiet", false), Flag("--json", false), Flag("--check", false), Flag("--stdin", false), Flag("--host", true), Flag("--port", true), Flag("--static", true), Flag("--watch", false), Flag("--no-open", false), Flag("-o", true), Flag("--cc", true), Flag("--runtime", true)]
 
 let argv-onto(i: Int, n: Int, acc: List Str) -> List Str =
   if (i >= n) -> reverse(acc) | argv-onto(i + 1, n, arg(i) :: acc)
@@ -66,7 +72,7 @@ let argv() -> List Str =
   argv-onto(0, arg-count(), [])
 
 let known-mode(s: Str) -> Bool =
-  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt" || s == "eval" || s == "repl"
+  s == "check" || s == "emit" || s == "build" || s == "run" || s == "test" || s == "inter" || s == "fmt" || s == "eval" || s == "repl" || s == "doc"
 
 let starts-with-dash(s: Str) -> Bool =
   String.length(s) > 0 && String.byte(0, s) == 45
@@ -231,8 +237,9 @@ let fail-cannot-read(path: Str) -> Unit {
 }
 
 let usage() -> Unit {
-  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt|eval|repl> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
+  write-line(2, "usage: mn <check|emit|build|run|test|inter|fmt|eval|repl|doc> <file.mnd> [out.bc] [-o bin] [--cc path] [--runtime dir] [--clean] [--quiet] [--json] [--verbose] [--show-output] [--show-result] [--dump-after=reader|desugar|type|close|root|derive]")
   write-line(2, "       mn <file.mnd> [arg…]")
+  write-line(2, "       mn doc [--host host] [--port port] [--static <dir>] [--watch] [--check] [--no-open] [--help]")
   write-line(2, "       mn --version | --print-toolchain | --help")
   exit(2)
 }
@@ -248,6 +255,7 @@ let print-commands-help() -> Unit {
   write-line(stdout, "  fmt     Format .mnd files")
   write-line(stdout, "  eval    Evaluate one expression in a module context")
   write-line(stdout, "  repl    Start the Menard-native REPL")
+  write-line(stdout, "  doc     Serve documentation, write a static site, or check doc comments")
   write-line(stdout, "")
   write-line(stdout, "Global flags:")
   write-line(stdout, "  --version           Print Menard, toolchain, and target versions")
@@ -327,6 +335,17 @@ let help-repl() -> Unit {
   exit(0)
 }
 
+let help-doc() -> Unit {
+  write-line(stdout, "usage: mn doc [--host HOST] [--port PORT] [--static <dir>] [--watch] [--check] [--no-open]")
+  write-line(stdout, "  --host HOST      Bind host (default 127.0.0.1; wildcard hosts are rejected)")
+  write-line(stdout, "  --port PORT      Bind port (default 8080; 0 picks an ephemeral port)")
+  write-line(stdout, "  --static <dir>   Write the deterministic static site and exit")
+  write-line(stdout, "  --watch          Poll .mnd files every 250 ms and reload pages on change")
+  write-line(stdout, "  --check          Check doc comments and docs/stdlib.md rows; never serves or writes")
+  write-line(stdout, "  --no-open        Do not open a browser when stdout is a TTY")
+  exit(0)
+}
+
 let has-fmt-check() -> Bool =
   driver-has("--check")
 
@@ -334,7 +353,7 @@ let has-fmt-stdin() -> Bool =
   driver-has("--stdin")
 
 let print-command-help(mode: Str) -> Unit =
-  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | if (mode == "repl") -> help-repl() | usage()
+  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | if (mode == "repl") -> help-repl() | if (mode == "doc") -> help-doc() | usage()
 
 let has-help() -> Bool =
   driver-has("--help")
@@ -1071,6 +1090,132 @@ let run-fmt() -> Unit {
     } | exit(fmt-files(paths, check, 0))
 }
 
+let doc-usage-error(msg: Str) -> Unit {
+  write-line(2, String.concat("error: ", msg))
+  write-line(2, "usage: mn doc [--host HOST] [--port PORT] [--static <dir>] [--watch] [--check] [--no-open]")
+  exit(2)
+}
+
+let doc-has(name: Str) -> Bool =
+  driver-has(name)
+
+let print-doc-check-errors(es: List Str) -> Unit =
+  match (es)
+    | [] -> ()
+    | e :: rest ->
+      {
+        write-line(2, e)
+        print-doc-check-errors(rest)
+      }
+
+let run-doc-check() -> Unit {
+  let result = check-tree(".", "docs/stdlib.md")
+  if (result.ok) ->
+    {
+      write-line(stdout, String.concat("checked ", String.from-int(result.checked), " public declarations"))
+      exit(0)
+    } |
+  {
+    print-doc-check-errors(result.errors)
+    exit(1)
+  }
+}
+
+let run-doc-static(dir: Str) -> Unit =
+  match (write-static(".", dir))
+    | Ok(count) ->
+      {
+        write-line(stdout, String.concat("wrote ", String.from-int(count), " files"))
+        exit(0)
+      }
+    | Err(msg) ->
+      {
+        write-line(2, String.concat("error: ", msg))
+        exit(1)
+      }
+
+let maybe-open-doc-browser(url: Str, no-open: Bool) -> Unit =
+  if (no-open || not(isatty(stdout))) -> () |
+  if (exists("/usr/bin/open")) ->
+    {
+      let _ = spawn(["/usr/bin/open", url])
+      ()
+    } |
+  if (exists("/usr/bin/xdg-open")) ->
+    {
+      let _ = spawn(["/usr/bin/xdg-open", url])
+      ()
+    }
+
+let doc-listen-error(e: IoError) -> Unit {
+  let _ = e
+  write-line(2, "error: cannot start the documentation server (Unsupported under the interpreter; native binary required)")
+  exit(1)
+}
+
+let run-doc-serve(host-text: Str, port-text: Str, watch: Bool, no-open: Bool) -> Unit {
+  let host-result =
+    if (String.length(host-text) == 0) -> validate-host("127.0.0.1") | validate-host(host-text)
+  match (host-result)
+    | Err(msg) -> doc-usage-error(msg)
+    | Ok(host) ->
+      {
+        let port-result =
+          if (String.length(port-text) == 0) -> Some(8080) | Int.from-str(port-text)
+        match (port-result)
+          | None -> doc-usage-error("--port requires an integer")
+          | Some(port) ->
+            if (not(valid-port(port))) -> doc-usage-error("port must be between 0 and 65535") |
+            {
+              let assets = load-assets(".")
+              let model = load-model(".")
+              let watcher =
+                if (watch) -> Some(make-watcher(".", model, assets)) | None
+              match (open-listener(host, port))
+                | Err(e) -> doc-listen-error(e)
+                | Ok(listener) ->
+                  match (local-port(listener))
+                    | Err(_) ->
+                      {
+                        close-listener(listener)
+                        write-line(2, "error: cannot read the bound documentation port")
+                        exit(1)
+                      }
+                    | Ok(actual) ->
+                      {
+                        let url = site-url(host, actual)
+                        write-line(stdout, url)
+                        maybe-open-doc-browser(url, no-open)
+                        let result =
+                          match (watcher)
+                            | Some(w) -> serve-watch(listener, w)
+                            | None -> serve-listener(listener, make-site(model, assets, false))
+                        close-listener(listener)
+                        match (result)
+                          | Ok(_) -> exit(0)
+                          | Err(_) ->
+                            {
+                              write-line(2, "error: documentation server stopped")
+                              exit(1)
+                            }
+                      }
+            }
+      }
+}
+
+let run-doc() -> Unit {
+  let check = doc-has("--check")
+  let watch = doc-has("--watch")
+  let host-flag = doc-has("--host")
+  let port-flag = doc-has("--port")
+  let static-flag = doc-has("--static")
+  let no-open = doc-has("--no-open")
+  if (check && (watch || host-flag || port-flag || static-flag || no-open)) -> doc-usage-error("--check cannot be combined with server or static flags") |
+  if (watch && static-flag) -> doc-usage-error("--static cannot be combined with --watch") |
+  if (static-flag) ->
+    if (String.length(opt("--static")) == 0) -> doc-usage-error("--static requires a directory") | run-doc-static(opt("--static")) | if (check) -> run-doc-check() | run-doc-serve(opt("--host"), opt("--port"), watch, no-open)
+}
+
 let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after-reader: Bool, dump-after-desugar: Bool, dump-after-type: Bool, dump-after-close: Bool, dump-after-root: Bool, dump-after-derive: Bool) -> Unit =
   if (mode == "check") ->
     if (dump-after-reader || dump-after-desugar || dump-after-type || dump-after-close || dump-after-root || dump-after-derive) -> run-check(file, dump-after-reader, dump-after-desugar, dump-after-type, dump-after-close, dump-after-root, dump-after-derive) | run-cached(file, "", false, false) |
@@ -1089,6 +1234,7 @@ let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after
       exit(code)
     } |
   if (mode == "fmt") -> run-fmt() |
+  if (mode == "doc") -> run-doc() |
   if (mode == "inter") -> run-inter(file) |
   if (mode == "eval") ->
     if (positional-count() != 3) ->
@@ -1118,7 +1264,7 @@ let main() -> Unit {
   if (has-help() && n == 1 && known-mode(mode0)) -> print-command-help(mode0) |
   if (has-help()) -> usage() |
   if (script-invocation()) -> dispatch("run", arg(0), false, "", "", false, false, false, false, false, false) |
-  if (n >= 2 || n == 1 && (mode0 == "test" || mode0 == "repl")) ->
+  if (n >= 2 || n == 1 && (mode0 == "test" || mode0 == "repl" || mode0 == "doc")) ->
     {
       let mode = mode0
       let file =
