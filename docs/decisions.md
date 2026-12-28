@@ -878,18 +878,19 @@ printers, and the ABI for no value-representation change.
 `mn test` runs each selected case in its own child process and accepts a
 complete selection/reporting surface: `--filter <substr>` matches a case name
 or path, `--list` prints selected cases without compiling or running their
-bodies, `--failed` reruns only failures recorded under the cache root as
-`failed-tests/<display>|<name>`, `--json` writes one JSON object per test
+bodies, `--failed` reruns only failures recorded in the cache root's
+`failed-tests` file (one `<display>|<name>` line per failure), `--json` writes
+one JSON object per test
 (`index`, `message`, `ms`, `name`, `path`, `seed`, `status`), `--seed N` passes
 `N` to `Test.run-seed()` (default `0`, printed as `seed 0`), `--shuffle` orders
 cases deterministically from the same seed and prints the `order` line,
 `--native-only` runs only executable `@test-native` cases, and `--timeout MS`
 gives each case a relative millisecond deadline. Status is one of `passed`,
 `failed`, or `skipped`; a `@test-native` case is `skipped` in text and JSON by
-default and is never reported as `passed`. The fake `@test true` placeholders
-in `stdlib/net.mnd` and `stdlib/http.mnd` became real tests or `@test-native`
-cases, and the `supervise` placeholder in `stdlib/supervisor.mnd` became a real
-cancellation doctest.
+default and is never reported as `passed`. The `@test-native` markers in
+`stdlib/net.mnd` and `stdlib/http.mnd` (landed with CONC-10) are surfaced as
+skipped cases, and the fake `@test true` placeholder for `supervise` in
+`stdlib/supervisor.mnd` became a real cancellation doctest.
 
 Seeded generative failures print the run seed and the failing generated value;
 `--seed` reaches `Test.run-seed()` through the suite binary's `arg(0)`.
