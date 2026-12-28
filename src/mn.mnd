@@ -57,7 +57,7 @@ import std/time
 
 ; Flags the driver understands. A valued flag consumes the next word.
 let mn-flags() -> List Flag =
-  [Flag("--help", false), Flag("--version", false), Flag("--print-toolchain", false), Flag("--dump-after=reader", false), Flag("--dump-after=desugar", false), Flag("--dump-after=type", false), Flag("--dump-after=close", false), Flag("--dump-after=root", false), Flag("--dump-after=derive", false), Flag("--show-result", false), Flag("--filter", true), Flag("--list", false), Flag("--failed", false), Flag("--clean", false), Flag("--verbose", false), Flag("--show-output", false), Flag("--quiet", false), Flag("--json", false), Flag("--check", false), Flag("--stdin", false), Flag("-o", true), Flag("--cc", true), Flag("--runtime", true)]
+  [Flag("--help", false), Flag("--version", false), Flag("--print-toolchain", false), Flag("--dump-after=reader", false), Flag("--dump-after=desugar", false), Flag("--dump-after=type", false), Flag("--dump-after=close", false), Flag("--dump-after=root", false), Flag("--dump-after=derive", false), Flag("--show-result", false), Flag("--filter", true), Flag("--list", false), Flag("--failed", false), Flag("--seed", true), Flag("--shuffle", false), Flag("--clean", false), Flag("--verbose", false), Flag("--show-output", false), Flag("--quiet", false), Flag("--json", false), Flag("--check", false), Flag("--stdin", false), Flag("-o", true), Flag("--cc", true), Flag("--runtime", true)]
 
 let argv-onto(i: Int, n: Int, acc: List Str) -> List Str =
   if (i >= n) -> reverse(acc) | argv-onto(i + 1, n, arg(i) :: acc)
@@ -286,7 +286,7 @@ let help-emit() -> Unit {
 }
 
 let help-test() -> Unit {
-  write-line(stdout, "usage: mn test [--json] [--verbose] [--show-output] [--quiet] [--clean] [--filter substr] [--list] [--failed] [paths…]")
+  write-line(stdout, "usage: mn test [--json] [--verbose] [--show-output] [--quiet] [--clean] [--filter substr] [--list] [--failed] [--seed N] [--shuffle] [paths…]")
   write-line(stdout, "  --json          Machine-readable results, one JSON object per test")
   write-line(stdout, "  --verbose       Print each test name")
   write-line(stdout, "  --show-output   Show program stdout/stderr")
@@ -1081,7 +1081,7 @@ let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after
     ) |
   if (mode == "test") ->
     {
-      let code = run-suite(test-paths(), has-clean(), has-verbose(), has-show-output(), has-quiet() || has-json(), chosen-cc(opt("--cc")), chosen-runtime(opt("--runtime")), opt("--filter"), driver-has("--list"), driver-has("--failed"))
+      let code = run-suite(test-paths(), has-clean(), has-verbose(), has-show-output(), has-quiet() || has-json(), chosen-cc(opt("--cc")), chosen-runtime(opt("--runtime")), opt("--filter"), driver-has("--list"), driver-has("--failed"), opt("--seed"), driver-has("--shuffle"))
       exit(code)
     } |
   if (mode == "fmt") -> run-fmt() |

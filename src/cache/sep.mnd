@@ -269,11 +269,39 @@ let take-tests(forms: List Ast, acc: List Ast) -> List Ast =
     | f :: rest ->
       if (is-test-form(f)) -> take-tests(rest, take-test(f, acc)) | take-tests(rest, acc)
 
+; A `TestResult` projection `expr.passed` as the whole test gets a detail line
+; on failure so the runner can print the seed and failing generated value.
+let passed-target(expr: Ast) -> Maybe Ast =
+  match (expr)
+    | ParenNode([SymNode(proj, _), target, SymNode(field, _)], _) ->
+      if (proj == "project" && field == "passed") -> Some(target) | None
+    | _ -> None
+
+; Projection notes are keyed by span, so generated fields need distinct spans
+; even though they all carry a blank source location.
+let field-span(field: Str) -> Span =
+  Span(900000000 + String.byte(0, field) * 1000, 900000001 + String.byte(0, field) * 1000, 0, 0)
+
+let field-of(target: Ast, field: Str) -> Ast =
+  ParenNode([sym("project"), target, sym(field)], field-span(field))
+
+let detail-println(prefix: Str, target: Ast, field: Str) -> Ast =
+  ParenNode([sym("println"), str-node(prefix), field-of(target, field)], field-span(field))
+
 ; `println` writes a string literal as text and an `Int` as digits. A
 ; computed `str-concat` would be printed as a pointer, so the prefix and
 ; the name stay two literals.
 let test-stmt(name: Ast, expr: Ast) -> Ast =
-  ParenNode([sym("if"), expr, ParenNode([sym("println"), str-node("pass "), name], blank()), ParenNode([sym("println"), str-node("fail "), name], blank())], blank())
+  match (passed-target(expr))
+    | Some(target) ->
+      {
+        let r = sym("mn-test-result")
+        let passed = field-of(r, "passed")
+        let pass = ParenNode([sym("println"), str-node("pass "), name], blank())
+        let fail-lines = ParenNode([sym("do"), ParenNode([sym("println"), str-node("fail "), name], blank()), detail-println("mn-test-seed ", r, "seed"), detail-println("mn-test-failing ", r, "failing"), detail-println("mn-test-message ", r, "message")], blank())
+        ParenNode([sym("let"), r, target, ParenNode([sym("if"), passed, pass, fail-lines], blank())], blank())
+      }
+    | None -> ParenNode([sym("if"), expr, ParenNode([sym("println"), str-node("pass "), name], blank()), ParenNode([sym("println"), str-node("fail "), name], blank())], blank())
 
 let test-stmts(tests: List Ast) -> List Ast =
   match (tests)
@@ -1415,10 +1443,11 @@ let case-syms(cases: List SuiteSym) -> List Str =
     | [] -> []
     | SuiteSym(_, name) :: rest -> name :: case-syms(rest)
 
-; The suite selector is arg 1: `"0"` picks the first module, `"1"` the next.
-; Without it, all modules run in order: each inits once, then a `file <path>`
-; marker and that file's `mn_<hash>_main`.
-; The marker is two string literals: a computed concat would print as a pointer.
+; The suite selector is arg 1: `"0"` picks the first module, `"1"` the next;
+; arg 0 is the run seed passed through to `Test.run-seed()`. Without arg 1,
+; all modules run in order: each inits once, then a `file <path>` marker and
+; that file's `mn_<hash>_main`. The marker is two string literals: a computed
+; concat would print as a pointer.
 let suite-branch(cases: List SuiteSym, idx: Int) -> Ast =
   match (cases)
     | [] -> int-node(0)

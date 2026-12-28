@@ -16,6 +16,7 @@ import "../cache/sep.mnd"
 import "./doctest.mnd"
 import std/console
 import std/fs
+import std/int as Int
 import std/io
 import std/json as Json
 import std/list
@@ -121,39 +122,42 @@ let shown-path(path: Str, originals: Map Str Str) -> Str =
     | Some(orig) -> doctest-label(orig)
     | None -> path
 
-let explain-one(path: Str, src: Str, shown: Str, original: Str, forms: List Ast, name: Str) -> Unit =
+let fail-message(name: Str, detail: Str) -> Str =
+  if (String.length(detail) == 0) -> String.concat("assertion failed: ", name) | String.concat("assertion failed: ", String.concat(name, String.concat(" (", String.concat(detail, ")"))))
+
+let explain-one(path: Str, src: Str, shown: Str, original: Str, forms: List Ast, name: Str, detail: Str) -> Unit =
   match (find-named(forms, name))
     | Some(expr) ->
       {
         let sp = ast-span(expr)
-        if (sp.origin != 0) -> report-span-help(shown, original, sp, "error", "E_TEST", String.concat("assertion failed: ", name), catalogue-help("E_TEST")) | report-span-help(path, src, sp, "error", "E_TEST", String.concat("assertion failed: ", name), catalogue-help("E_TEST"))
+        if (sp.origin != 0) -> report-span-help(shown, original, sp, "error", "E_TEST", fail-message(name, detail), catalogue-help("E_TEST")) | report-span-help(path, src, sp, "error", "E_TEST", fail-message(name, detail), catalogue-help("E_TEST"))
       }
-    | None -> report-plain(String.concat("assertion failed: ", name))
+    | None -> report-plain(fail-message(name, detail))
 
-let explain-fails(path: Str, src: Str, shown: Str, original: Str, forms: List Ast, lines: List Str) -> Unit =
+let explain-fails(path: Str, src: Str, shown: Str, original: Str, forms: List Ast, lines: List Str, detail: Str) -> Unit =
   match (lines)
     | [] -> ()
     | line :: rest ->
       {
         match (fail-name(line))
-          | Some(name) -> explain-one(path, src, shown, original, forms, name)
+          | Some(name) -> explain-one(path, src, shown, original, forms, name, detail)
           | None -> ()
-        explain-fails(path, src, shown, original, forms, rest)
+        explain-fails(path, src, shown, original, forms, rest, detail)
       }
 
-let explain-parsed(path: Str, src: Str, shown: Str, forms: List Ast, lines: List Str) -> Unit =
-  if (shown == path) -> explain-fails(path, src, shown, src, forms, lines) |
+let explain-parsed(path: Str, src: Str, shown: Str, forms: List Ast, lines: List Str, detail: Str) -> Unit =
+  if (shown == path) -> explain-fails(path, src, shown, src, forms, lines, detail) |
   match (read-file(shown))
-    | Ok(original) -> explain-fails(path, src, shown, original, forms, lines)
-    | Err(_) -> explain-fails(path, src, path, src, forms, lines)
+    | Ok(original) -> explain-fails(path, src, shown, original, forms, lines, detail)
+    | Err(_) -> explain-fails(path, src, path, src, forms, lines, detail)
 
-let explain-file(path: Str, lines: List Str, originals: Map Str Str) -> Unit =
+let explain-file(path: Str, lines: List Str, originals: Map Str Str, detail: Str) -> Unit =
   match (read-file(path))
     | Err(_) -> ()
     | Ok(src) ->
       match (read-all(src))
         | Err(_) -> ()
-        | Ok(forms) -> explain-parsed(path, src, source-path(path, originals), forms, lines)
+        | Ok(forms) -> explain-parsed(path, src, source-path(path, originals), forms, lines, detail)
 
 let file-line(path: Str, ok: Bool, on: Bool) -> Unit =
   if (json-mode-on()) -> () |
@@ -204,6 +208,7 @@ record Outcome {
   message: Str
   output: List Str
   err: Str
+  detail: Str
 }
 
 record Totals {
@@ -229,6 +234,7 @@ record Options {
   list-only: Bool
   only-failed: Bool
   seed: Int
+  shuffle: Bool
 }
 
 let cat(xs: List Str, ys: List Str) -> List Str =
@@ -472,15 +478,15 @@ let has-runnable(cases: List Case) -> Bool =
     | c :: rest ->
       if (is-runnable-case(c)) -> true | has-runnable(rest)
 
-let json-escape-line(c: Case, status: Str, ms: Int, message: Str, seed: Int) -> Str {
-  let m = Map.empty() |> Map.set("name", Json.JsonStr(c.name)) |> Map.set("path", Json.JsonStr(c.display)) |> Map.set("status", Json.JsonStr(status)) |> Map.set("ms", Json.JsonInt(ms)) |> Map.set("message", Json.JsonStr(message)) |> Map.set("seed", Json.JsonInt(seed))
+let json-escape-line(c: Case, status: Str, ms: Int, message: Str, seed: Int, index: Int) -> Str {
+  let m = Map.empty() |> Map.set("name", Json.JsonStr(c.name)) |> Map.set("path", Json.JsonStr(c.display)) |> Map.set("status", Json.JsonStr(status)) |> Map.set("ms", Json.JsonInt(ms)) |> Map.set("message", Json.JsonStr(message)) |> Map.set("seed", Json.JsonInt(seed)) |> Map.set("index", Json.JsonInt(index))
   match (Json.encode(Json.JsonObject(m)))
     | Ok(text) -> text
     | Err(_) -> "{}"
 }
 
-let print-json(c: Case, status: Str, ms: Int, message: Str, seed: Int) -> Unit {
-  write(stdout, json-escape-line(c, status, ms, message, seed))
+let print-json(c: Case, status: Str, ms: Int, message: Str, seed: Int, index: Int) -> Unit {
+  write(stdout, json-escape-line(c, status, ms, message, seed, index))
   write(stdout, "\n")
   ()
 }
@@ -525,7 +531,26 @@ let keep-output(lines: List Str, pass-line: Str, fail-line: Str, acc: List Str) 
   match (lines)
     | [] -> reverse(acc)
     | line :: rest ->
-      if (line == pass-line || line == fail-line || String.starts-with("file ", line)) -> keep-output(rest, pass-line, fail-line, acc) | keep-output(rest, pass-line, fail-line, line :: acc)
+      if (line == pass-line || line == fail-line || String.starts-with("file ", line) || String.starts-with("mn-test-seed ", line) || String.starts-with("mn-test-failing ", line) || String.starts-with("mn-test-message ", line)) -> keep-output(rest, pass-line, fail-line, acc) | keep-output(rest, pass-line, fail-line, line :: acc)
+
+let prefixed-line(lines: List Str, prefix: Str) -> Str =
+  match (lines)
+    | [] -> ""
+    | line :: rest ->
+      if (String.starts-with(prefix, line)) -> String.slice(String.length(prefix), String.length(line) - String.length(prefix), line) | prefixed-line(rest, prefix)
+
+let detail-of(lines: List Str) -> Str {
+  let seed = prefixed-line(lines, "mn-test-seed ")
+  let failing = prefixed-line(lines, "mn-test-failing ")
+  let message = prefixed-line(lines, "mn-test-message ")
+  let p1 =
+    if (String.length(seed) > 0) -> [String.concat("seed ", seed)] | []
+  let p2 =
+    if (String.length(failing) > 0) -> [String.concat("failing ", failing)] | []
+  let p3 =
+    if (String.length(message) > 0) -> [message] | []
+  String.join("; ", cat(cat(p1, p2), p3))
+}
 
 let first-nonempty-line(text: Str, fallback: Str) -> Str =
   match (split-lines(text))
@@ -536,7 +561,7 @@ let first-nonempty-line(text: Str, fallback: Str) -> Str =
 let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
   let started = now-ms()
   match (spawn-capture([bin, show(opts.seed), show(c.file-index), show(c.case-index)], ""))
-    | Err(_) -> Outcome(c, "failed", now-ms() - started, String.concat("cannot spawn ", bin), [], "")
+    | Err(_) -> Outcome(c, "failed", now-ms() - started, String.concat("cannot spawn ", bin), [], "", "")
     | Ok(SpawnOutput(st, text, err)) ->
       {
         let elapsed = now-ms() - started
@@ -547,13 +572,14 @@ let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
         let passed = has-line(lines, pass-line)
         let failed = has-line(lines, fail-line)
         let output = keep-output(lines, pass-line, fail-line, [])
-        let msg-assert = String.concat("assertion failed: ", c.name)
+        let detail = detail-of(lines)
+        let msg-assert = fail-message(c.name, detail)
         if (failed || exit-bad) ->
           {
             let msg =
               if (failed) -> msg-assert | if (String.length(err) > 0) -> first-nonempty-line(err, "test process failed") | "test process failed"
-            Outcome(c, "failed", elapsed, msg, output, err)
-          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err) | Outcome(c, "failed", elapsed, "test produced no result", output, err)
+            Outcome(c, "failed", elapsed, msg, output, err, detail)
+          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err, "") | Outcome(c, "failed", elapsed, "test produced no result", output, err, "")
       }
 }
 
@@ -576,14 +602,21 @@ let flush-file-state(fs: FileState, on: Bool) -> Unit =
 
 let print-outcome(outcome: Outcome, opts: Options) -> Unit =
   match (outcome)
-    | Outcome(c, status, _ms, _msg, output, _err) ->
+    | Outcome(c, status, _ms, msg, output, _err, detail) ->
       if (json-mode-on()) -> () |
       {
         if (opts.show-output) -> print-output-lines(output)
-        if (status == "skipped") -> print-skip-line(c.name, opts.on) | if (opts.verbose || opts.show-output) -> print-result-line(c.name, status == "passed", opts.on)
+        if (status == "skipped") -> print-skip-line(c.name, opts.on) |
+        if (status == "failed" && String.length(detail) > 0) ->
+          {
+            write(stdout, "  ")
+            write(stdout, msg)
+            write(stdout, "\n")
+            ()
+          } | if (opts.verbose || opts.show-output) -> print-result-line(c.name, status == "passed", opts.on)
       }
 
-let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str, fs: FileState, totals: Totals) -> Totals =
+let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str, fs: FileState, totals: Totals, idx: Int) -> Totals =
   match (cases)
     | [] ->
       {
@@ -602,24 +635,24 @@ let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str,
               }
         if (not(is-runnable-case(c))) ->
           {
-            if (json-mode-on()) -> print-json(c, "skipped", 0, "native only", opts.seed)
-            let out = Outcome(c, "skipped", 0, "native only", [], "")
+            if (json-mode-on()) -> print-json(c, "skipped", 0, "native only", opts.seed, idx)
+            let out = Outcome(c, "skipped", 0, "native only", [], "", "")
             print-outcome(out, opts)
             let added = add-total(totals, out)
             let fs2 =
               match (next-fs)
                 | FileState(d, p, f, s) -> FileState(d, p, f, s + 1)
-            run-cases(rest, opts, bin, originals, fs2, added)
+            run-cases(rest, opts, bin, originals, fs2, added, idx + 1)
           } |
         {
           let out = run-one(c, opts, bin)
-          if (json-mode-on()) -> print-json(c, out.status, out.ms, out.message, opts.seed)
+          if (json-mode-on()) -> print-json(c, out.status, out.ms, out.message, opts.seed, idx)
           print-outcome(out, opts)
           if (out.status == "failed") ->
             {
               if (not(json-mode-on())) ->
                 {
-                  explain-file(c.file, [String.concat("fail ", c.name)], originals)
+                  explain-file(c.file, [String.concat("fail ", c.name)], originals, out.detail)
                 }
             }
           let added = add-total(totals, out)
@@ -627,7 +660,7 @@ let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str,
             match (next-fs)
               | FileState(d, p, f, s) ->
                 if (out.status == "passed") -> FileState(d, p + 1, f, s) | FileState(d, p, f + 1, s)
-          run-cases(rest, opts, bin, originals, fs2, added)
+          run-cases(rest, opts, bin, originals, fs2, added, idx + 1)
         }
       }
 
@@ -673,13 +706,37 @@ let sort-by-shown(files: List Str, originals: Map Str Str) -> List Str =
 let totals-init() -> Totals =
   Totals(0, 0, 0, [], [])
 
+let case-key(c: Case) -> Str =
+  String.concat(c.display, String.concat(":", c.name))
+
+let shuffle-cases(cases: List Case, seed: Int) -> List Case =
+  sort-by(fn (c) = derive-seed(seed, case-key(c)), cases)
+
+let case-order(cases: List Case) -> Str =
+  String.join(", ", map(fn (c) = case-key(c), cases))
+
+let print-run-header(opts: Options, cases: List Case) -> Unit =
+  if (json-mode-on()) -> () |
+  {
+    write(stdout, "seed ")
+    write(stdout, show(opts.seed))
+    write(stdout, "\n")
+    if (opts.shuffle) ->
+      {
+        write(stdout, "order ")
+        write(stdout, case-order(cases))
+        write(stdout, "\n")
+        ()
+      }
+  }
+
 let print-list(cases: List Case, opts: Options) -> Unit =
   if (json-mode-on()) ->
     match (cases)
       | [] -> ()
       | c :: rest ->
         {
-          print-json(c, "skipped", 0, "listed", opts.seed)
+          print-json(c, "skipped", 0, "listed", opts.seed, 0)
           print-list(rest, opts)
         } |
   match (cases)
@@ -710,7 +767,9 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
         let cases = all-cases(sorted-files, docs)
         let failed =
           if (opts.only-failed) -> load-failed() | Map.empty()
-        let selected = select-cases(cases, opts, failed, [])
+        let selected0 = select-cases(cases, opts, failed, [])
+        let selected =
+          if (opts.shuffle) -> shuffle-cases(selected0, opts.seed) | selected0
         if (opts.list-only) ->
           {
             match (selected)
@@ -727,10 +786,11 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
             0
           } |
         {
+          print-run-header(opts, selected)
           let need-run = has-runnable(selected)
           if (not(need-run)) ->
             {
-              let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init())
+              let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
               finish-run(totals, started, on, opts, false)
             } |
           match (sorted-files)
@@ -744,7 +804,7 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
                 | Err(msg) -> report-suite-error(msg, started, on)
                 | Ok(bin) ->
                   {
-                    let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init())
+                    let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init(), 0)
                     finish-run(totals, started, on, opts, true)
                   }
         }
@@ -756,12 +816,17 @@ let finish-gather-error() -> Int {
   1
 }
 
-pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool) -> Int {
+pub let run-suite(paths: List Str, clean: Bool, verbose: Bool, show-output: Bool, quiet: Bool, cc: Str, runtime: Str, filter: Str, list-only: Bool, only-failed: Bool, seed-text: Str, shuffle: Bool) -> Int {
   let roots =
     match (paths)
       | [] -> ["."]
       | _ -> paths
-  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, default-seed())
+  let seed =
+    if (String.length(seed-text) == 0) -> default-seed() |
+    match (Int.from-str(seed-text))
+      | Some(n) -> n
+      | None -> default-seed()
+  let opts = Options(verbose, show-output, tty-color(1), filter, list-only, only-failed, seed, shuffle)
   match (gather(roots, Gathered([], Map.empty(), [])))
     | Err(_) -> finish-gather-error()
     | Ok(got) -> run-files(got, opts, clean, quiet || json-mode-on(), cc, runtime, roots)
