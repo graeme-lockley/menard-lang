@@ -809,59 +809,52 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
     | Gathered(files, originals, docs) ->
       {
         let sorted-files = sort-by-shown(files, originals)
-        let cases = all-cases(sorted-files, docs)
-        let failed =
-          if (opts.only-failed) -> load-failed() | Map.empty()
-        let selected0 = select-cases(cases, opts, failed, [])
-        let selected =
-          if (opts.shuffle) -> shuffle-cases(selected0, opts.seed) | selected0
-        if (opts.list-only) ->
+        if (sorted-files == []) ->
           {
-            match (selected)
-              | [] -> 0
-              | _ ->
-                {
-                  print-list(selected, opts)
-                  0
-                }
+            report-plain(String.concat("no tests found in ", join-sp(roots)))
+            1
           } |
-        if (selected == []) ->
-          match (sorted-files)
-            | [] ->
-              {
-                if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
-                0
-              }
-            | _ :: _ ->
-              match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
-                | Err(msg) -> report-suite-error(msg, started, on)
-                | Ok(_) ->
-                  {
-                    if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
-                    0
-                  } |
         {
-          print-run-header(opts, selected)
-          let need-run = has-runnable(selected, opts)
-          if (not(need-run)) ->
+          let cases = all-cases(sorted-files, docs)
+          let failed =
+            if (opts.only-failed) -> load-failed() | Map.empty()
+          let selected0 = select-cases(cases, opts, failed, [])
+          let selected =
+            if (opts.shuffle) -> shuffle-cases(selected0, opts.seed) | selected0
+          if (opts.list-only) ->
             {
-              let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
-              finish-run(totals, started, on, opts, false)
-            } |
-          match (sorted-files)
-            | [] ->
-              {
-                report-plain(String.concat("no tests found in ", join-sp(roots)))
-                1
-              }
-            | _ :: _ ->
-              match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
-                | Err(msg) -> report-suite-error(msg, started, on)
-                | Ok(bin) ->
+              match (selected)
+                | [] -> 0
+                | _ ->
                   {
-                    let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init(), 0)
-                    finish-run(totals, started, on, opts, true)
+                    print-list(selected, opts)
+                    0
                   }
+            } |
+          if (selected == []) ->
+            match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+              | Err(msg) -> report-suite-error(msg, started, on)
+              | Ok(_) ->
+                {
+                  if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
+                  0
+                } |
+          {
+            print-run-header(opts, selected)
+            let need-run = has-runnable(selected, opts)
+            if (not(need-run)) ->
+              {
+                let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
+                finish-run(totals, started, on, opts, false)
+              } |
+            match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+              | Err(msg) -> report-suite-error(msg, started, on)
+              | Ok(bin) ->
+                {
+                  let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init(), 0)
+                  finish-run(totals, started, on, opts, true)
+                }
+          }
         }
       }
 }

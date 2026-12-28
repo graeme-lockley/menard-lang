@@ -2,7 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -76,6 +78,21 @@ function parseJsonLines(stdout: string): JsonLine[] {
   if (text.length === 0) return [];
   return text.split("\n").map((line) => JSON.parse(line) as JsonLine);
 }
+
+test("stdlib has no fake @test true placeholders and net/http markers are native-only", () => {
+  const stdlibDir = join(ROOT, "stdlib");
+  const files = readdirSync(stdlibDir).filter((name) => name.endsWith(".mnd"));
+  for (const name of files) {
+    const text = readFileSync(join(stdlibDir, name), "utf8");
+    expect(text, name).not.toMatch(/^\s*;\s*@test\s+true\s*$/m);
+  }
+  for (const name of ["net.mnd", "http.mnd"]) {
+    const text = readFileSync(join(stdlibDir, name), "utf8");
+    expect(text, name).toContain("; @test-native");
+  }
+  const supervisor = readFileSync(join(stdlibDir, "supervisor.mnd"), "utf8");
+  expect(supervisor).toContain("; @test {");
+});
 
 test("native-test and CI flags are recognized", () => {
   const makefile = readFileSync(join(ROOT, "Makefile"), "utf8");
@@ -286,6 +303,65 @@ test "broken" = unbound-name
         expect(none.stdout).toMatch(/0 passed/);
       } finally {
         rmSync(failedCache, { recursive: true, force: true });
+      }
+    },
+    240_000,
+  );
+
+  test(
+    "missing test paths fail while filters selecting none of existing files pass",
+    () => {
+      const drivers: Array<[string, (args: string[]) => RunResult]> = [
+        ["host-interpreted", (args) => runHost(args, cache)],
+      ];
+      if (hasMn) {
+        drivers.push(["native", (args) => runNative(args, nativeCache)]);
+      }
+      const emptyDir = join(dir, "empty");
+      mkdirSync(emptyDir, { recursive: true });
+      const missing = join(dir, "missing.mnd");
+      for (const [driver, run] of drivers) {
+        const missingText = run([missing]);
+        expect(missingText.status, driver).toBe(1);
+        expect(missingText.stderr, driver).toContain(
+          `no tests found in ${missing}`,
+        );
+        expect(missingText.stdout, driver).toBe("");
+
+        const emptyText = run([emptyDir]);
+        expect(emptyText.status, driver).toBe(1);
+        expect(emptyText.stderr, driver).toContain(
+          `no tests found in ${emptyDir}`,
+        );
+
+        const missingJson = run([missing, "--json"]);
+        expect(missingJson.status, driver).toBe(1);
+        expect(missingJson.stderr, driver).toContain(
+          `no tests found in ${missing}`,
+        );
+        expect(missingJson.stdout, driver).toBe("");
+
+        const filteredNone = run([
+          casesFile,
+          "--filter",
+          "no such case",
+        ]);
+        expect(filteredNone.status, driver).toBe(0);
+        expect(filteredNone.stdout, driver).toMatch(/0 passed/);
+        expect(filteredNone.stderr, driver).toBe("");
+
+        const nativeNone = run([casesFile, "--native-only"]);
+        expect(nativeNone.status, driver).toBe(0);
+        expect(nativeNone.stdout, driver).toMatch(/0 passed/);
+
+        const listedNone = run([
+          casesFile,
+          "--filter",
+          "no such case",
+          "--list",
+        ]);
+        expect(listedNone.status, driver).toBe(0);
+        expect(listedNone.stdout, driver).toBe("");
       }
     },
     240_000,
