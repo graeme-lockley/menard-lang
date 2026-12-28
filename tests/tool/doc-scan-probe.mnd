@@ -1,0 +1,58 @@
+; Test probe: scan one file and print the structured result as JSON.
+import std/io
+import std/json as Json
+import std/list
+import std/map as Map
+import std/sys
+import "../../src/doc/scan.mnd"
+
+let kind-str(k: DeclKind) -> Str =
+  match (k)
+    | LetDecl -> "let"
+    | RuntimeDecl -> "runtime"
+    | RecordDecl -> "record"
+    | TypeDecl -> "type"
+    | AliasDecl -> "alias"
+
+let str-list-json(xs: List Str, acc: List (Json.Json)) -> List (Json.Json) =
+  match (xs)
+    | [] -> reverse(acc)
+    | h :: t -> str-list-json(t, Json.JsonStr(h) :: acc)
+
+let decl-json(d: DeclScan) -> Json.Json =
+  Json.JsonObject(Map.from-list([("module", Json.JsonStr(d.module)), ("name", Json.JsonStr(d.name)), ("kind", Json.JsonStr(kind-str(d.kind))), ("signature", Json.JsonStr(d.signature)), ("docs", Json.JsonArray(str-list-json(d.docs, []))), ("summary", Json.JsonStr(d.summary)), ("tests", Json.JsonArray(str-list-json(d.tests, []))), ("exported", Json.JsonBool(d.exported)), ("strict", Json.JsonBool(d.strict)), ("line", Json.JsonInt(d.line)), ("end-line", Json.JsonInt(d.end-line))]))
+
+let decls-json(ds: List DeclScan, acc: List (Json.Json)) -> List (Json.Json) =
+  match (ds)
+    | [] -> reverse(acc)
+    | d :: rest -> decls-json(rest, decl-json(d) :: acc)
+
+let import-json(i: ImportScan) -> Json.Json =
+  Json.JsonObject(Map.from-list([("spec", Json.JsonStr(i.spec)), ("alias", Json.JsonStr(i.alias-name)), ("reexport", Json.JsonBool(i.reexport)), ("names", Json.JsonArray(str-list-json(i.names, []))), ("line", Json.JsonInt(i.line))]))
+
+let imports-json(is: List ImportScan, acc: List (Json.Json)) -> List (Json.Json) =
+  match (is)
+    | [] -> reverse(acc)
+    | i :: rest -> imports-json(rest, import-json(i) :: acc)
+
+let error-json(e: ScanError) -> Json.Json =
+  Json.JsonObject(Map.from-list([("line", Json.JsonInt(e.line)), ("message", Json.JsonStr(e.message))]))
+
+let errors-json(es: List ScanError, acc: List (Json.Json)) -> List (Json.Json) =
+  match (es)
+    | [] -> reverse(acc)
+    | e :: rest -> errors-json(rest, error-json(e) :: acc)
+
+let module-json(m: ModuleScan) -> Json.Json =
+  Json.JsonObject(Map.from-list([("path", Json.JsonStr(m.path)), ("module", Json.JsonStr(m.module)), ("tier", Json.JsonStr(m.tier)), ("summary", Json.JsonStr(m.summary)), ("header", Json.JsonArray(str-list-json(m.header, []))), ("decls", Json.JsonArray(decls-json(m.decls, []))), ("imports", Json.JsonArray(imports-json(m.imports, []))), ("errors", Json.JsonArray(errors-json(m.errors, [])))]))
+
+let main() -> Int {
+  let m = scan-module(arg(0))
+  match (Json.encode(module-json(m)))
+    | Ok(text) ->
+      {
+        write(stdout, text)
+        0
+      }
+    | Err(_) -> 1
+}

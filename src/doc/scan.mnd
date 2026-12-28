@@ -1,0 +1,612 @@
+; Shared doc-comment scanner for the docs catalogue (`src/tools/docs.mnd`)
+; and the documentation model (`src/doc/model.mnd`).
+;
+; A doc comment is the contiguous `;` lines immediately above a declaration,
+; with no blank line before the form. Column-zero comments only. The first
+; prose line is the summary; `@test` lines record examples.
+;
+; Published declarations are `pub let`, `pub runtime`, `pub record`, `pub type`
+; and `pub alias`. The scanner also records private `let`/`runtime` forms so
+; `src/tools/docs.mnd` keeps its completeness check, and records module
+; headers, imports, re-exports and declaration line spans.
+import std/fs
+import std/io
+import std/list
+import std/path as Path
+import std/string as String
+
+; Legacy scanner result: the record text and whether every checked declaration
+; was complete.
+pub record Scan {
+  text: Str
+  ok: Bool
+}
+
+; The kind of a top-level declaration.
+pub type DeclKind =
+  | LetDecl
+  | RuntimeDecl
+  | RecordDecl
+  | TypeDecl
+  | AliasDecl
+
+; One source diagnostic found by the scanner (without a trailing newline).
+pub record ScanError {
+  line: Int
+  message: Str
+}
+
+; One top-level declaration, public or private, with its doc comment, canonical
+; line-based signature, doctests and source line span.
+pub record DeclScan {
+  module: Str
+  name: Str
+  kind: DeclKind
+  signature: Str
+  docs: List Str
+  summary: Str
+  tests: List Str
+  exported: Bool
+  strict: Bool
+  line: Int
+  end-line: Int
+}
+
+; One import or `pub import` re-export line.
+pub record ImportScan {
+  spec: Str
+  alias-name: Str
+  reexport: Bool
+  names: List Str
+  line: Int
+}
+
+; One scanned module file.
+pub record ModuleScan {
+  path: Str
+  module: Str
+  tier: Str
+  summary: Str
+  header: List Str
+  decls: List DeclScan
+  imports: List ImportScan
+  errors: List ScanError
+}
+
+; A `let`/`runtime` header, excluding any `=`/`{` body terminator.
+pub record Header {
+  raw: Str
+  rest: List Str
+}
+
+; Internal header parse with the terminator and last consumed line.
+record HeaderInfo {
+  raw: Str
+  rest: List Str
+  last-line: Int
+  term: Int
+  tail: Str
+}
+
+; Internal canonical type/record parse with lines consumed from the rest.
+record CanonInfo {
+  sig: Str
+  rest: List Str
+  consumed: Int
+}
+
+; Internal accumulator while walking one file.
+record ScanState {
+  decls: List DeclScan
+  imports: List ImportScan
+  errors: List ScanError
+}
+
+; Drop one leading space when the comment has one.
+; @test comment-body("; hi") => "hi"
+pub let comment-body(line: Str) -> Str {
+  let n = String.length(line)
+  let rest = String.slice(1, n - 1, line)
+  if (String.length(rest) > 0 && String.byte(0, rest) == 32) -> String.slice(1, String.length(rest) - 1, rest) | rest
+}
+
+; Collapse all whitespace runs to one space and trim.
+; @test collapse(" a   b ") => "a b"
+pub let collapse(s: Str) -> Str =
+  String.join(" ", String.words(s))
+
+; Drop a leading `pub ` when present.
+; @test strip-pub("pub let x = 1") => "let x = 1"
+pub let strip-pub(s: Str) -> Str =
+  if (String.starts-with("pub ", s)) -> String.slice(4, String.length(s) - 4, s) | s
+
+; Drop the first byte of s.
+; @test drop-first("abc") => "bc"
+pub let drop-first(s: Str) -> Str =
+  if (String.length(s) <= 1) -> "" | String.slice(1, String.length(s) - 1, s)
+
+; The symbol at the start of s, stopping at space, `[`, `(`, or `)`.
+; @test take-sym("foo(a)", 0, 6) => "foo"
+pub let take-sym(s: Str, i: Int, n: Int) -> Str =
+  if (i >= n) -> String.slice(0, n, s) |
+  {
+    let b = String.byte(i, s)
+    if (b == 32 || b == 91 || b == 40 || b == 41) -> String.slice(0, i, s) | take-sym(s, i + 1, n)
+  }
+
+; Bytes to skip before the name of a defn or runtime header.
+; @test header-skip("pub let x = 1") => 8
+pub let header-skip(line: Str) -> Int =
+  if (String.starts-with("pub runtime ", line)) -> 12 | if (String.starts-with("pub let ", line)) -> 8 | if (String.starts-with("runtime ", line)) -> 8 | 4
+
+; The function name from a defn or runtime header line.
+; @test defn-name("pub let add(a: Int) -> Int =") => "add"
+pub let defn-name(line: Str) -> Str {
+  let raw = String.slice(header-skip(line), String.length(line) - header-skip(line), line)
+  take-sym(raw, 0, String.length(raw))
+}
+
+; The name from a published record, type or alias header.
+; @test type-name("pub record Point {") => "Point"
+pub let type-name(line: Str) -> Str {
+  let raw = strip-pub(line)
+  let body =
+    if (String.starts-with("record ", raw)) -> String.slice(7, String.length(raw) - 7, raw) | if (String.starts-with("type ", raw)) -> String.slice(5, String.length(raw) - 5, raw) | if (String.starts-with("alias ", raw)) -> String.slice(6, String.length(raw) - 6, raw) | raw
+  take-sym(body, 0, String.length(body))
+}
+
+; True when line is a top-level defn or runtime header.
+; @test is-defn("let x = 1") => true
+pub let is-defn(line: Str) -> Bool =
+  String.starts-with("let ", line) || String.starts-with("pub let ", line) || String.starts-with("runtime ", line) || String.starts-with("pub runtime ", line)
+
+; True when line starts a published record, type or alias.
+; @test is-type-decl("pub record Point {") => true
+pub let is-type-decl(line: Str) -> Bool =
+  String.starts-with("pub record ", line) || String.starts-with("pub type ", line) || String.starts-with("pub alias ", line)
+
+; True when the defn or runtime binding is published.
+; @test is-pub("pub let x = 1") => true
+pub let is-pub(line: Str) -> Bool =
+  String.starts-with("pub let ", line) || String.starts-with("pub runtime ", line)
+
+; True when a doc line is a marker rather than summary prose.
+; @test skip-summary-line("@test f()") => true
+pub let skip-summary-line(body: Str) -> Bool =
+  String.starts-with("@", body) || String.starts-with("---", body) || String.trim(body) == ""
+
+; Prose lines before the first `@test` marker.
+; @test summary-lines(["one", "@test x"], []) => ["one"]
+pub let summary-lines(docs: List Str, acc: List Str) -> List Str =
+  match (docs)
+    | [] -> reverse(acc)
+    | h :: t ->
+      if (String.starts-with("@test", h)) -> reverse(acc) | if (skip-summary-line(h)) -> summary-lines(t, acc) | summary-lines(t, h :: acc)
+
+; The doc-comment summary: every prose line before the first `@test` marker,
+; whitespace-collapsed.
+; @test summary-of(["a", "b", "@test x"]) => "a b"
+pub let summary-of(docs: List Str) -> Str =
+  collapse(String.join(" ", summary-lines(docs, [])))
+
+; Doc lines that record an example.
+; @test tests-of(["a", "@test x"], []) => ["@test x"]
+pub let tests-of(docs: List Str, acc: List Str) -> List Str =
+  match (docs)
+    | [] -> reverse(acc)
+    | h :: t ->
+      if (String.starts-with("@test", h)) -> tests-of(t, h :: acc) | tests-of(t, acc)
+
+; `@module name` from a comment body, or the current module.
+; @test module-of("@module std/http", "") => "std/http"
+pub let module-of(body: Str, current: Str) -> Str =
+  if (String.starts-with("@module ", body)) -> String.slice(8, String.length(body) - 8, body) | current
+
+; True when `=` at i is an operator-name byte (`<=`, `>=`, `!=`, `==`).
+let is-op-eq(s: Str, i: Int) -> Bool =
+  if (i == 0) -> false |
+  {
+    let prev = String.byte(i - 1, s)
+    prev == 60 || prev == 62 || prev == 33 || prev == 61
+  }
+
+; Index of the first body `=` or `{` at bracket depth zero, or -1.
+let find-term(s: Str, i: Int, n: Int, depth: Int) -> Int =
+  if (i >= n) -> -1 |
+  {
+    let b = String.byte(i, s)
+    if (b == 40 || b == 91) -> find-term(s, i + 1, n, depth + 1) | if (b == 41 || b == 93) -> find-term(s, i + 1, n, depth - 1) | if (depth == 0 && (b == 123 || b == 61 && not(is-op-eq(s, i)))) -> i | find-term(s, i + 1, n, depth)
+  }
+
+; Internal header parser that records the terminator and consumed line.
+let collect-header-info(line: Str, rest: List Str, runtime: Bool, depth: Int, line-no: Int) -> HeaderInfo {
+  let n = String.length(line)
+  let at = find-term(line, 0, n, depth)
+  if (at >= 0) ->
+    {
+      let tail = String.slice(at + 1, n - at - 1, line)
+      HeaderInfo(String.slice(0, at, line), rest, line-no, String.byte(at, line), tail)
+    } |
+  if (runtime) -> HeaderInfo(line, rest, line-no, 0, "") |
+  match (rest)
+    | [] -> HeaderInfo(line, [], line-no, 0, "")
+    | next :: more -> collect-header-info(String.concat(line, " ", next), more, runtime, depth, line-no + 1)
+}
+
+; Collect a `let` / `runtime` header, excluding any `=` / `{` body terminator.
+; @test collect-header("let x =", ["  1"], false, 0) => Header("let x", ["  1"])
+pub let collect-header(line: Str, rest: List Str, runtime: Bool, depth: Int) -> Header {
+  match (collect-header-info(line, rest, runtime, depth, 1))
+    | HeaderInfo(raw, more, _, _, _) -> Header(raw, more)
+}
+
+; The canonical signature of a let/runtime header: no `pub`, `let` or `runtime`.
+; @test canonical-fn("pub let add(a: Int) -> Int", false) => "add(a: Int) -> Int"
+pub let canonical-fn(raw: Str, runtime: Bool) -> Str {
+  let no-pub = strip-pub(raw)
+  let body =
+    if (runtime && String.starts-with("runtime ", no-pub)) -> String.slice(8, String.length(no-pub) - 8, no-pub) | if (String.starts-with("let ", no-pub)) -> String.slice(4, String.length(no-pub) - 4, no-pub) | no-pub
+  collapse(body)
+}
+
+; Read record fields until the closing brace; returns fields and remaining lines.
+let collect-fields(ls: List Str, acc: List Str) -> List Str * List Str =
+  match (ls)
+    | [] -> (reverse(acc), [])
+    | raw :: rest ->
+      {
+        let t = String.trim(raw)
+        if (t == "}") -> (reverse(acc), rest) | if (t == "") -> collect-fields(rest, acc) | collect-fields(rest, collapse(t) :: acc)
+      }
+
+; Find byte b at or after i, or -1.
+let find-byte(s: Str, i: Int, n: Int, b: Int) -> Int =
+  if (i >= n) -> -1 | if (String.byte(i, s) == b) -> i | find-byte(s, i + 1, n, b)
+
+; Trim each non-empty comma-separated field and collapse its spaces.
+let inline-fields(parts: List Str, acc: List Str) -> List Str =
+  match (parts)
+    | [] -> reverse(acc)
+    | p :: rest ->
+      {
+        let t = String.trim(p)
+        if (t == "") -> inline-fields(rest, acc) | inline-fields(rest, collapse(t) :: acc)
+      }
+
+; Drop a trailing `{` after trimming.
+let without-open-brace(s: Str) -> Str {
+  let t = String.trim(s)
+  let n = String.length(t)
+  if (n > 0 && String.byte(n - 1, t) == 123) -> String.trim(String.slice(0, n - 1, t)) | t
+}
+
+; Canonical `record Name[params] { field: Type, ... }`.
+let canonical-record-info(line: Str, rest: List Str) -> CanonInfo {
+  let stripped = strip-pub(line)
+  let n = String.length(stripped)
+  let open = find-byte(stripped, 0, n, 123)
+  let close =
+    if (open >= 0) -> find-byte(stripped, open + 1, n, 125) | -1
+  if (open >= 0 && close > open) ->
+    {
+      let head = collapse(String.trim(String.slice(0, open, stripped)))
+      let inner = String.slice(open + 1, close - open - 1, stripped)
+      let fields = inline-fields(String.split(",", inner), [])
+      CanonInfo(String.concat(head, " { ", String.join(", ", fields), " }"), rest, 0)
+    } |
+  {
+    let head = collapse(without-open-brace(stripped))
+    match (collect-fields(rest, []))
+      | (fields, more) -> CanonInfo(String.concat(head, " { ", String.join(", ", fields), " }"), more, length(rest) - length(more))
+  }
+}
+
+; Canonical `record Name[params] { field: Type, ... }`.
+; @test canonical-record("pub record P {", ["  x: Int", "}"]) => Header("record P { x: Int }", [])
+pub let canonical-record(line: Str, rest: List Str) -> Header {
+  match (canonical-record-info(line, rest))
+    | CanonInfo(sig, more, _) -> Header(sig, more)
+}
+
+; Read constructor lines beginning with `|`.
+let collect-ctors(ls: List Str, acc: List Str) -> List Str * List Str =
+  match (ls)
+    | [] -> (reverse(acc), [])
+    | raw :: rest ->
+      {
+        let t = String.trim(raw)
+        if (String.starts-with("|", t)) -> collect-ctors(rest, collapse(drop-first(t)) :: acc) | (reverse(acc), ls)
+      }
+
+; Canonical `type Name = Ctor ... | ...`.
+let canonical-type-info(line: Str, rest: List Str) -> CanonInfo {
+  let after = strip-pub(line)
+  let n = String.length(after)
+  match (String.index-of("=", after))
+    | None -> CanonInfo(collapse(after), rest, 0)
+    | Some(at) ->
+      {
+        let head = collapse(String.slice(0, at, after))
+        let rhs = String.trim(String.slice(at + 1, n - at - 1, after))
+        match (collect-ctors(rest, []))
+          | (ctors, more) ->
+            {
+              let inline =
+                if (rhs == "") -> [] | [collapse(rhs)]
+              let all = append(ctors, inline)
+              CanonInfo(String.concat(head, " = ", String.join(" | ", all)), more, length(rest) - length(more))
+            }
+      }
+}
+
+; Canonical `type Name = Ctor ... | ...`.
+; @test canonical-type("pub type C =", ["  | Red", "  | Blue"]) => Header("type C = Red | Blue", [])
+pub let canonical-type(line: Str, rest: List Str) -> Header {
+  match (canonical-type-info(line, rest))
+    | CanonInfo(sig, more, _) -> Header(sig, more)
+}
+
+; One declaration scan record.
+let make-decl(module: Str, name: Str, kind: DeclKind, sig: Str, docs: List Str, exported: Bool, strict: Bool, line: Int, end-line: Int) -> DeclScan =
+  DeclScan(module, name, kind, sig, docs, summary-of(docs), tests-of(docs, []), exported, strict, line, end-line)
+
+; Whether this declaration is missing its summary.
+let decl-missing-summary(d: DeclScan) -> Bool =
+  d.strict && length(d.docs) == 0
+
+; Whether this strict exported declaration is missing a @test marker.
+let decl-missing-test(d: DeclScan) -> Bool =
+  d.strict && d.exported && length(d.tests) == 0
+
+; The legacy single-line diagnostic for one declaration, or "".
+let decl-error(d: DeclScan) -> Str =
+  if (decl-missing-summary(d)) -> String.concat("error: ", d.module, " ", d.name, " has no summary") | if (decl-missing-test(d)) -> String.concat("error: ", d.module, " ", d.name, " has no @test") | ""
+
+; Add a declaration and its scanner diagnostic to the state.
+let add-decl(d: DeclScan, st: ScanState) -> ScanState {
+  let err = decl-error(d)
+  let errs =
+    if (err == "") -> st.errors | ScanError(d.line, err) :: st.errors
+  ScanState(d :: st.decls, st.imports, errs)
+}
+
+; Last nonblank indented line of a `=` body, or header-end when empty.
+let indented-body-end(ls: List Str, line-no: Int, last: Int) -> Int =
+  match (ls)
+    | [] -> last
+    | raw :: rest ->
+      if (raw == "") -> indented-body-end(rest, line-no + 1, last) |
+      {
+        let b = String.byte(0, raw)
+        if (b == 32 || b == 9) -> indented-body-end(rest, line-no + 1, line-no) | last
+      }
+
+; Closing brace line of a `{` body, or the last line when malformed.
+let brace-body-end(ls: List Str, line-no: Int, last: Int) -> Int =
+  match (ls)
+    | [] -> last
+    | raw :: rest ->
+      {
+        let t = String.trim(raw)
+        if (String.length(t) > 0 && String.byte(0, t) == 125) -> line-no | if (raw == "") -> brace-body-end(rest, line-no + 1, last) | brace-body-end(rest, line-no + 1, line-no)
+      }
+
+; Exact end line of a declaration started at header-end.
+let decl-end-line(info: HeaderInfo, header-end: Int) -> Int {
+  let tail = String.trim(info.tail)
+  if (info.term == 123) ->
+    {
+      if (String.contains("}", tail)) -> header-end | brace-body-end(info.rest, header-end + 1, header-end)
+    } |
+  if (info.term == 61) ->
+    if (tail != "") -> header-end | indented-body-end(info.rest, header-end + 1, header-end) | header-end
+}
+
+; True when line begins an import or pub import form.
+let is-import-line(line: Str) -> Bool =
+  String.starts-with("import ", line) || String.starts-with("pub import ", line)
+
+; Trim each non-empty comma-separated import name.
+let parse-import-names(parts: List Str, acc: List Str) -> List Str =
+  match (parts)
+    | [] -> reverse(acc)
+    | p :: rest ->
+      {
+        let t = String.trim(p)
+        if (t == "") -> parse-import-names(rest, acc) | parse-import-names(rest, t :: acc)
+      }
+
+; Index of the end of an unquoted import spec, stopping at space or parenthesis.
+let spec-end(s: Str, i: Int, n: Int) -> Int =
+  if (i >= n) -> i |
+  {
+    let b = String.byte(i, s)
+    if (b == 32 || b == 9 || b == 40 || b == 41) -> i | spec-end(s, i + 1, n)
+  }
+
+; Parse the alias tail after `as`.
+let parse-alias-rest(rest: Str) -> Str {
+  let t = String.trim(rest)
+  if (String.starts-with("as ", t)) -> String.trim(String.slice(3, String.length(t) - 3, t)) | ""
+}
+
+; Parse one import line.
+let parse-import-line(line: Str, line-no: Int) -> ImportScan {
+  let reexport = String.starts-with("pub import ", line)
+  let body =
+    if (reexport) -> String.slice(11, String.length(line) - 11, line) | String.slice(7, String.length(line) - 7, line)
+  let n = String.length(body)
+  if (n > 0 && String.byte(0, body) == 34) ->
+    {
+      let close = find-byte(body, 1, n, 34)
+      if (close < 0) -> ImportScan(body, "", reexport, [], line-no) |
+      {
+        let spec = String.slice(1, close - 1, body)
+        let rest = String.slice(close + 1, n - close - 1, body)
+        ImportScan(spec, parse-alias-rest(rest), reexport, [], line-no)
+      }
+    } |
+  {
+    let end = spec-end(body, 0, n)
+    let spec = String.slice(0, end, body)
+    let rest = String.trim(String.slice(end, n - end, body))
+    if (String.length(rest) > 0 && String.byte(0, rest) == 40) ->
+      {
+        let close = find-byte(rest, 1, String.length(rest), 41)
+        let inner =
+          if (close > 0) -> String.slice(1, close - 1, rest) | String.slice(1, String.length(rest) - 1, rest)
+        ImportScan(spec, "", reexport, parse-import-names(String.split(",", inner), []), line-no)
+      } | ImportScan(spec, parse-alias-rest(rest), reexport, [], line-no)
+  }
+}
+
+; The module header metadata from the leading comment bodies.
+let header-module(bodies: List Str, current: Str) -> Str =
+  match (bodies)
+    | [] -> current
+    | h :: t -> header-module(t, module-of(h, current))
+
+; The tier marker from the leading comment bodies, or "".
+let tier-of(bodies: List Str) -> Str =
+  match (bodies)
+    | [] -> ""
+    | h :: t ->
+      if (String.starts-with("@stable", h)) -> "@stable" | if (String.starts-with("@experimental", h)) -> "@experimental" | if (String.starts-with("@internal", h)) -> "@internal" | tier-of(t)
+
+; Body comment text of the leading contiguous comment lines.
+let leading-comments(ls: List Str, acc: List Str) -> List Str =
+  match (ls)
+    | [] -> reverse(acc)
+    | raw :: rest ->
+      if (String.length(raw) > 0 && String.byte(0, raw) == 59) -> leading-comments(rest, comment-body(raw) :: acc) | reverse(acc)
+
+; Walk the lines of one file.
+let scan-lines(ls: List Str, line-no: Int, docs: List Str, module: Str, st: ScanState) -> ScanState =
+  match (ls)
+    | [] -> st
+    | raw :: rest ->
+      {
+        let line = raw
+        if (line == "") -> scan-lines(rest, line-no + 1, [], module, st) |
+        if (String.byte(0, line) == 59) ->
+          {
+            let body = comment-body(line)
+            scan-lines(rest, line-no + 1, append([body], docs), module-of(body, module), st)
+          } |
+        if (is-import-line(line)) -> scan-lines(rest, line-no + 1, [], module, ScanState(st.decls, parse-import-line(line, line-no) :: st.imports, st.errors)) |
+        if (is-defn(line)) ->
+          {
+            let runtime = String.starts-with("runtime ", line) || String.starts-with("pub runtime ", line)
+            let info = collect-header-info(line, rest, runtime, 0, line-no)
+            let consumed = length(rest) - length(info.rest)
+            let header-end = line-no + consumed
+            let end-line = decl-end-line(info, header-end)
+            let kind =
+              if (runtime) -> RuntimeDecl | LetDecl
+            let d = make-decl(module, defn-name(line), kind, canonical-fn(info.raw, runtime), docs, is-pub(line), true, line-no, end-line)
+            scan-lines(info.rest, header-end + 1, [], module, add-decl(d, st))
+          } |
+        if (is-type-decl(line)) ->
+          {
+            if (String.starts-with("pub record ", line)) ->
+              match (canonical-record-info(line, rest))
+                | CanonInfo(sig, more, consumed) ->
+                  {
+                    let d = make-decl(module, type-name(line), RecordDecl, sig, docs, true, false, line-no, line-no + consumed)
+                    scan-lines(more, line-no + consumed + 1, [], module, add-decl(d, st))
+                  } |
+            if (String.starts-with("pub type ", line)) ->
+              match (canonical-type-info(line, rest))
+                | CanonInfo(sig, more, consumed) ->
+                  {
+                    let d = make-decl(module, type-name(line), TypeDecl, sig, docs, true, false, line-no, line-no + consumed)
+                    scan-lines(more, line-no + consumed + 1, [], module, add-decl(d, st))
+                  } |
+            {
+              let sig = collapse(strip-pub(line))
+              let d = make-decl(module, type-name(line), AliasDecl, sig, docs, true, false, line-no, line-no)
+              scan-lines(rest, line-no + 1, [], module, add-decl(d, st))
+            }
+          } | scan-lines(rest, line-no + 1, [], module, st)
+      }
+
+; Lines of s, keeping blanks so a blank line can end a doc comment.
+; @test split-keep("a\nb\n", 0, 0, 4, []) => ["a", "b", ""]
+pub let split-keep(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str =
+  if (i > n) -> reverse(acc) | if (i == n || String.byte(i, s) == 10) -> split-keep(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc) | split-keep(s, i + 1, start, n, acc)
+
+; Scan source text as a module.
+pub let scan-text(path: Str, src: Str) -> ModuleScan {
+  let ls = split-keep(src, 0, 0, String.length(src), [])
+  let header = leading-comments(ls, [])
+  let module = header-module(header, "")
+  let tier = tier-of(header)
+  let summary = summary-of(header)
+  let scanned = scan-lines(ls, 1, [], module, ScanState([], [], []))
+  ModuleScan(path, module, tier, summary, header, reverse(scanned.decls), reverse(scanned.imports), reverse(scanned.errors))
+}
+
+; Scan one module file into the structured model.
+pub let scan-module(path: Str) -> ModuleScan =
+  match (read-file(path))
+    | Err(_) -> ModuleScan(path, "", "", "", [], [], [], [ScanError(1, String.concat("error: cannot read ", path))])
+    | Ok(src) -> scan-text(path, src)
+
+; Legacy record text for one structured module scan.
+let legacy-text(ds: List DeclScan, acc: Str, ok: Bool) -> Scan =
+  match (ds)
+    | [] -> Scan(acc, ok)
+    | d :: rest ->
+      {
+        let err = decl-error(d)
+        let note =
+          if (err == "") -> "" | String.concat(err, "\n")
+        let body =
+          if (d.exported) -> String.concat("module: ", d.module, "\nname: ", d.name, "\nsignature: ", d.signature, "\nsummary: ", d.summary, "\n", String.join("\n", d.tests), "\n\n") | ""
+        legacy-text(rest, String.concat(acc, String.concat(note, body)), ok && err == "")
+      }
+
+; Legacy `Scan` for one structured module.
+pub let legacy-scan(m: ModuleScan) -> Scan {
+  let base = legacy-text(m.decls, "", true)
+  match (base)
+    | Scan(text, ok) ->
+      if (length(m.errors) > 0 && length(m.decls) == 0) ->
+        {
+          let msg =
+            match (m.errors)
+              | e :: _ -> String.concat(e.message, "\n")
+              | [] -> ""
+          Scan(String.concat(msg, text), false)
+        } | Scan(text, ok && length(m.errors) == 0)
+}
+
+; Scan one library file. A missing file is a failure.
+pub let scan-file(path: Str) -> Scan =
+  legacy-scan(scan-module(path))
+
+; Library sources, not the colocated tests.
+; @test lib-name("foo.mnd") => true
+; @test lib-name("foo.test.mnd") => false
+pub let lib-name(name: Str) -> Bool =
+  String.ends-with(".mnd", name) && not(String.ends-with(".test.mnd", name))
+
+; Scan each library file in dir.
+let scan-names(dir: Str, names: List Str, acc: Scan) -> Scan =
+  match (names)
+    | [] -> acc
+    | name :: rest ->
+      if (lib-name(name)) ->
+        {
+          let one = scan-file(Path.join(name, dir))
+          match (one)
+            | Scan(text, ok) ->
+              match (acc)
+                | Scan(prev, pok) -> scan-names(dir, rest, Scan(String.concat(prev, text), pok && ok))
+        } | scan-names(dir, rest, acc)
+
+; The published records for dir, and whether every defn is documented.
+pub let library-docs(dir: Str) -> Scan =
+  match (list-dir(dir))
+    | Err(_) -> Scan("", false)
+    | Ok(names) -> scan-names(dir, sort(names), Scan("", true))
