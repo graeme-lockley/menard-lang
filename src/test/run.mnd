@@ -544,9 +544,10 @@ let split-capture(lines: List Str, proto: List Str, output: List Str) -> Capture
   match (lines)
     | [] -> Capture(reverse(proto), reverse(output))
     | line :: rest ->
-      match (String.index-of("\u{1e}", line))
+      match (String.index-of("", line))
         | None -> split-capture(rest, proto, line :: output)
-        | Some(i) -> {
+        | Some(i) ->
+          {
             let head = String.slice(0, i, line)
             let tail = String.slice(i + 1, String.length(line) - i - 1, line)
             let output2 =
