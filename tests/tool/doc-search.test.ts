@@ -83,11 +83,11 @@ describe("documentation search assets", () => {
     expect(api.search(ENTRIES, "")).toEqual([]);
     expect(api.search(ENTRIES, "   ")).toEqual([]);
     const exact = api.search(ENTRIES, "point");
-    expect(exact[0].name).toBe("point");
+    expect(exact[0]!.name).toBe("point");
     expect(exact.map((e) => e.name)).toEqual(["point", "Point", "point-add", "Point3", "distance", "make"]);
-    expect(api.search(ENTRIES, "POINT3")[0].name).toBe("Point3");
-    expect(api.search(ENTRIES, "std/geometry")[0].module).toBe("std/geometry");
-    expect(api.search(ENTRIES, "dimensions")[0].name).toBe("Point3");
+    expect(api.search(ENTRIES, "POINT3")[0]!.name).toBe("Point3");
+    expect(api.search(ENTRIES, "std/geometry")[0]!.module).toBe("std/geometry");
+    expect(api.search(ENTRIES, "dimensions")[0]!.name).toBe("Point3");
     expect(api.search(ENTRIES, "record").some((e) => e.kind === "record")).toBe(true);
   });
 

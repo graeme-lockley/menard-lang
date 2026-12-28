@@ -172,7 +172,7 @@ function startServer(exe: string, host: string, port: string, testBase = fixture
 
 describe("documentation server handler", () => {
   test("index lists stdlib, src and project modules", () => {
-    const [res] = respond([["GET", "/"]]);
+    const [res] = respond([["GET", "/"]]) as [ResponseRec];
     expect(res.status).toBe(200);
     expect(res["content-type"]).toBe("text/html; charset=utf-8");
     expect(res.body).toContain("3 modules indexed across the standard library, compiler sources and current project.");
@@ -191,7 +191,7 @@ describe("documentation server handler", () => {
       ["GET", "/source/std/base"],
       ["GET", "/search.json"],
       ["GET", "/version"],
-    ]);
+    ]) as [ResponseRec, ResponseRec, ResponseRec, ResponseRec];
     expect(module.status).toBe(200);
     expect(module.body).toContain("std/base");
     expect(module.body).toContain('id="base"');
@@ -219,7 +219,7 @@ describe("documentation server handler", () => {
       ["GET", "/assets/nope.js"],
       ["GET", "/assets/../style.css"],
       ["GET", "/assets/%2e%2e/style.css"],
-    ]);
+    ]) as [ResponseRec, ResponseRec, ResponseRec, ResponseRec, ResponseRec, ResponseRec];
     expect(css.status).toBe(200);
     expect(css.body).toBe("body { color: blue; }\n");
     expect(css["content-type"]).toBe("text/css; charset=utf-8");
@@ -261,7 +261,7 @@ describe("documentation server handler", () => {
       ["GET", "/module/std/base?tab=api"],
       ["GET", "/search.json?q=base"],
       ["GET", "/source/std/base?line=7"],
-    ]);
+    ]) as [ResponseRec, ResponseRec, ResponseRec];
     expect(module.status).toBe(200);
     expect(search.status).toBe(200);
     expect(source.status).toBe(200);
@@ -284,7 +284,7 @@ describe("documentation server handler", () => {
       ["HEAD", "/"],
       ["HEAD", "/nope"],
       ["HEAD", "/module/std/base"],
-    ]);
+    ]) as [ResponseRec, ResponseRec, ResponseRec];
     expect(headRoot.status).toBe(200);
     expect(headRoot.body).toBe("");
     expect(headRoot["content-type"]).toBe("text/html; charset=utf-8");

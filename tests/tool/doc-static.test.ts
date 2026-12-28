@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, relative } from "node:path";
 import vm from "node:vm";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -148,7 +148,7 @@ describe("static documentation output", () => {
       expect(tree1[key], key).toBe(tree2[key]);
       expect(tree1[key], key).not.toContain("\r");
       const bytes = readFileSync(join(out1, key));
-      expect(decoder.decode(bytes), key).toBe(tree1[key]);
+      expect(decoder.decode(bytes), key).toBe(tree1[key]!);
       expect(tree1[key], key).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
       expect(tree1[key], key).not.toContain("timestamp");
     }
@@ -163,7 +163,7 @@ describe("static documentation output", () => {
     expect(pages.length).toBe(5);
     let checked = 0;
     for (const page of pages) {
-      const html = tree[page];
+      const html = tree[page]!;
       expect(html, page).not.toContain("http://");
       expect(html, page).not.toContain("https://");
       expect(html, page).not.toContain("href=\"/");
@@ -225,7 +225,7 @@ describe("static documentation output", () => {
       search: (index: unknown, query: string) => { name: string; module: string }[];
     };
     const loaded = context.MENARD_DOC_SEARCH_INDEX as unknown;
-    expect(api.search(loaded, "beta")[0].module).toBe("std/beta");
+    expect(api.search(loaded, "beta")[0]!.module).toBe("std/beta");
     expect(tree["index.html"]).toContain('<script src="search-index.js"></script>');
     expect(tree["index.html"]).toContain('data-search-url="search.json"');
   });

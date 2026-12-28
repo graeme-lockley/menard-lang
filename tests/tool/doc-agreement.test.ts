@@ -8,7 +8,6 @@ import {
   readFileSync,
   readdirSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
 import { join, relative } from "node:path";
 import {

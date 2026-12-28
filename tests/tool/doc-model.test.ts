@@ -275,7 +275,7 @@ pub let other() -> Int = 1
     const raw = model["search-json"];
     expect(raw).toContain('\\"quoted\\"');
     expect(raw).toContain("\\\\");
-    const parsed = JSON.parse(raw) as { module: string; summary: string; url: string }[];
+    const parsed = JSON.parse(raw) as { kind: string; name: string; module: string; summary: string; url: string }[];
     const moduleEntry = parsed.find((e) => e.kind === "module" && e.module === "std/other")!;
     expect(moduleEntry.summary).toBe('Unrelated "quoted" \\ module.');
     expect(moduleEntry.url).toBe("module/std/other");
