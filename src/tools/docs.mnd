@@ -12,11 +12,33 @@
 ; Catalogue: bun run host/src/cli/menard.ts run src/tools/docs.mnd -- --check docs/stdlib.md
 ; Validates every live canonical signature against docs/stdlib.md and exits 1
 ; with one diagnostic per missing, changed or stale signature.
+import std/fs
 import std/io
 import std/list
+import std/path as Path
 import std/string as String
 import std/sys
 import "../doc/scan.mnd"
+
+; Scan each library file in dir.
+let scan-names(dir: Str, names: List Str, acc: Scan) -> Scan =
+  match (names)
+    | [] -> acc
+    | name :: rest ->
+      if (lib-name(name)) ->
+        {
+          let one = scan-file(Path.join(name, dir))
+          match (one)
+            | Scan(text, ok) ->
+              match (acc)
+                | Scan(prev, pok) -> scan-names(dir, rest, Scan(String.concat(prev, text), pok && ok))
+        } | scan-names(dir, rest, acc)
+
+; The published records for dir, and whether every defn is documented.
+let library-docs(dir: Str) -> Scan =
+  match (list-dir(dir))
+    | Err(_) -> Scan("", false)
+    | Ok(names) -> scan-names(dir, sort(names), Scan("", true))
 
 ; True when dir's library defns have summaries and every pub defn has @test.
 pub let library-docs-ok(dir: Str) -> Bool =

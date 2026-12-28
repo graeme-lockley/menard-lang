@@ -9,10 +9,8 @@
 ; and `pub alias`. The scanner also records private `let`/`runtime` forms so
 ; `src/tools/docs.mnd` keeps its completeness check, and records module
 ; headers, imports, re-exports and declaration line spans.
-import std/fs
 import std/io
 import std/list
-import std/path as Path
 import std/string as String
 
 ; Legacy scanner result: the record text and whether every checked declaration
@@ -237,7 +235,7 @@ let collect-header-info(line: Str, rest: List Str, runtime: Bool, depth: Int, li
 ; @test collect-header("let x =", ["  1"], false, 0) => Header("let x", ["  1"])
 pub let collect-header(line: Str, rest: List Str, runtime: Bool, depth: Int) -> Header {
   match (collect-header-info(line, rest, runtime, depth, 1))
-    | HeaderInfo(raw, more, _, _, _) -> Header(raw, more)
+    | HeaderInfo(raw, more, _, _, _) -> Header(String.trim(raw), more)
 }
 
 ; The canonical signature of a let/runtime header: no `pub`, `let` or `runtime`.
@@ -592,23 +590,3 @@ pub let scan-file(path: Str) -> Scan =
 ; @test lib-name("foo.test.mnd") => false
 pub let lib-name(name: Str) -> Bool =
   String.ends-with(".mnd", name) && not(String.ends-with(".test.mnd", name))
-
-; Scan each library file in dir.
-let scan-names(dir: Str, names: List Str, acc: Scan) -> Scan =
-  match (names)
-    | [] -> acc
-    | name :: rest ->
-      if (lib-name(name)) ->
-        {
-          let one = scan-file(Path.join(name, dir))
-          match (one)
-            | Scan(text, ok) ->
-              match (acc)
-                | Scan(prev, pok) -> scan-names(dir, rest, Scan(String.concat(prev, text), pok && ok))
-        } | scan-names(dir, rest, acc)
-
-; The published records for dir, and whether every defn is documented.
-pub let library-docs(dir: Str) -> Scan =
-  match (list-dir(dir))
-    | Err(_) -> Scan("", false)
-    | Ok(names) -> scan-names(dir, sort(names), Scan("", true))
