@@ -1,10 +1,31 @@
 # The standard library
 
-Import a module by name: `import std/list as List`. The value a pipe feeds is the last parameter, except where a function acts on a mutable cell or a path. Those take the cell or the path first.
+Import a module by name: `import std/list as List`.
+
+**Argument order.** The pipe feeds the last parameter for the collection and
+text modules (`List`, `Map`, `Set`, `Maybe`, `Result`, `String`), so
+`xs |> List.map(f)` works. The exceptions are fixed and explicit: mutable cells
+(`StringBuffer` and `Ref`) take the cell first (`Buf.append!(sb, s)`,
+`set!(r, v)`); `std/io` writes take the descriptor first (`write(fd, data)`,
+`write-line(fd, data)`); `std/path` takes the path or URL last
+(`join(segment, path)`, `with-query(params, url)`), while path-centric
+`std/fs` and `std/io` file calls take the path first (`list-dir(path)`,
+`read-file(path)`, `write-file(path, data)`). The raw map intrinsics
+`map-set`, `map-get`, and `map-keys` take the map first and are documented
+separately in [Map](#map); `Map.set`, `Map.lookup`, and `Map.has` are the
+pipe-last Menard wrappers.
 
 `std/basics` is in scope in every module. Everything else is an explicit import.
 
-A missing `Maybe` or a failed `Result` is `??` when you need a fallback (the `Err` payload is dropped on the fallback path); `?` propagates the failure from a function returning the same `Maybe`/`Result`. `to-maybe` remains when a real `Maybe` is needed downstream.
+A missing `Maybe` or a failed `Result` uses `??` for a fallback: the right-hand
+side runs only on the missing/`Err` path and the `Err` payload is discarded. `?`
+propagates the missing `Maybe` or `Err` early from a function returning the same
+`Maybe`/`Result` (otherwise `E_TYPE_QUESTION_RETURN`); it needs a space before
+`?` and a delimiter after it. `to-maybe` remains when a real `Maybe` is needed
+downstream. The rules are in [menard-spec.md §2.7](menard-spec.md#27-modules-exports-and-foreign-functions)
+and [§2.8.3](menard-spec.md#283-the-standard-library); the module promises are
+listed under the [stability tiers](#stability-tiers) and the
+[native-only boundary](#native-only-boundary).
 
 `show` of every showable value uses the canonical table in
 [menard-spec.md](menard-spec.md) §2.13 (`None`, `Some(1)`, `Point(1, 2)`,
@@ -23,10 +44,38 @@ Every library module declares one tier in its header comment:
 - **Internal:** `std/sched`.
   No promise; not for user code, and imports of an internal module from user files are refused by `tools/stability-lint.ts`.
 
-**Native-only boundary.** `std/net` and its TLS calls, plus `std/http` and
-`std/rest` layered on it, are native-only. Under `mn inter` every
-`Result`-returning network call returns `Err(Unsupported)` and close operations
-are inert no-ops. `std/supervisor` is experimental but not native-only.
+### Native-only boundary
+
+`std/net` and its TLS calls, plus `std/http` and `std/rest` layered on it, are
+native-only. Under `mn inter` every `Result`-returning network call returns
+`Err(Unsupported)` and close operations are inert no-ops. `std/supervisor` is
+experimental but not native-only.
+
+## Complexity and determinism
+
+- **List sorting.** `List.sort` and `List.sort-by` are stable top-down merge
+  sorts, `O(n log n)`, with no caller-supplied comparator. Equal keys keep the
+  earlier element first; the order is the derived language `compare` (spec
+  §2.11.O).
+- **List append.** `List.append` walks the piped list once, `O(n)` in the
+  length of that list.
+- **Map and Set.** `Map` is a persistent ordered AVL tree with structural
+  sharing: `set`, `remove`, `update`, and lookup are `O(log n)`; iteration is in
+  `compare` key order, so `keys`, `values`, `to-list`, and folds are
+  deterministic. `Set` wraps a `Map a Unit` and inherits the same complexity and
+  order.
+- **Unicode text.** `String.chars`, `chars-replacing`, `char-count`, and
+  `from-chars` are `O(n)` over input bytes, tail-recursive, and share the strict
+  UTF-8 policy (LIB-03; spec §2.3). `String.length` and byte indices stay
+  byte-oriented.
+- **JSON.** `Json.decode` is `O(n)` in input bytes and strictly RFC 8259;
+  `encode` and `encode-pretty` sort object keys from `Map.keys`, so output is
+  deterministic and finite-only.
+- **Network reads.** `std/net` `read`, `tls-read`, and `udp-recv` are
+  native-only and return `Err(Unsupported)` under `mn inter`. `std/http`
+  request reads are native-only and bounded by `Limits` (8 KiB request line,
+  64 KiB header block, 100 headers, 8 MiB body); exceeding a limit fails before
+  allocating the body. See the [native-only boundary](#native-only-boundary).
 
 ## Collections: Elm parity and deliberate divergences
 
