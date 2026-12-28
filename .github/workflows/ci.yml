@@ -86,7 +86,7 @@ jobs:
         run: make bootstrap
 
       - name: Native Menard tests
-        run: make native-test
+        run: ./mn test --verbose --timeout 60000 --seed 0
 
       - name: REPL tests
         run: make repl-test

@@ -53,7 +53,7 @@ make typecheck       # tsc --noEmit
 make fmt-check       # mn fmt --check over src/, stdlib/, examples/, tests/
 make decisions-nav-check  # docs/decisions.md navigation agrees with its entries
 make stability-lint  # stdlib tier markers, docs sync, and no user @internal imports
-make native-test     # ./mn test
+make native-test     # ./mn test --verbose --timeout 60000 --seed 0
 make bootstrap       # interpreter, stage0, stage1, stage2, and the fixed point
 ```
 

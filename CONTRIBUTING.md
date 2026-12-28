@@ -50,12 +50,12 @@ commands not run in CI are read-only checks verified against the live
 | `make docs-check` | Docs links, sync, and snippets through the host CLI, with no `./mn` | CI `host` job, Docs checks step |
 | `make bootstrap` | Interpreter, stage0, stage1, stage2, and the fixed point | CI `bootstrap` job, Bootstrap fixed point step |
 | `make check-fixed-point` | Fixed-point gate including `bc0 == bc1` and `stage1 == stage2` | CI `bootstrap` job runs it through `make bootstrap`; useful locally |
-| `make native-test` | `./mn test` over the colocated `*.test.mnd` suite | CI `bootstrap` job, Native Menard tests step |
+| `./mn test --verbose --timeout 60000 --seed 0` | Native `@test` lines over the colocated `*.test.mnd` suite; `make native-test` runs the same command | CI `bootstrap` job, Native Menard tests step |
 | `bun run host/src/cli/menard.ts check <file>` | Host CLI typecheck of one file | Local CLI check against the live host help |
 | `bun run host/src/cli/menard.ts run <file>` | Host CLI compile and run of one file | Local CLI check against the live host help |
 | `bun run host/src/cli/menard.ts fmt <file>` | Host CLI formatter for one file | Local CLI check against the live host help |
 | `bun run host/src/cli/menard.ts run src/tools/docs.mnd -- stdlib` | Stdlib doc comments and `@test` doctests | Local tool check against its Usage line |
-| `./mn test <file>` | Native `@test` lines in one named file | Local CLI check against `src/mn.mnd` known modes; CI runs `make native-test` |
+| `./mn test <file>` | Native `@test` lines in one named file | Local CLI check against `src/mn.mnd` known modes; CI runs the native-test command above |
 
 ## Formatting and commits
 

@@ -129,7 +129,7 @@ memory-checks: runtime-sb-gc
 # (`make` or `make bootstrap`). The GitHub Actions bootstrap job runs this
 # after the fixed point, so it does not rebuild ./mn.
 native-test:
-	./mn test --verbose
+	./mn test --verbose --timeout 60000 --seed 0
 
 # Standalone smoke `main` linked with the runtime (see runtime/README.md).
 runtime-smoke:

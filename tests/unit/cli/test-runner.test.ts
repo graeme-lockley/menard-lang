@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -75,6 +76,29 @@ function parseJsonLines(stdout: string): JsonLine[] {
   if (text.length === 0) return [];
   return text.split("\n").map((line) => JSON.parse(line) as JsonLine);
 }
+
+test("native-test and CI flags are recognized", () => {
+  const makefile = readFileSync(join(ROOT, "Makefile"), "utf8");
+  const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+  const mn = readFileSync(join(ROOT, "src/mn.mnd"), "utf8");
+  const command = "./mn test --verbose --timeout 60000 --seed 0";
+
+  expect(makefile).toMatch(
+    new RegExp(`^native-test:\n\t${command.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
+  );
+  const bootstrap = ci.slice(ci.indexOf("bootstrap:"));
+  expect(bootstrap).toContain("name: Native Menard tests");
+  expect(bootstrap).toContain(`run: ${command}`);
+  expect(bootstrap.indexOf("run: make bootstrap")).toBeGreaterThanOrEqual(0);
+  expect(bootstrap.indexOf(`run: ${command}`)).toBeGreaterThan(
+    bootstrap.indexOf("run: make bootstrap"),
+  );
+
+  expect(mn).toContain('Flag("--seed", true)');
+  expect(mn).toContain('Flag("--timeout", true)');
+  expect(mn).toContain("Kill a case after MS milliseconds and report E_TEST_TIMEOUT");
+  expect(mn).toContain("Pass N to Test.run-seed() and derive shuffle order");
+});
 
 describe.skipIf(!Bun.which("clang"))("mn test runner", () => {
   let dir: string;
