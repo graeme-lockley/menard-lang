@@ -25,6 +25,9 @@ describe("README first example (AC2)", () => {
     expect(prose).toMatch(/not integers|invalid/i);
     expect(prose).toMatch(/dropped|drop|discarded|discard/i);
     expect(prose).toContain("List.filter-map(Int.from-str");
+    expect(prose).toContain("Int.from-str(token) ?? 0");
+    expect(prose).toContain("??");
+    expect(prose).toMatch(/only where|default|become zero/i);
   });
 
   test("typechecks against the live stdlib", () => {
