@@ -17,7 +17,10 @@ alias Ints = List Int
 alias EnvMap = Map Str Str
 
 let sign(n: Int) -> Str =
-  if (n < 0) -> "negative" | if (n == 0) -> "zero" | "positive"
+  cond
+    | n < 0 -> "negative"
+    | n == 0 -> "zero"
+    | else -> "positive"
 
 let sum-to(n: Int) -> Int =
   loop (i = 0, acc = 0)

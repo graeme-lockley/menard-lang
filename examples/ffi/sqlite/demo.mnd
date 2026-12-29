@@ -123,4 +123,8 @@ let main() -> Int =
   match (arg-count())
     | 0 -> usage()
     | n ->
-      if (arg(0) == "demo" && n == 1) -> cmd-demo() | if (arg(0) == "exec" && n == 3) -> cmd-exec(arg(1), arg(2)) | if (arg(0) == "query" && n == 3) -> cmd-query(arg(1), arg(2)) | usage()
+      cond
+        | arg(0) == "demo" && n == 1 -> cmd-demo()
+        | arg(0) == "exec" && n == 3 -> cmd-exec(arg(1), arg(2))
+        | arg(0) == "query" && n == 3 -> cmd-query(arg(1), arg(2))
+        | else -> usage()

@@ -71,29 +71,31 @@ let user-json(u: User) -> Json =
 let handle(um: Pid (Ask UserReq UserRes), req: Request) -> Response =
   match (req)
     | Request(GET, path, _, _) ->
-      if (String.starts-with("/users/", path)) ->
-        {
-          let id = String.drop(7, path)
-          match (Actor.call(um, Get(id)))
-            | Err(_) -> Rest.bad-request("actor error")
-            | Ok(Missing) -> Rest.not-found()
-            | Ok(OkUser(u)) ->
-              match (Json.encode(user-json(u)))
-                | Ok(body) -> Rest.ok-json(body)
-                | Err(_) -> Rest.bad-request("unencodable json")
-            | Ok(_) -> Rest.bad-request("unexpected")
-        } |
-      if (String.starts-with("/search?q=", path)) ->
-        {
-          let q = String.drop(10, path)
-          match (Actor.call(um, Search(q)))
-            | Err(_) -> Rest.bad-request("actor error")
-            | Ok(OkUsers(xs)) ->
-              match (Json.encode(JsonArray(xs |> List.map(user-json))))
-                | Ok(body) -> Rest.ok-json(body)
-                | Err(_) -> Rest.bad-request("unencodable json")
-            | Ok(_) -> Rest.bad-request("unexpected")
-        } | Rest.not-found()
+      cond
+        | String.starts-with("/users/", path) ->
+          {
+            let id = String.drop(7, path)
+            match (Actor.call(um, Get(id)))
+              | Err(_) -> Rest.bad-request("actor error")
+              | Ok(Missing) -> Rest.not-found()
+              | Ok(OkUser(u)) ->
+                match (Json.encode(user-json(u)))
+                  | Ok(body) -> Rest.ok-json(body)
+                  | Err(_) -> Rest.bad-request("unencodable json")
+              | Ok(_) -> Rest.bad-request("unexpected")
+          }
+        | String.starts-with("/search?q=", path) ->
+          {
+            let q = String.drop(10, path)
+            match (Actor.call(um, Search(q)))
+              | Err(_) -> Rest.bad-request("actor error")
+              | Ok(OkUsers(xs)) ->
+                match (Json.encode(JsonArray(xs |> List.map(user-json))))
+                  | Ok(body) -> Rest.ok-json(body)
+                  | Err(_) -> Rest.bad-request("unencodable json")
+              | Ok(_) -> Rest.bad-request("unexpected")
+          }
+        | else -> Rest.not-found()
     | Request(PUT, "/users", _, body) ->
       match (Json.decode(body))
         | Err(_) -> Rest.bad-request("invalid json")
