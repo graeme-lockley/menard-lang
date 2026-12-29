@@ -676,6 +676,49 @@ function expectType(
   return applySubst(expected, s);
 }
 
+function isLambdaAst(ast: Ast): boolean {
+  return (
+    ast.tag === "list" &&
+    ast.kind === "paren" &&
+    ast.elems[0] !== undefined &&
+    (symStr(ast.elems[0]) === "fn" || symStr(ast.elems[0]) === "lambda")
+  );
+}
+
+function isDoAst(ast: Ast): boolean {
+  return (
+    ast.tag === "list" &&
+    ast.kind === "paren" &&
+    ast.elems[0] !== undefined &&
+    symStr(ast.elems[0]) === "do"
+  );
+}
+
+/** Check an expression against a known expected type (LANG-05). */
+function inferAgainst(
+  env: TypeEnv,
+  ast: Ast,
+  expected: Type,
+  local: Local,
+  subst: Subst,
+): Type {
+  if (isLambdaAst(ast)) {
+    return checkLambdaAgainst(env, ast as Ast & { tag: "list" }, expected, local, subst);
+  }
+  if (isDoAst(ast)) {
+    return inferSequence(
+      env,
+      (ast as Ast & { tag: "list" }).elems.slice(1),
+      local,
+      subst,
+      false,
+      expected,
+    );
+  }
+  const got = infer(env, ast, local, subst);
+  return expectType(env, got, expected, subst, ast.span);
+}
+
 export type TypedProgram = {
   forms: Ast[];
   env: TypeEnv;
@@ -1096,15 +1139,11 @@ function typecheckDefn(env: TypeEnv, ast: Ast & { tag: "list" }): void {
   const bodyType =
     parsed.body.length === 0
       ? prim("Unit")
-      : inferSequence(env, parsed.body, local, subst);
+      : inferSequence(env, parsed.body, local, subst, false, parsed.retType);
   env.returnType = prevRet;
-  expectType(
-    env,
-    bodyType,
-    parsed.retType,
-    subst,
-    parsed.body[parsed.body.length - 1]?.span ?? ast.span,
-  );
+  if (parsed.body.length === 0) {
+    expectType(env, bodyType, parsed.retType, subst, ast.span);
+  }
 }
 
 /** Register a defn's scheme without checking its body (pass 1). */
@@ -1662,8 +1701,9 @@ function inferDo(
   local: Local,
   subst: Subst,
   tail = false,
+  expected: Type | null = null,
 ): Type {
-  return inferSequence(env, ast.elems.slice(1), local, subst, tail);
+  return inferSequence(env, ast.elems.slice(1), local, subst, tail, expected);
 }
 
 /** Sequence of forms with do-like sequential `let` binding (spec §2.4). */
@@ -1673,12 +1713,14 @@ function inferSequence(
   local: Local,
   subst: Subst,
   tail = false,
+  expected: Type | null = null,
 ): Type {
   let last: Type = prim("Unit");
   const loc = new Map(local);
   for (let i = 0; i < forms.length; i++) {
     const e = forms[i]!;
-    const isTail = tail && i === forms.length - 1;
+    const isLast = i === forms.length - 1;
+    const isTail = tail && isLast;
     if (
       e.tag === "list" &&
       e.elems[0] &&
@@ -1690,16 +1732,21 @@ function inferSequence(
       if (explicit) {
         loc.set(explicit.name, explicit.scheme);
         last = explicit.valueType;
+        if (isLast && expected) last = expectType(env, last, expected, subst, e.span);
         continue;
       }
       const n = symStr(binder);
       const t = n ? inferNamedExpr(env, n, e.elems[2]!, loc, subst) : infer(env, e.elems[2]!, loc, subst);
       if (n) loc.set(n, { params: [], type: t });
       else bindPattern(env, binder, t, loc, subst, new Set());
-      last = t;
+      last = isLast && expected ? expectType(env, t, expected, subst, e.span) : t;
       continue;
     }
-    last = infer(env, e, loc, subst, isTail);
+    if (isLast && expected) {
+      last = inferAgainst(env, e, expected, loc, subst);
+    } else {
+      last = infer(env, e, loc, subst, isTail);
+    }
   }
   return last;
 }
@@ -1875,15 +1922,11 @@ function inferExplicitLocalFn(
   const bodyType =
     parsed.body.length === 0
       ? prim("Unit")
-      : inferSequence(env, parsed.body, loc, subst);
+      : inferSequence(env, parsed.body, loc, subst, false, parsed.retType);
   env.returnType = prevRet;
-  expectType(
-    env,
-    bodyType,
-    parsed.retType,
-    subst,
-    parsed.body[parsed.body.length - 1]?.span ?? expr.span,
-  );
+  if (parsed.body.length === 0) {
+    expectType(env, bodyType, parsed.retType, subst, expr.span);
+  }
   return {
     name: declared.name,
     scheme,
@@ -1953,7 +1996,8 @@ function checkLambdaAgainst(
 ): Type {
   const exp = applySubst(expected, subst);
   if (exp.tag !== "fn") {
-    return inferLambda(env, ast, local, subst);
+    const got = inferLambda(env, ast, local, subst);
+    return expectType(env, got, exp, subst, ast.span);
   }
   const parts = lambdaParts(ast);
   if (!parts) {
@@ -1984,10 +2028,9 @@ function checkLambdaAgainst(
     const prevRet = env.returnType;
     env.loopBindings = null;
     env.returnType = retTy;
-    const body = infer(env, parts.body, loc, subst);
+    inferAgainst(env, parts.body, retTy, loc, subst);
     env.loopBindings = prevLoop;
     env.returnType = prevRet;
-    expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
@@ -1997,10 +2040,9 @@ function checkLambdaAgainst(
   const prevRet = env.returnType;
   env.loopBindings = null;
   env.returnType = exp.ret;
-  const body = infer(env, parts.body, loc, subst);
+  inferAgainst(env, parts.body, exp.ret, loc, subst);
   env.loopBindings = prevLoop;
   env.returnType = prevRet;
-  expectType(env, body, exp.ret, subst, parts.body.span);
   return tFn(
     pts.map((p) => applySubst(p, subst)),
     applySubst(exp.ret, subst),
@@ -2031,10 +2073,9 @@ function inferLambda(
     const prevRet = env.returnType;
     env.loopBindings = null;
     env.returnType = retTy;
-    const body = infer(env, parts.body, loc, subst);
+    inferAgainst(env, parts.body, retTy, loc, subst);
     env.loopBindings = prevLoop;
     env.returnType = prevRet;
-    expectType(env, body, retTy, subst, parts.body.span);
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
@@ -2045,10 +2086,9 @@ function inferLambda(
   const prevRet = env.returnType;
   env.loopBindings = null;
   env.returnType = retVar;
-  const body = infer(env, parts.body, loc, subst);
+  inferAgainst(env, parts.body, retVar, loc, subst);
   env.loopBindings = prevLoop;
   env.returnType = prevRet;
-  unify(env, retVar, body, subst, parts.body.span);
   return tFn(
     pts.map((p) => applySubst(p, subst)),
     applySubst(retVar, subst),
@@ -2478,21 +2518,29 @@ function inferApp(
   }
   const args: Type[] = [];
   if (calleeFn.tag === "fn") {
+    const deferred: { index: number; ast: Ast; expected: Type | null }[] = [];
     for (let i = 0; i < argAsts.length; i++) {
       const a = argAsts[i]!;
-      const expected = calleeFn.params[i];
-      if (
-        expected &&
-        a.tag === "list" &&
-        a.kind === "paren" &&
-        a.elems[0] !== undefined &&
-        (symStr(a.elems[0]) === "fn" || symStr(a.elems[0]) === "lambda")
-      ) {
-        args.push(checkLambdaAgainst(env, a, expected, local, subst));
+      const expected = calleeFn.params[i] ?? null;
+      if (isLambdaAst(a)) {
+        deferred.push({ index: i, ast: a, expected });
       } else {
         const got = infer(env, a, local, subst);
         if (expected) expectType(env, got, expected, subst, a.span);
-        args.push(applySubst(got, subst));
+        args[i] = applySubst(got, subst);
+      }
+    }
+    for (const d of deferred) {
+      if (d.expected) {
+        args[d.index] = inferAgainst(
+          env,
+          d.ast,
+          applySubst(d.expected, subst),
+          local,
+          subst,
+        );
+      } else {
+        args[d.index] = applySubst(infer(env, d.ast, local, subst), subst);
       }
     }
   } else {
