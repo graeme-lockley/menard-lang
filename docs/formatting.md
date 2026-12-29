@@ -10,7 +10,9 @@ Canonical layout for Menard source, produced by `mn fmt` and checked by
 - Arms of `match`, `cond`, and `type` start with `| ` at the arm indent
   (base indent + 2). `cond` round-trips as `cond` and `if` round-trips as
   `if`; the formatter never rewrites `if` to `cond`, `cond` to `if`, or
-  `when` to `if`.
+  `when` to `if`. `cond` is canonical for a multi-arm laid-out conditional,
+  including a chain of two or more tests whose `else` arm is another `if`;
+  an inline single-test `if` stays `if`. `mn fmt` preserves the form it reads.
 
 ## Blocks and braces
 

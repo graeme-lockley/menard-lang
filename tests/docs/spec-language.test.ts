@@ -102,3 +102,14 @@ test("cond preservation is documented", () => {
     "the formatter never rewrites `if` to `cond`, `cond` to `if`, or `when` to `if`",
   );
 });
+
+test("cond canonical choice is documented", () => {
+  const indentation = flat(section(formatting, "## Indentation"));
+  expect(indentation).toContain(
+    "`cond` is canonical for a multi-arm laid-out conditional",
+  );
+  expect(indentation).toContain("including a chain of two or more tests");
+  expect(indentation).toContain("an inline single-test `if` stays `if`");
+  expect(indentation).toContain("`mn fmt` preserves the form it reads");
+  expect(formatting).not.toMatch(/cond-migrate|one-shot|migration tool/);
+});
