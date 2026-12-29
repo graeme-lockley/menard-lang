@@ -23,17 +23,19 @@ const liveExports = [...intSource.matchAll(/^pub\s+let\s+([A-Za-z0-9_-]+)/gm)].m
   (m) => m[1]!,
 );
 const stdlibInt = section(stdlib, "## Int");
+const guideValues = section(guide, "## Values and functions");
 const guideStrings = section(guide, "### Strings and characters");
 const requiredStrings = ['""', '"-"', '"12x"', '"-12x"', '" 12"'];
 
 describe("Int documentation sync (AC4)", () => {
-  test("both sections mention every live std/int export and no removed parse", () => {
-    expect(liveExports).toEqual(["from-str", "to-float"]);
+  test("stdlib Int and guide sections mention every live std/int export and no removed parse", () => {
+    expect(liveExports).toEqual(["from-str", "to-float", "pow"]);
     for (const doc of [stdlibInt, guideStrings]) {
       for (const name of liveExports) expect(doc).toContain(name);
       expect(doc).not.toMatch(/`parse`|\bparse\s*\(/);
       expect(doc).not.toMatch(/Int\.parse|I\.parse/);
     }
+    expect(guideValues).toContain("Int.pow");
   });
 
   test("both sections document the edge strings, leading plus, overflow and migration", () => {

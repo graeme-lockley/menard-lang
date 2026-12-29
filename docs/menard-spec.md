@@ -1478,7 +1478,7 @@ close operations are inert.
 | `std/set` | `@stable` | `empty`, `singleton`, `insert`, `remove`, `member`, `size`, `is-empty`, `union`, `intersection`, `difference`, `is-subset`, `to-list`, `from-list`, `filter`, `fold`, `map`, `foldr`, `partition` |
 | `std/string` | `@stable` | `length`, `byte`, `slice`, `concat`, `from-char`, `Utf8Error`, `chars`, `chars-replacing`, `char-count`, `from-chars`, `from-int`, `is-digit-byte`, `hex-value`, `is-empty`, `starts-with`, `ends-with`, `contains`, `drop`, `drop-right`, `left`, `right`, `repeat`, `replace`, `trim`, `trim-left`, `trim-right`, `index-of`, `index-of-from`, `split`, `split-using`, `join`, `lines`, `words`, `reverse`, `pad-left`, `pad-right`, `pad`, `indexes`, `to-upper`, `to-lower` |
 | `std/char` | `@stable` | `to-code`, `from-code`, `is-digit`, `is-upper`, `is-lower`, `is-alpha`, `is-whitespace`, `to-upper`, `to-lower` |
-| `std/int` | `@stable` | `from-str`, `to-float` |
+| `std/int` | `@stable` | `from-str`, `to-float`, `pow` |
 | `std/float` | `@stable` | `from-str`, `to-str`, `is-nan`, `is-infinite`, `is-finite`, `nan`, `infinity`, `epsilon`, `f<`, `f<=`, `f>`, `f>=`, `abs`, `min`, `max`, `sqrt`, `floor`, `ceil`, `round`, `trunc`, `to-int` |
 | `std/random` | `@stable` | `Random` handle, `seed`, `int`, `int-between`, `float`, `bool`, `choice`, `shuffle` (pure Menard, not for cryptography) |
 | `std/string-buffer` | `@stable` | `new`, `append!`, `append-byte!`, `length`, `clear!`, `to-str`, `take-str!`, `append-show!` |

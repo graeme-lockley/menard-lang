@@ -36,13 +36,14 @@ function textOf(file: string): string | null {
 }
 
 describe("Int.from-str is the only integer parser (AC1)", () => {
-  test("stdlib/int.mnd exports from-str returning Maybe Int and to-float returning Float", () => {
+  test("stdlib/int.mnd exports from-str, to-float and pow with the documented signatures", () => {
     const exports = [...intFile.matchAll(/^pub\s+let\s+([A-Za-z0-9_-]+)/gm)].map(
       (m) => m[1]!,
     );
-    expect(exports).toEqual(["from-str", "to-float"]);
+    expect(exports).toEqual(["from-str", "to-float", "pow"]);
     expect(intFile).toMatch(/pub\s+let\s+from-str\([^)]*\)\s*->\s*Maybe\s+Int\b/);
     expect(intFile).toMatch(/pub\s+let\s+to-float\([^)]*\)\s*->\s*Float\b/);
+    expect(intFile).toMatch(/pub\s+let\s+pow\([^)]*\)\s*->\s*Int\b/);
     expect(intFile).not.toMatch(/^pub\s+let\s+parse\b/m);
     expect(intFile).not.toMatch(/^let\s+parse-rest\b/m);
   });

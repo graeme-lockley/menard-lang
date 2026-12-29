@@ -73,6 +73,10 @@ The smallest pieces are values: `42`, `true`, `"hello"`, `'A'`.
 `Int` is one integer type. Its arithmetic is 63-bit and wraps: `/` truncates
 toward zero, `%` takes the dividend's sign, and division by zero panics. The
 full rules are in [§2.2](menard-spec.md#22-values-representation-and-arithmetic).
+`Int.pow(base, exp)` raises to a power with the same wrapping multiplication
+(`Int.pow(2, 63) == 0`), defines `Int.pow(0, 0) == 1`, and treats negative
+exponents as a truncated reciprocal (`1` for base `1`, `±1` by parity for base
+`-1`, otherwise `0`) without panicking; see [`std/int`](stdlib.md#int).
 `Str` is a sequence of bytes, not necessarily
 text. `Char` is one Unicode scalar; `show` of a `Char` is a character literal
 (`'A'`, `'\n'`, `'\u{1F600}'`), not a code point. Use `String.from-char` when
@@ -579,7 +583,9 @@ the 63-bit range, `-4611686018427387904` through `4611686018427387903`.
 `""`, `"-"`, `"12x"`, `"-12x"`, `" 12"`, a leading `+` (`"+12"`), and
 overflow are `None`. Use `?? 0` where a default is intended, or
 `List.filter-map(Int.from-str, xs)` to drop invalid tokens; see the
-[LIB-08 migration](migration.md#lib-08).
+[LIB-08 migration](migration.md#lib-08). `Int.pow` raises an `Int` to a power
+with wrapping multiplication, `Int.pow(0, 0) == 1`, and negative exponents use
+the truncated reciprocal rule.
 
 `Int.to-float` converts an `Int` to the nearest `Float`, rounding ties to even;
 `Float.to-int` goes back and returns `None` out of range. See

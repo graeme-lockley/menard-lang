@@ -419,8 +419,16 @@ UTF-8 in a `Str`.
 | --- | --- | --- | --- |
 | `from-str(s)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more ASCII digits inside the 63-bit range, otherwise `None`. | `from-str(n: Str) -> Maybe Int` | The integer spelled by n: an optional leading minus followed by one or more ASCII digits. Empty, a lone minus, a leading plus, whitespace, trailing junk, and values outside the 63-bit Int range are None. |
 | `to-float(n)` | The `Float` nearest to `n`, rounding ties to even. See `std/float` and `Float.to-int`. | `to-float(n: Int) -> Float` | The Float nearest to n, rounding ties to even. Exact for \|n\| <= 2^53. |
+| `pow(base, exp)` | `base` raised to `exp` with wrapping multiplication modulo 2^63. `0^0` is `1`; a negative exponent yields the truncated reciprocal (`1` for base 1, parity of `-1` for base -1, otherwise `0`), never a panic. | `pow(base: Int, exp: Int) -> Int` | The value of base raised to exp, wrapping modulo 2^63 like multiplication. |
 
 The full `Int` range is `-4611686018427387904` through `4611686018427387903`.
+`Int.pow(base, exp)` uses binary exponentiation with ordinary wrapping `*`, so
+it is O(log exp) and agrees with repeated multiplication modulo 2^63: for
+example `Int.pow(2, 62)` is `-4611686018427387904` and `Int.pow(2, 63)` is `0`.
+`Int.pow(0, 0)` is `1`. A negative exponent never panics and never negates
+`exp`: the result is the truncated integer reciprocal, `1` when `base` is `1`,
+`1` or `-1` by parity when `base` is `-1`, and `0` for every other base
+(including `0` and `|base| > 1`).
 `Int.from-str` rejects `""`, a lone minus `"-"`, a leading `+` (`"+12"`),
 and whitespace (`" 12"`). Trailing junk such as `"12x"` or `"-12x"` is
 `None`, and overflow outside the range (for example `"4611686018427387904"`
