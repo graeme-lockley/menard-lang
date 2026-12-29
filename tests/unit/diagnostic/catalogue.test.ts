@@ -282,6 +282,7 @@ describe("error-code catalogue (DOC-05)", () => {
       E_TYPE_ORDERABLE: "is not orderable",
       E_TYPE_QUESTION_RETURN: "? requires a function returning Maybe or Result, but this function returns ${shown}",
       E_TYPE_SHOWABLE: "is not showable",
+      E_TYPE_AMBIGUOUS_LAMBDA: "lambda parameter ",
       E_TYPE_ARITY: "function arity mismatch:",
       E_TYPE_OCCURS: "infinite type",
       E_TYPE_RECUR: "recur outside loop",
@@ -323,6 +324,7 @@ describe("error-code catalogue (DOC-05)", () => {
       E_DESUGAR_PIPE: "1 |> 2\n",
       E_TYPE_REST: "let f(xs: Int ...) -> Int = 0\n",
       E_TYPE_SPREAD: "f(...1)\n",
+      E_TYPE_AMBIGUOUS_LAMBDA: "let f = fn (u) = u.name\n",
       E_TYPE_ARITY: "let f(x: Int, y: Int) -> Int =\n  x + y\nf(1)\n",
       E_TYPE_DUPLICATE: "type Color =\n  | Red\ntype Color =\n  | Blue\n",
       E_TYPE_EXHAUSTIVE:

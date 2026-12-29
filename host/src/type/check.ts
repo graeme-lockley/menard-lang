@@ -23,6 +23,10 @@ import {
 } from "./types.ts";
 import type { Span } from "../reader/span.ts";
 
+type OpenLambdaParam =
+  | { kind: "var"; id: number; name: string; span: Span }
+  | { kind: "param"; param: string; name: string; span: Span };
+
 export type TypeEnv = {
   /** value bindings: name → scheme */
   values: Map<string, Scheme>;
@@ -49,6 +53,10 @@ export type TypeEnv = {
   returnType: Type | null;
   /** temporarily suppress generic arity errors for a closure-arity call */
   suppressArity: boolean;
+  /** unannotated lambda parameters whose bound type is still open */
+  openLambdaParams: OpenLambdaParam[];
+  /** fresh vars returned from an ambiguous projection, for chain suppression */
+  ambiguousProjectionVars: Set<number>;
 };
 
 /** Local bindings: ordinary ones are monomorphic (`params: []`). */
@@ -70,6 +78,8 @@ export function emptyEnv(): TypeEnv {
     importedTypes: new Set(),
     returnType: null,
     suppressArity: false,
+    openLambdaParams: [],
+    ambiguousProjectionVars: new Set(),
   };
   installBuiltins(env);
   return env;
@@ -257,6 +267,51 @@ function err(
 
 function freshVar(env: TypeEnv, name?: string): Type {
   return { tag: "var", id: env.nextVar++, name };
+}
+
+function recordOpenLambdaParam(env: TypeEnv, t: Type, name: string, span: Span): void {
+  if (t.tag === "var") {
+    env.openLambdaParams.push({ kind: "var", id: t.id, name, span });
+  } else if (t.tag === "param") {
+    env.openLambdaParams.push({ kind: "param", param: t.name, name, span });
+  }
+}
+
+function findOpenLambdaParam(env: TypeEnv, t: Type): OpenLambdaParam | null {
+  if (t.tag === "var") {
+    return env.openLambdaParams.find((p) => p.kind === "var" && p.id === t.id) ?? null;
+  }
+  if (t.tag === "param") {
+    return env.openLambdaParams.find((p) => p.kind === "param" && p.param === t.name) ?? null;
+  }
+  return null;
+}
+
+function freshAmbiguousVar(env: TypeEnv): Type {
+  const v = freshVar(env);
+  if (v.tag === "var") env.ambiguousProjectionVars.add(v.id);
+  return v;
+}
+
+function emitAmbiguousLambda(env: TypeEnv, entry: OpenLambdaParam): Type {
+  err(
+    env,
+    "E_TYPE_AMBIGUOUS_LAMBDA",
+    `lambda parameter ${entry.name} has no known type`,
+    entry.span,
+    undefined,
+    `annotate parameter ${entry.name} with its record or product type`,
+  );
+  return freshAmbiguousVar(env);
+}
+
+function handleAmbiguousProjection(env: TypeEnv, receiver: Type): Type | null {
+  if (receiver.tag === "var" && env.ambiguousProjectionVars.has(receiver.id)) {
+    return freshAmbiguousVar(env);
+  }
+  const entry = findOpenLambdaParam(env, receiver);
+  if (!entry) return null;
+  return emitAmbiguousLambda(env, entry);
 }
 
 function symStr(ast: Ast): string | null {
@@ -1555,6 +1610,8 @@ function inferProject(
       return freshVar(env);
     }
     const objTy = applySubst(infer(env, obj, local, subst), subst);
+    const ambiguous = handleAmbiguousProjection(env, objTy);
+    if (ambiguous) return ambiguous;
     if (objTy.tag !== "product") {
       err(env, "E_TYPE_MISMATCH", `expected a product, found ${typeShow(objTy)}`, obj.span);
       return freshVar(env);
@@ -1587,6 +1644,8 @@ function inferProject(
     }
   }
   const objTy = applySubst(infer(env, obj, local, subst), subst);
+  const ambiguous = handleAmbiguousProjection(env, objTy);
+  if (ambiguous) return ambiguous;
   if (objTy.tag !== "nominal" || objTy.kind !== "record") {
     err(env, "E_TYPE_MISMATCH", `expected a record, found ${typeShow(objTy)}`, obj.span);
     return freshVar(env);
@@ -1955,8 +2014,10 @@ function bindLambdaParam(
   if (p.tag === "sym") {
     const n = symStr(p)!;
     const v = expected ?? freshVar(env, n);
-    local.set(n, { params: [], type: applySubst(v, subst) });
-    return applySubst(v, subst);
+    const bound = applySubst(v, subst);
+    local.set(n, { params: [], type: bound });
+    recordOpenLambdaParam(env, bound, n, p.span);
+    return bound;
   }
   if (p.tag === "list" && symStr(p.elems[0]!) === "param" && p.elems[1] && p.elems[2]) {
     const ty = parseTypeExpr(env, p.elems[2]!, new Set());
@@ -2015,6 +2076,8 @@ function checkLambdaAgainst(
       "check the call: expected and found argument counts must match",
     );
   }
+  const prevOpen = env.openLambdaParams;
+  env.openLambdaParams = [...prevOpen];
   for (let i = 0; i < pelems.length; i++) {
     pts.push(bindLambdaParam(env, pelems[i]!, loc, subst, exp.params[i] ?? null));
   }
@@ -2028,6 +2091,7 @@ function checkLambdaAgainst(
     inferAgainst(env, parts.body, retTy, loc, subst);
     env.loopBindings = prevLoop;
     env.returnType = prevRet;
+    env.openLambdaParams = prevOpen;
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
@@ -2040,6 +2104,7 @@ function checkLambdaAgainst(
   inferAgainst(env, parts.body, exp.ret, loc, subst);
   env.loopBindings = prevLoop;
   env.returnType = prevRet;
+  env.openLambdaParams = prevOpen;
   return tFn(
     pts.map((p) => applySubst(p, subst)),
     applySubst(exp.ret, subst),
@@ -2061,6 +2126,8 @@ function inferLambda(
   const pts: Type[] = [];
   const pelems = parts.params.tag === "list" ? parts.params.elems : [];
   checkClosureParams(env, pelems);
+  const prevOpen = env.openLambdaParams;
+  env.openLambdaParams = [...prevOpen];
   for (const p of pelems) {
     pts.push(bindLambdaParam(env, p, loc, subst, null));
   }
@@ -2073,6 +2140,7 @@ function inferLambda(
     inferAgainst(env, parts.body, retTy, loc, subst);
     env.loopBindings = prevLoop;
     env.returnType = prevRet;
+    env.openLambdaParams = prevOpen;
     return tFn(
       pts.map((p) => applySubst(p, subst)),
       applySubst(retTy, subst),
@@ -2083,9 +2151,11 @@ function inferLambda(
   const prevRet = env.returnType;
   env.loopBindings = null;
   env.returnType = retVar;
-  inferAgainst(env, parts.body, retVar, loc, subst);
+  const bodyTy = infer(env, parts.body, loc, subst);
+  unify(env, retVar, bodyTy, subst, parts.body.span);
   env.loopBindings = prevLoop;
   env.returnType = prevRet;
+  env.openLambdaParams = prevOpen;
   return tFn(
     pts.map((p) => applySubst(p, subst)),
     applySubst(retVar, subst),

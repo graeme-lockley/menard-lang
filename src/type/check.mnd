@@ -53,6 +53,13 @@ pub record TypeError {
 ; looked up again once that `defn`'s check is done — behaviourally
 ; identical to discarding a fresh `Subst` per body, at the cost of the map
 ; growing monotonically instead of being reclaimed.
+record OpenLambdaParam {
+  var-id: Maybe Int
+  param-name: Maybe Str
+  name: Str
+  span: Span
+}
+
 pub record TypeEnv {
   values: Ref (Map Str Scheme)
   direct-fns: Ref (Map Str Bool)
@@ -66,6 +73,8 @@ pub record TypeEnv {
   recur-tail: Ref Bool
   ret-type: Ref (Maybe Type)
   suppress-arity: Ref Bool
+  open-lambda-params: Ref (List OpenLambdaParam)
+  ambiguous-vars: Ref (Map Int Bool)
 }
 
 ; `?` kind remembered while inferring, consumed when rewriting to match.
@@ -232,6 +241,67 @@ let fresh-var(env: TypeEnv, name: Str) -> Type {
 let fresh-var-anon(env: TypeEnv) -> Type =
   fresh-var(env, "")
 
+let record-open-lambda-param!(env: TypeEnv, t: Type, name: Str, sp: Span) -> Unit =
+  match (t)
+    | TVar(id, _) -> set!(env.open-lambda-params, OpenLambdaParam(Some(id), None, name, sp) :: deref(env.open-lambda-params))
+    | TParam(p) -> set!(env.open-lambda-params, OpenLambdaParam(None, Some(p), name, sp) :: deref(env.open-lambda-params))
+    | _ -> ()
+
+let open-lambda-entry-for-var(params: List OpenLambdaParam, id: Int) -> Maybe OpenLambdaParam =
+  match (params)
+    | [] -> None
+    | p :: rest ->
+      match (p.var-id)
+        | Some(pid) ->
+          if (pid == id) -> Some(p) | open-lambda-entry-for-var(rest, id)
+        | None -> open-lambda-entry-for-var(rest, id)
+
+let open-lambda-entry-for-param(params: List OpenLambdaParam, name: Str) -> Maybe OpenLambdaParam =
+  match (params)
+    | [] -> None
+    | p :: rest ->
+      match (p.param-name)
+        | Some(pname) ->
+          if (pname == name) -> Some(p) | open-lambda-entry-for-param(rest, name)
+        | None -> open-lambda-entry-for-param(rest, name)
+
+let ambiguous-lambda-entry(env: TypeEnv, receiver: Type) -> Maybe OpenLambdaParam =
+  match (receiver)
+    | TVar(id, _) -> open-lambda-entry-for-var(deref(env.open-lambda-params), id)
+    | TParam(name) -> open-lambda-entry-for-param(deref(env.open-lambda-params), name)
+    | _ -> None
+
+let is-ambiguous-var(env: TypeEnv, t: Type) -> Bool =
+  match (t)
+    | TVar(id, _) -> Map.has(id, deref(env.ambiguous-vars))
+    | _ -> false
+
+let mark-ambiguous-var!(env: TypeEnv, t: Type) -> Unit =
+  match (t)
+    | TVar(id, _) -> set!(env.ambiguous-vars, Map.set(id, true, deref(env.ambiguous-vars)))
+    | _ -> ()
+
+let fresh-ambiguous(env: TypeEnv) -> Type {
+  let v = fresh-var-anon(env)
+  mark-ambiguous-var!(env, v)
+  v
+}
+
+let emit-ambiguous-lambda!(env: TypeEnv, p: OpenLambdaParam) -> Type {
+  let msg = String.concat("lambda parameter ", p.name, " has no known type")
+  let help = String.concat("annotate parameter ", p.name, " with its record or product type")
+  err-help!(env, "E_TYPE_AMBIGUOUS_LAMBDA", msg, p.span, Some(help))
+  fresh-ambiguous(env)
+}
+
+let handle-ambiguous-projection!(env: TypeEnv, receiver: Type) -> Maybe Type =
+  if (is-ambiguous-var(env, receiver)) -> Some(fresh-ambiguous(env)) |
+  {
+    match (ambiguous-lambda-entry(env, receiver))
+      | Some(p) -> Some(emit-ambiguous-lambda!(env, p))
+      | None -> None
+  }
+
 ; ---------------------------------------------------------------------------
 ; Small Ast helpers, restated locally per src/'s "no prelude import" rule.
 let sym-str(ast: Ast) -> Maybe Str =
@@ -340,7 +410,7 @@ let install-builtins(env: TypeEnv) -> Unit {
 }
 
 let empty-env() -> TypeEnv {
-  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false), ref(None), ref(false))
+  let env = TypeEnv(ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(Map.empty()), ref(0), ref([]), ref(Map.empty()), ref(None), ref(false), ref(None), ref(false), ref([]), ref(Map.empty()))
   install-builtins(env)
   env
 }
@@ -1687,8 +1757,10 @@ let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Scheme), expected:
           match (expected)
             | Some(e) -> e
             | None -> fresh-var(env, n)
-        set!(loc, Map.set(n, Scheme([], apply-subst(env, v)), deref(loc)))
-        apply-subst(env, v)
+        let t = apply-subst(env, v)
+        set!(loc, Map.set(n, Scheme([], t), deref(loc)))
+        record-open-lambda-param!(env, t, n, ast-span(p))
+        t
       }
     | ParenNode(SymNode("param", _) :: pat :: ty-ast :: _, _) ->
       {
@@ -1780,6 +1852,7 @@ let infer-against(env: TypeEnv, ast: Ast, expected: Type, local: Map Str Scheme)
 let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, expected-params: List Type, expected-ret: Maybe Type) -> Type {
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
+  let prev-open = deref(env.open-lambda-params)
   let pts = bind-lambda-params(env, pelems, expected-params, loc, [])
   let prev-loop = deref(env.loop-bindings)
   let prev-ret = deref(env.ret-type)
@@ -1809,11 +1882,13 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, e
             {
               let ret-var = fresh-var-anon(env)
               set!(env.ret-type, Some(ret-var))
-              let _bt = infer-against(env, body, ret-var, deref(loc))
+              let body-ty = infer(env, body, deref(loc))
+              let _u = unify(env, ret-var, body-ty, ast-span(body))
               t-fn(apply-subst-list(env, pts), apply-subst(env, ret-var))
             }
   set!(env.loop-bindings, prev-loop)
   set!(env.ret-type, prev-ret)
+  set!(env.open-lambda-params, prev-open)
   result
 }
 
@@ -2329,7 +2404,8 @@ let app-arg-insert(xs: List AppArg, x: AppArg) -> List AppArg =
       match (h)
         | AppArg(hi, _) ->
           match (x)
-            | AppArg(xi, _) -> if (xi < hi) -> x :: h :: rest | h :: app-arg-insert(rest, x)
+            | AppArg(xi, _) ->
+              if (xi < hi) -> x :: h :: rest | h :: app-arg-insert(rest, x)
 
 let app-arg-types(xs: List AppArg) -> List Type =
   match (xs)
@@ -2379,8 +2455,7 @@ let app-args-pass-two(env: TypeEnv, deferred: List DeferredAppArg, local: Map St
 
 let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, local: Map Str Scheme) -> List Type =
   match (app-args-pass-one(env, args, params, 0, local, AppArgPass([], [])))
-    | AppArgPass(assigned, deferred) ->
-      app-arg-types(app-args-pass-two(env, rev-deferred(deferred, []), local, assigned))
+    | AppArgPass(assigned, deferred) -> app-arg-types(app-args-pass-two(env, rev-deferred(deferred, []), local, assigned))
 
 let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Bool =
   match (sym-str(head))
@@ -2570,7 +2645,9 @@ let infer-project-typed(env: TypeEnv, obj-ty: Type, field: Str, field-ast: Ast, 
 ; Infer the receiver, then its field.
 let infer-project-named(env: TypeEnv, obj: Ast, field: Str, field-ast: Ast, sp: Span, local: Map Str Scheme) -> Type {
   let obj-ty = apply-subst(env, infer(env, obj, local))
-  infer-project-typed(env, obj-ty, field, field-ast, sp)
+  match (handle-ambiguous-projection!(env, obj-ty))
+    | Some(t) -> t
+    | None -> infer-project-typed(env, obj-ty, field, field-ast, sp)
 }
 
 ; `pair.fst` is a field of the record, chosen by declaration order;
@@ -2612,7 +2689,9 @@ let infer-project-index-bad(env: TypeEnv, fsp: Span) -> Type {
 
 let infer-project-index-ok(env: TypeEnv, obj: Ast, n: Int, fsp: Span, local: Map Str Scheme) -> Type {
   let obj-ty = apply-subst(env, infer(env, obj, local))
-  infer-project-index-typed(env, obj, obj-ty, n, fsp)
+  match (handle-ambiguous-projection!(env, obj-ty))
+    | Some(t) -> t
+    | None -> infer-project-index-typed(env, obj, obj-ty, n, fsp)
 }
 
 let infer-project-index-typed(env: TypeEnv, obj: Ast, obj-ty: Type, n: Int, fsp: Span) -> Type =
@@ -3652,6 +3731,8 @@ record EnvCore {
   c-recur: Bool
   c-ret: Maybe Type
   c-suppress: Bool
+  c-open-lambda: List OpenLambdaParam
+  c-ambiguous: Map Int Bool
 }
 
 record EnvAux {
@@ -3676,7 +3757,7 @@ pub record TypeSession {
 }
 
 let snapshot-env(env: TypeEnv) -> EnvSnapshot {
-  let core = EnvCore(deref(env.values), deref(env.direct-fns), deref(env.types), deref(env.ctors), deref(env.aliases), deref(env.next-var), deref(env.diags), deref(env.subst), deref(env.loop-bindings), deref(env.recur-tail), deref(env.ret-type), deref(env.suppress-arity))
+  let core = EnvCore(deref(env.values), deref(env.direct-fns), deref(env.types), deref(env.ctors), deref(env.aliases), deref(env.next-var), deref(env.diags), deref(env.subst), deref(env.loop-bindings), deref(env.recur-tail), deref(env.ret-type), deref(env.suppress-arity), deref(env.open-lambda-params), deref(env.ambiguous-vars))
   let aux = EnvAux(deref(print-functions), deref(print-names), deref(print-notes), deref(show-notes), deref(proj-notes), deref(ques-notes), deref(ques-binder-counter))
   EnvSnapshot(core, aux)
 }
@@ -3697,6 +3778,8 @@ let restore-env!(env: TypeEnv, s: EnvSnapshot) -> Unit =
         set!(env.recur-tail, c.c-recur)
         set!(env.ret-type, c.c-ret)
         set!(env.suppress-arity, c.c-suppress)
+        set!(env.open-lambda-params, c.c-open-lambda)
+        set!(env.ambiguous-vars, c.c-ambiguous)
         set!(print-functions, a.a-print-fns)
         set!(print-names, a.a-print-names)
         set!(print-notes, a.a-print-notes)

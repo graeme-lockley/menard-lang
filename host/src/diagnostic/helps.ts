@@ -22,6 +22,7 @@ export const CATALOGUE_HELPS: Record<string, string> = {
   E_TYPE_REST: "put ... only on the last parameter, typed as (List T)",
   E_TYPE_SPREAD: "use ... only as the last argument of a rest-parameter call",
 
+  E_TYPE_AMBIGUOUS_LAMBDA: "annotate the lambda parameter with its record or product type",
   E_TYPE_ARITY: "check the call: expected and found argument counts must match",
   E_TYPE_CLOSURE_ARITY: "use at most 8 closure parameters or arguments, or call a named top-level function directly",
   E_TYPE_DEFN: "write defn as name(params) -> Ret = body",
@@ -60,6 +61,9 @@ export const CATALOGUE_HELPS: Record<string, string> = {
 /** Variant helps documented under one code; also grepped by the sync test. */
 export const CATALOGUE_HELP_VARIANTS: Record<string, string[]> = {
   E_PARSE: ["did you mean a == b?"],
+  E_TYPE_AMBIGUOUS_LAMBDA: [
+    "annotate parameter u with its record or product type",
+  ],
   E_TYPE_QUESTION_RETURN: [
     "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match",
   ],

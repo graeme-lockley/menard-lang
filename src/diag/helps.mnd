@@ -18,6 +18,7 @@ pub let catalogue-help(code: Str) -> Maybe Str =
     | code == "E_DESUGAR_WHILE" -> Some("write while as while (cond) body")
     | code == "E_TYPE_REST" -> Some("put ... only on the last parameter, typed as (List T)")
     | code == "E_TYPE_SPREAD" -> Some("use ... only as the last argument of a rest-parameter call")
+    | code == "E_TYPE_AMBIGUOUS_LAMBDA" -> Some("annotate the lambda parameter with its record or product type")
     | code == "E_TYPE_ARITY" -> Some("check the call: expected and found argument counts must match")
     | code == "E_TYPE_CLOSURE_ARITY" -> Some("use at most 8 closure parameters or arguments, or call a named top-level function directly")
     | code == "E_TYPE_DEFN" -> Some("write defn as name(params) -> Ret = body")
@@ -58,5 +59,7 @@ pub let catalogue-help-glued-eq = "did you mean a == b?"
 pub let catalogue-help-unbound-ctor = "check the spelling, or qualify the constructor with its import alias"
 
 pub let catalogue-help-op-spacing = "operators need a space on both sides; did you mean `n + 1`?"
+
+pub let catalogue-help-ambiguous-lambda = "annotate parameter u with its record or product type"
 
 pub let catalogue-help-question-return-int = "this function returns Int; change its return type to Maybe or Result, or handle the value with ?? or match"

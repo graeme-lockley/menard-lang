@@ -81,3 +81,47 @@ let summed(xs: List (Int * Int)) -> List Int =
     expect(diags(src)).toEqual([]);
   });
 });
+
+describe("LANG-05 ambiguous lambda parameters", () => {
+  test("record and tuple projection report E_TYPE_AMBIGUOUS_LAMBDA at the parameter", () => {
+    for (const [src, name] of [
+      ["let f = fn (u) = u.name\n", "u"],
+      ["let f = fn (p) = p.1\n", "p"],
+    ] as const) {
+      const ds = diags(src);
+      expect(ds.length).toBe(1);
+      expect(ds[0]!.code).toBe("E_TYPE_AMBIGUOUS_LAMBDA");
+      expect(ds[0]!.message).toBe(`lambda parameter ${name} has no known type`);
+      expect(ds[0]!.help).toBe(
+        `annotate parameter ${name} with its record or product type`,
+      );
+      expect(ds[0]!.span).toEqual({ start: 12, end: 13 });
+    }
+  });
+
+  test("a chained ambiguous projection reports once and does not cascade", () => {
+    const ds = diags("let f = fn (u) = u.address.city\n");
+    expect(ds.map((d) => d.code)).toEqual(["E_TYPE_AMBIGUOUS_LAMBDA"]);
+    expect(ds[0]!.message).toBe("lambda parameter u has no known type");
+    expect(ds[0]!.span).toEqual({ start: 12, end: 13 });
+  });
+
+  test("an empty collection leaves the lambda parameter open", () => {
+    const src = `${PRELUDE}
+let xs = List.map(fn (u) = u.name, [])
+`;
+    const ds = diags(src);
+    expect(ds.map((d) => d.code)).toEqual(["E_TYPE_AMBIGUOUS_LAMBDA"]);
+    expect(ds[0]!.message).toBe("lambda parameter u has no known type");
+  });
+
+  test("annotated parameters and generic type parameters keep E_TYPE_MISMATCH", () => {
+    const annotated = diags("let f = fn (u: Int) -> Str = u.name\n");
+    expect(annotated.map((d) => d.code)).toEqual(["E_TYPE_MISMATCH"]);
+    expect(annotated[0]!.message).toBe("expected a record, found Int");
+
+    const generic = diags("let f[a](x: a) -> Str = x.name\n");
+    expect(generic.map((d) => d.code)).toEqual(["E_TYPE_MISMATCH"]);
+    expect(generic[0]!.message).toBe("expected a record, found a");
+  });
+});

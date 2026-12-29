@@ -517,6 +517,35 @@ f(1)
 }
 ```
 
+### `E_TYPE_AMBIGUOUS_LAMBDA`
+
+- **Severity:** error
+- **Meaning:** A lambda parameter has no known type, so a field or tuple projection on it cannot be resolved.
+- **Example:**
+```menard
+let f = fn (u) = u.name
+```
+- **Fix:** Annotate the lambda parameter with its record or product type.
+- **Help:** "annotate the lambda parameter with its record or product type"
+- **Help:** "annotate parameter u with its record or product type"
+- **Spec:** [menard-spec.md §2.3](menard-spec.md#23-types)
+
+```json
+{
+  "code": "E_TYPE_AMBIGUOUS_LAMBDA",
+  "severity": "error",
+  "message": "lambda parameter u has no known type",
+  "help": "annotate parameter u with its record or product type",
+  "path": "a.mnd",
+  "span": {
+    "start": 12,
+    "end": 13,
+    "line": 1,
+    "column": 13
+  }
+}
+```
+
 ### `E_TYPE_CLOSURE_ARITY`
 
 - **Severity:** error
