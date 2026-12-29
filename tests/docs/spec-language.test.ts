@@ -5,6 +5,8 @@ import { section } from "./harness.ts";
 
 const root = join(import.meta.dir, "..", "..");
 const spec = readFileSync(join(root, "docs/menard-spec.md"), "utf8");
+const syntax = readFileSync(join(root, "docs/syntax.md"), "utf8");
+const formatting = readFileSync(join(root, "docs/formatting.md"), "utf8");
 const flat = (s: string) => s.replace(/\s+/g, " ");
 
 const types = flat(section(spec, "### 2.3 Types"));
@@ -83,4 +85,20 @@ test("spec §2.3-§2.10 rules for defer, ?, nullary, generalization and closure 
   expect(closures).toContain("takes at most eight arguments; a call with more is `E_TYPE_CLOSURE_ARITY` at the ninth argument instead of `E_TYPE_ARITY`");
   expect(closures).toContain("A named top-level `defn` is not a closure: a direct call to it is exempt and may take and receive more than eight arguments.");
   expect(closures).toContain("Constructor applications (variant payload fields) are exempt even with more than eight payload arguments");
+});
+
+test("cond preservation is documented", () => {
+  const condSection = flat(section(syntax, "### 5.1 `cond` and `if`"));
+  expect(condSection).toContain("The reader keeps `cond` and `if` as distinct forms");
+  expect(condSection).toContain(
+    "desugar lowers both to the nested four-element `(if test then else)`",
+  );
+  expect(flat(section(syntax, "Two facts about conditionals"))).toContain(
+    "The reader keeps `cond` and `if` as distinct forms; desugar lowers both to a nested `(if test then else)`",
+  );
+  const indentation = flat(section(formatting, "## Indentation"));
+  expect(indentation).toContain("`cond` round-trips as `cond` and `if` round-trips as `if`");
+  expect(indentation).toContain(
+    "the formatter never rewrites `if` to `cond`, `cond` to `if`, or `when` to `if`",
+  );
 });

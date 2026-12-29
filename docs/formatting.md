@@ -8,8 +8,9 @@ Canonical layout for Menard source, produced by `mn fmt` and checked by
 - Indent with **2 spaces**. Tabs in leading whitespace are a lexical error;
   the formatter never emits them.
 - Arms of `match`, `cond`, and `type` start with `| ` at the arm indent
-  (base indent + 2). Nested or heavy `if` stays `if` — the formatter never
-  rewrites `if` to `cond` or `when` to `if`.
+  (base indent + 2). `cond` round-trips as `cond` and `if` round-trips as
+  `if`; the formatter never rewrites `if` to `cond`, `cond` to `if`, or
+  `when` to `if`.
 
 ## Blocks and braces
 

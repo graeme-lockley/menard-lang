@@ -6,7 +6,7 @@ The syntax of Menard source files (`.mnd`). The language guide is [guide.md](gui
 
 Two facts about conditionals are part of the syntax, not just spelling:
 
-- `cond` is the laid-out conditional and `if` is the inline value. Both lower to a nested `(if test then else)`. A missing else is legal only when every arm has type `Unit`; the missing arm is `Unit`. An `if` or `cond` that produces any other type and has no else is a type error. `when` is only a pattern guard.
+- `cond` is the laid-out conditional and `if` is the inline value. The reader keeps `cond` and `if` as distinct forms; desugar lowers both to a nested `(if test then else)`. A missing else is legal only when every arm has type `Unit`; the missing arm is `Unit`. An `if` or `cond` that produces any other type and has no else is a type error. `when` is only a pattern guard.
 - Equality is written `==`. The declaration token is `=`.
 
 ---
@@ -484,8 +484,9 @@ let count-down(n: Int) -> Unit {
 
 `cond` tries each guard in order. Every guard is a `Bool`, except `else`,
 which is the last arm or is absent. The value is the expression of the first
-guard that is true. Both forms lower to the nested four-element
-`(if test then else)`. A missing else is `()`.
+guard that is true. The reader keeps `cond` and `if` as distinct forms, so
+printing and formatting round-trip each keyword; desugar lowers both to the
+nested four-element `(if test then else)`. A missing else is `()`.
 
 A value-producing `if` has both arms, and they have the same type. An `if`
 with no `|` arm has type `Unit`, and its arm must be `Unit`.
