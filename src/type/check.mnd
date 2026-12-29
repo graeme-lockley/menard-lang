@@ -1093,10 +1093,10 @@ let defn-body-span(body: List Ast, fallback: Span) -> Span =
     | Some(a) -> ast-span(a)
     | None -> fallback
 
-let typecheck-defn-body-type(env: TypeEnv, body: List Ast, local: Map Str Scheme) -> Type =
+let typecheck-defn-body-type(env: TypeEnv, body: List Ast, ret: Type, local: Map Str Scheme, sp: Span) -> Type =
   match (body)
-    | [] -> t-unit()
-    | _ -> infer-sequence(env, body, local)
+    | [] -> expect-type(env, t-unit(), ret, sp)
+    | _ -> infer-sequence-against(env, body, ret, local, sp)
 
 let typecheck-defn-body(env: TypeEnv, p: ParsedDefn, sp: Span) -> Unit =
   match (p)
@@ -1105,9 +1105,8 @@ let typecheck-defn-body(env: TypeEnv, p: ParsedDefn, sp: Span) -> Unit =
         let local = build-param-local(pnames, ptypes)
         let prev-ret = deref(env.ret-type)
         set!(env.ret-type, Some(ret))
-        let bt = typecheck-defn-body-type(env, body, local)
+        let _bt = typecheck-defn-body-type(env, body, ret, local, sp)
         set!(env.ret-type, prev-ret)
-        expect-type(env, bt, ret, defn-body-span(body, sp))
         ()
       }
 
@@ -1267,10 +1266,10 @@ let bind-param-schemes(loc: Ref (Map Str Scheme), names: List Str, types: List T
             bind-param-schemes(loc, nrest, trest)
           }
 
-let typecheck-explicit-body(env: TypeEnv, body: List Ast, local: Map Str Scheme) -> Type =
+let typecheck-explicit-body(env: TypeEnv, body: List Ast, ret: Type, local: Map Str Scheme, sp: Span) -> Type =
   match (body)
-    | [] -> t-unit()
-    | _ -> infer-sequence(env, body, local)
+    | [] -> expect-type(env, t-unit(), ret, sp)
+    | _ -> infer-sequence-against(env, body, ret, local, sp)
 
 let infer-explicit-local-fn-binder(env: TypeEnv, eb: ExplicitBinder, binder: Ast, expr: Ast, local: Map Str Scheme) -> Maybe ExplicitLocal =
   match (explicit-fn-form(expr))
@@ -1317,9 +1316,8 @@ let finish-explicit-local-fn(env: TypeEnv, declared-name: Str, parsed: ParsedDef
         bind-param-schemes(loc, pnames, ptypes)
         let prev-ret = deref(env.ret-type)
         set!(env.ret-type, Some(ret))
-        let bt = typecheck-explicit-body(env, body, deref(loc))
+        let _bt = typecheck-explicit-body(env, body, ret, deref(loc), sp)
         set!(env.ret-type, prev-ret)
-        expect-type(env, bt, ret, defn-body-span(body, sp))
         Some(ExplicitLocal(declared-name, scheme, apply-subst(env, instantiate(env, scheme))))
       }
 
@@ -1448,6 +1446,53 @@ let infer-sequence(env: TypeEnv, forms: List Ast, local: Map Str Scheme) -> Type
 
 let infer-do(env: TypeEnv, rest: List Ast, local: Map Str Scheme) -> Type =
   infer-sequence(env, rest, local)
+
+; Check a sequence ending at a known expected type (LANG-05). Non-final
+; forms keep their normal sequence checking; the final form is checked with
+; `infer-against`.
+let infer-sequence-last-against(env: TypeEnv, f: Ast, expected: Type, local: Map Str Scheme) -> Type =
+  match (as-simple-let(f))
+    | Some(_) ->
+      {
+        let t = infer-sequence-step(env, f, [], local)
+        expect-type(env, t, expected, ast-span(f))
+      }
+    | None -> infer-against(env, f, expected, local)
+
+let infer-sequence-let-against(env: TypeEnv, sl: SimpleLet, rest: List Ast, expected: Type, local: Map Str Scheme, sp: Span) -> Type =
+  match (sl)
+    | SimpleLet(pat, expr-ast) ->
+      match (infer-explicit-local-fn(env, pat, expr-ast, local))
+        | Some(el) ->
+          match (el)
+            | ExplicitLocal(name, scheme, _) -> infer-sequence-against(env, rest, expected, Map.set(name, scheme, local), sp)
+        | None ->
+          match (sym-str(pat))
+            | Some(name) ->
+              {
+                let t = infer-named-expr(env, name, expr-ast, local)
+                infer-sequence-against(env, rest, expected, Map.set(name, Scheme([], t), local), sp)
+              }
+            | None ->
+              {
+                let t = infer(env, expr-ast, local)
+                let loc = ref(local)
+                bind-pattern(env, pat, t, loc, ref([]))
+                infer-sequence-against(env, rest, expected, deref(loc), sp)
+              }
+
+let infer-sequence-against(env: TypeEnv, forms: List Ast, expected: Type, local: Map Str Scheme, sp: Span) -> Type =
+  match (forms)
+    | [] -> expect-type(env, t-unit(), expected, sp)
+    | [f] -> infer-sequence-last-against(env, f, expected, local)
+    | f :: rest ->
+      match (as-simple-let(f))
+        | Some(sl) -> infer-sequence-let-against(env, sl, rest, expected, local, sp)
+        | None ->
+          {
+            let _t = infer(env, f, local)
+            infer-sequence-against(env, rest, expected, local, sp)
+          }
 
 ; -- loop / recur --
 record LoopAcc {
@@ -1705,6 +1750,33 @@ let rev-types(xs: List Type, acc: List Type) -> List Type =
     | [] -> acc
     | h :: t -> rev-types(t, h :: acc)
 
+let is-lambda-ast(a: Ast) -> Bool =
+  match (a)
+    | ParenNode(h :: _, _) -> is-sym(h, "fn") || is-sym(h, "lambda")
+    | _ -> false
+
+let is-do-ast(a: Ast) -> Bool =
+  match (a)
+    | ParenNode(h :: _, _) -> is-sym(h, "do")
+    | _ -> false
+
+; Check an expression against a known expected type (LANG-05).
+let infer-against(env: TypeEnv, ast: Ast, expected: Type, local: Map Str Scheme) -> Type =
+  cond
+    | is-lambda-ast(ast) ->
+      {
+        match (ast)
+          | ParenNode(elems, sp) -> check-lambda-against(env, elems, sp, expected, local)
+          | _ -> expect-type(env, infer(env, ast, local), expected, ast-span(ast))
+      }
+    | is-do-ast(ast) ->
+      {
+        match (ast)
+          | ParenNode(_ :: rest, sp) -> infer-sequence-against(env, rest, expected, local, sp)
+          | _ -> expect-type(env, infer(env, ast, local), expected, ast-span(ast))
+      }
+    | else -> expect-type(env, infer(env, ast, local), expected, ast-span(ast))
+
 let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, expected-params: List Type, expected-ret: Maybe Type) -> Type {
   let loc = ref(local)
   let pelems = lambda-param-elems(parts.params)
@@ -1722,7 +1794,7 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, e
               | Some(er) -> expect-type(env, ret-ty, er, ast-span(ret-ast))
               | None -> ret-ty
           set!(env.ret-type, Some(ret-ty))
-          expect-type(env, infer(env, body, deref(loc)), ret-ty, ast-span(body))
+          let _bt = infer-against(env, body, ret-ty, deref(loc))
           t-fn(apply-subst-list(env, pts), apply-subst(env, ret-ty))
         }
       | LambdaParts(_, body, None) ->
@@ -1730,16 +1802,14 @@ let infer-lambda-with(env: TypeEnv, parts: LambdaParts, local: Map Str Scheme, e
           | Some(er) ->
             {
               set!(env.ret-type, Some(er))
-              let body-ty = infer(env, body, deref(loc))
-              expect-type(env, body-ty, er, ast-span(body))
+              let _bt = infer-against(env, body, er, deref(loc))
               t-fn(apply-subst-list(env, pts), apply-subst(env, er))
             }
           | None ->
             {
               let ret-var = fresh-var-anon(env)
               set!(env.ret-type, Some(ret-var))
-              let body-ty = infer(env, body, deref(loc))
-              unify(env, ret-var, body-ty, ast-span(body))
+              let _bt = infer-against(env, body, ret-var, deref(loc))
               t-fn(apply-subst-list(env, pts), apply-subst(env, ret-var))
             }
   set!(env.loop-bindings, prev-loop)
@@ -1772,7 +1842,11 @@ let check-lambda-against(env: TypeEnv, elems: List Ast, sp: Span, expected: Type
             infer-lambda-with(env, parts, local, ps, Some(ret))
           }
         | None -> infer-lambda(env, elems, sp, local)
-    | _ -> infer-lambda(env, elems, sp, local)
+    | _ ->
+      {
+        let got = infer-lambda(env, elems, sp, local)
+        expect-type(env, got, expected, sp)
+      }
 
 ; -- match --
 let nominal-kind-of(env: TypeEnv, type-name: Str) -> Str =
@@ -2227,27 +2301,86 @@ let check-show-compare(env: TypeEnv, head: Ast, arg-types: List Type, args: List
     | is-sym(head, "compare") -> check-predicate-arg-help(env, arg-types, args, sp, is-orderable, "E_TYPE_ORDERABLE", "not orderable", Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
     | else -> check-map-key-orderable(env, head, arg-types, args, sp)
 
-let is-lambda-ast(a: Ast) -> Bool =
-  match (a)
-    | ParenNode(h :: _, _) -> is-sym(h, "fn") || is-sym(h, "lambda")
-    | _ -> false
+record DeferredAppArg {
+  index: Int
+  ast: Ast
+  expected: Maybe Type
+}
 
-let infer-app-arg(env: TypeEnv, a: Ast, expected: Maybe Type, local: Map Str Scheme) -> Type =
-  match (expected)
-    | Some(e) ->
-      if (is-lambda-ast(a)) ->
-        match (a)
-          | ParenNode(elems, sp) -> check-lambda-against(env, elems, sp, e, local)
-          | _ -> infer(env, a, local) | expect-type(env, infer(env, a, local), e, ast-span(a))
-    | None -> infer(env, a, local)
+record AppArg {
+  index: Int
+  ty: Type
+}
 
-let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, local: Map Str Scheme, acc: List Type) -> List Type =
+record AppArgPass {
+  assigned: List AppArg
+  deferred: List DeferredAppArg
+}
+
+let param-tail(params: List Type) -> List Type =
+  match (params)
+    | [] -> []
+    | _ :: rest -> rest
+
+let app-arg-insert(xs: List AppArg, x: AppArg) -> List AppArg =
+  match (xs)
+    | [] -> [x]
+    | h :: rest ->
+      match (h)
+        | AppArg(hi, _) ->
+          match (x)
+            | AppArg(xi, _) -> if (xi < hi) -> x :: h :: rest | h :: app-arg-insert(rest, x)
+
+let app-arg-types(xs: List AppArg) -> List Type =
+  match (xs)
+    | [] -> []
+    | AppArg(_, t) :: rest -> t :: app-arg-types(rest)
+
+let app-args-pass-one(env: TypeEnv, args: List Ast, params: List Type, index: Int, local: Map Str Scheme, acc: AppArgPass) -> AppArgPass =
   match (args)
-    | [] -> rev-types(acc, [])
+    | [] -> acc
     | a :: rest ->
-      match (params)
-        | p :: prest -> infer-app-args-against(env, rest, prest, local, infer-app-arg(env, a, Some(p), local) :: acc)
-        | [] -> infer-app-args-against(env, rest, [], local, infer-app-arg(env, a, None, local) :: acc)
+      match (acc)
+        | AppArgPass(assigned, deferred) ->
+          {
+            let expected =
+              match (params)
+                | p :: _ -> Some(p)
+                | [] -> None
+            cond
+              | is-lambda-ast(a) -> app-args-pass-one(env, rest, param-tail(params), index + 1, local, AppArgPass(assigned, DeferredAppArg(index, a, expected) :: deferred))
+              | else ->
+                {
+                  let got = infer(env, a, local)
+                  let _chk =
+                    match (expected)
+                      | Some(p) -> expect-type(env, got, p, ast-span(a))
+                      | None -> got
+                  app-args-pass-one(env, rest, param-tail(params), index + 1, local, AppArgPass(app-arg-insert(assigned, AppArg(index, apply-subst(env, got))), deferred))
+                }
+          }
+
+let rev-deferred(xs: List DeferredAppArg, acc: List DeferredAppArg) -> List DeferredAppArg =
+  match (xs)
+    | [] -> acc
+    | h :: t -> rev-deferred(t, h :: acc)
+
+let app-args-pass-two(env: TypeEnv, deferred: List DeferredAppArg, local: Map Str Scheme, assigned: List AppArg) -> List AppArg =
+  match (deferred)
+    | [] -> assigned
+    | DeferredAppArg(index, a, expected) :: rest ->
+      {
+        let t =
+          match (expected)
+            | Some(e) -> infer-against(env, a, apply-subst(env, e), local)
+            | None -> apply-subst(env, infer(env, a, local))
+        app-args-pass-two(env, rest, local, app-arg-insert(assigned, AppArg(index, t)))
+      }
+
+let infer-app-args-against(env: TypeEnv, args: List Ast, params: List Type, local: Map Str Scheme) -> List Type =
+  match (app-args-pass-one(env, args, params, 0, local, AppArgPass([], [])))
+    | AppArgPass(assigned, deferred) ->
+      app-arg-types(app-args-pass-two(env, rev-deferred(deferred, []), local, assigned))
 
 let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Scheme) -> Bool =
   match (sym-str(head))
@@ -2286,8 +2419,8 @@ let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map
   match (callee)
     | TFn(ps, ret) ->
       {
+        let arg-types = infer-app-args-against(env, args, ps, local)
         if (not(suppress-arity) && length(args) != length(ps)) -> err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(ps)), ", found ", show(length(args))), sp, Some("check the call: expected and found argument counts must match"))
-        let arg-types = infer-app-args-against(env, args, ps, local, [])
         check-show-compare(env, head, arg-types, args, sp)
         apply-subst(env, ret)
       }

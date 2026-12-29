@@ -706,14 +706,11 @@ function inferAgainst(
     return checkLambdaAgainst(env, ast as Ast & { tag: "list" }, expected, local, subst);
   }
   if (isDoAst(ast)) {
-    return inferSequence(
-      env,
-      (ast as Ast & { tag: "list" }).elems.slice(1),
-      local,
-      subst,
-      false,
-      expected,
-    );
+    const rest = (ast as Ast & { tag: "list" }).elems.slice(1);
+    if (rest.length === 0) {
+      return expectType(env, prim("Unit"), expected, subst, ast.span);
+    }
+    return inferSequence(env, rest, local, subst, false, expected);
   }
   const got = infer(env, ast, local, subst);
   return expectType(env, got, expected, subst, ast.span);
