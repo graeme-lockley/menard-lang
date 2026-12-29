@@ -40,6 +40,19 @@ describe("desugar", () => {
     expect(desugared("1 == 2 == 3")).toBe("if (1 == 2) -> 2 == 3 | false");
   });
 
+  test("cond from the reader desugars like an if chain", () => {
+    const cond = desugared(`let sign(n: Int) -> Str =
+  cond
+    | n < 0 -> "negative"
+    | n == 0 -> "zero"
+    | else -> "positive"`);
+    const ifChain = desugared(`let sign(n: Int) -> Str =
+  if (n < 0) -> "negative" | if (n == 0) -> "zero" | "positive"`);
+    expect(cond).toBe(ifChain);
+    expect(cond).toContain("if (n < 0)");
+    expect(cond).not.toContain("cond");
+  });
+
   test("a bracket list desugars to Cons/Nil, including inside match", () => {
     const s = desugared(`match (xs)
   | [] -> 0

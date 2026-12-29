@@ -15,6 +15,17 @@ describe("corpus round-trip", () => {
     .filter((f) => f.endsWith(".mnd"))
     .sort();
 
+  test("cond.mnd prints cond arms", () => {
+    const src = new Uint8Array(readFileSync(join(corpusDir, "cond.mnd")));
+    const r = readAll(src);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const printed = Buffer.from(printAll(r.forms)).toString("latin1");
+    expect(printed).toContain("cond\n");
+    expect(printed).toContain("| else ->");
+    expect(printed).not.toContain("if (n < 0)");
+  });
+
   for (const file of files) {
     test(file, () => {
       const src = new Uint8Array(readFileSync(join(corpusDir, file)));

@@ -347,6 +347,107 @@ describe("AST preservation (AC4)", () => {
     expect(astEqual(before.forms[0]!, after.forms[0]!)).toBe(true);
   });
 
+  test("cond survives formatting", () => {
+    const src = `let classify(n: Int) -> Str =
+  cond
+    | n < 0 -> "negative"
+    | n |> check(1) -> {
+        let x = n
+        "piped"
+      }
+    | n == 0 -> "zero"
+    | else -> "positive"
+`;
+    const before = readAll(enc.encode(src));
+    expect(before.ok).toBe(true);
+    if (!before.ok) return;
+    const r = formatSource(enc.encode(src));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const text = dec.decode(r.bytes);
+    expect(text).toContain("cond\n");
+    expect(text).toContain('| n < 0 -> "negative"');
+    expect(text).toContain("| n |> check(1) ->");
+    expect(text).toContain('| n == 0 -> "zero"');
+    expect(text).toContain('| else -> "positive"');
+    expect(text).not.toContain("if (");
+    const again = formatSource(r.bytes);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(dec.decode(again.bytes)).toBe(text);
+    const after = readAll(r.bytes);
+    expect(after.ok).toBe(true);
+    if (!after.ok) return;
+    expect(astEqual(before.forms[0]!, after.forms[0]!)).toBe(true);
+  });
+
+  test("cond keeps comments on its arms", () => {
+    const src = `let classify(n: Int) -> Str =
+  cond
+    ; zero first
+    | n == 0 -> "zero"
+    ; negative
+    | n < 0 -> {
+      ; block body
+      "negative"
+    }
+    ; fallback
+    | else -> "positive"
+`;
+    const r = formatSource(enc.encode(src));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const text = dec.decode(r.bytes);
+    expect(text).toContain("cond\n");
+    expect(text).toBe(
+      `let classify(n: Int) -> Str =
+  cond
+    ; zero first
+    | n == 0 -> "zero"
+    ; negative
+    | n < 0 ->
+      {
+        ; block body
+        "negative"
+      }
+    ; fallback
+    | else -> "positive"
+`,
+    );
+    const again = formatSource(r.bytes);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(dec.decode(again.bytes)).toBe(text);
+  });
+
+  test("nested cond and cond in a body stay cond", () => {
+    const src = `let outer(n: Int) -> Int =
+  cond
+    | n < 0 ->
+      cond
+        | n < -10 -> -2
+        | else -> -1
+    | else -> n
+
+let body(n: Int) -> Int {
+  let x = cond
+    | n == 0 -> 1
+    | else -> 2
+  x
+}
+`;
+    const r = formatSource(enc.encode(src));
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const text = dec.decode(r.bytes);
+    expect((text.match(/\bcond\b/g) ?? []).length).toBe(3);
+    expect(text).not.toContain("if (");
+    const again = formatSource(r.bytes);
+    expect(again.ok).toBe(true);
+    if (!again.ok) return;
+    expect(dec.decode(again.bytes)).toBe(text);
+  });
+
   test("nested if stays if (no rewrite to cond)", () => {
     const src = enc.encode("let main(a: Bool, b: Bool) -> Int =\n  if (a) -> 1 | if (b) -> 2 | 3\n");
     const before = readAll(src);

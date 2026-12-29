@@ -93,6 +93,24 @@ let poke() -> Unit =
     }
   });
 
+  test("cond prints as cond with arms under the keyword", () => {
+    const forms = mustAll(`
+let sign(n: Int) -> Str =
+  cond
+    | n < 0 -> "negative"
+    | n == 0 -> "zero"
+    | else -> "positive"
+`);
+    const printed = text(printAll(forms));
+    expect(printed.startsWith("let sign(n: Int) -> Str =\n  cond\n")).toBe(true);
+    expect(printed).toContain('    | n < 0 -> "negative"');
+    expect(printed).toContain('    | n == 0 -> "zero"');
+    expect(printed).toContain('    | else -> "positive"');
+    expect(printed).not.toContain("if (");
+    const again = mustAll(printed);
+    expect(astEqual(again[0]!, forms[0]!)).toBe(true);
+  });
+
   test("record, variant, and alias", () => {
     const forms = mustAll(`
 record Counts {

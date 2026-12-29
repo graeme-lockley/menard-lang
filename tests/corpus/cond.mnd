@@ -1,0 +1,36 @@
+; LANG cond corpus: the reader preserves cond through desugar so the interpreter
+; and native emitter see the same core, covering a block arm, a nested cond,
+; a |> guard and else.
+let inc(x: Int) -> Int =
+  x + 1
+
+let is-even(n: Int) -> Bool =
+  n % 2 == 0
+
+let classify(n: Int) -> Int =
+  cond
+    | n < 0 ->
+      {
+        let base = inc(n)
+        base * 2
+      }
+    | n == 0 ->
+      cond
+        | n == 0 -> 10
+        | else -> 11
+    | n == 1 ->
+      cond
+        | n == 99 -> 100
+        | else -> 12
+    | n |> inc() |> is-even() -> 20
+    | else -> 30
+
+let main() -> Int {
+  if (classify(-2) == -2) -> () | panic("block arm")
+  if (classify(0) == 10) -> () | panic("nested cond then")
+  if (classify(1) == 12) -> () | panic("nested cond else")
+  if (classify(3) == 20) -> () | panic("pipe guard")
+  if (classify(2) == 30) -> () | panic("else arm")
+  println("ok")
+  0
+}
