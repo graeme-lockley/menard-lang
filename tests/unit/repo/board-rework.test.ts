@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+const readme = readFileSync(join(join(import.meta.dir, "..", "..", ".."), ".ai-harness/README.md"), "utf8");
+
 const root = join(import.meta.dir, "..", "..", "..");
 const board = readFileSync(join(root, ".ai-harness/boards/build.board.yaml"), "utf8");
 
@@ -65,6 +67,16 @@ function publishTypeOf(block: string): string | null {
   return rest.match(/^      type: (.+)$/m)?.[1] ?? null;
 }
 
+// The `After` cell of a Delivery path table row, keyed by the column name in the first cell.
+function deliveryAfter(column: string): string {
+  const row = readme
+    .split("\n")
+    .find((line) => line.startsWith(`| \`${column}\` |`));
+  expect(row).toBeDefined();
+  const cells = row!.split("|");
+  return cells[cells.length - 2]!.trim();
+}
+
 describe("pr column rework", () => {
   test("pr conflict-free reworks to rebase with limit 2", () => {
     expect(reworkOf(columnBlock("pr"))).toEqual({ column: "rebase", limit: 2 });
@@ -86,5 +98,13 @@ describe("pr column rework", () => {
     const ids = columnIds();
     expect(ids[ids.indexOf("pr") + 1]).toBe("land");
     expect(publishTypeOf(columnBlock("land"))).toBe("land");
+  });
+
+  test("harness README delivery table matches the live rework edges", () => {
+    expect(deliveryAfter("pr")).toContain("conflict-free");
+    expect(deliveryAfter("pr")).toContain("pr-open");
+    expect(deliveryAfter("pr")).toContain("rework `pr → rebase`");
+    expect(deliveryAfter("rebase")).toContain("rework `rebase → build`");
+    expect(deliveryAfter("review")).toContain("rework `review → build`");
   });
 });

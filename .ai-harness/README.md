@@ -87,8 +87,8 @@ needs from git must already be on `origin/<facts.branch>`.
 | `branch` | command | — | Branch `card/<slug>-<idprefix>` from `origin/main`, push, `facts.branch` | `on-branch` |
 | `build` | agent | `fast`, then one `reasoning` retry | Rebase onto main, walk the Task graph as conventional commits | see below |
 | `rebase` | command | — | Rebase and push the card branch onto `origin/main` before review; a conflict reworks to `build` | no gates; rework `rebase → build` |
-| `review` | agent | `fast` | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality |
-| `pr` | command | — | `gh pr create` with the card's `pr_title`, in the PR template's shape; `facts.pr` | `conflict-free`, `pr-open` |
+| `review` | agent | `fast` | Criterion-by-criterion review; tick Quality honestly | `conflict-free`, Review + Quality; rework `review → build` |
+| `pr` | command | — | `gh pr create` with the card's `pr_title`, in the PR template's shape; `facts.pr` | `conflict-free`, `pr-open`; rework `pr → rebase` |
 | `land` | coordinator | — | `publish: land` onto `main`; GitHub marks the PR merged | — |
 
 Build's gates are the repo's own checks, cheap ones first: not-main, has-commits, fixup
