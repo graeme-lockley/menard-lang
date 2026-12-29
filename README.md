@@ -54,6 +54,21 @@ make
 `src/`, `stdlib/`, `examples/` and `tests/` trees. `./mn doc --static out` writes the
 deterministic documentation site to `out`.
 
+## Why Menard
+
+- **Determinism.** The fixed-point bootstrap compiles the compiler with itself and
+  checks byte-identical bitcode (`bc0 == bc1`); the reference interpreter is the oracle
+  for program meaning.
+- **Self-hosting.** There is one compiler, written in Menard in `src/`.
+- **Native output.** Programs compile to LLVM bitcode and link into native binaries.
+- **Doctests.** `@test` lines live beside the code they check and run with `mn test`.
+- **Cleanup with `defer`.** Block-scoped `defer` is LIFO on normal exit, `return`,
+  `recur` and cancellation (not on `panic` or `exit`).
+- **Typed actors.** Concurrency is built on typed actors and bounded mailboxes.
+
+Read the [one-page reference](docs/reference.md), the [guide](docs/guide.md), the
+[specification](docs/menard-spec.md), and the [architecture map](docs/architecture.md).
+
 ## The language
 
 - **Values and functions.** Immutable by default. `|>` fills the last argument of a call, so `xs |> List.map(f)` is `List.map(f, xs)`. `?` propagates a missing `Maybe` or failed `Result` from a matching function, and `??` supplies the fallback: `xs |> List.head() ?? 0`.
@@ -61,9 +76,37 @@ deterministic documentation site to `out`.
 - **Types.** `Int`, `Float`, `Bool`, `Char`, `Str`, records, and variants. Type parameters are written at the definition (`map[a, b]`) and filled in at the use. No inference, no macros.
 - **Modules.** One file is one module. `import std/list as List` qualifies the exports. `pub` publishes a name; everything else is private.
 - **The library.** Lists, maps, strings, characters, maybe, and result, in [docs/stdlib.md](docs/stdlib.md). Files, processes, and the console sit beside them.
-- **`mn`.** `mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module. `mn eval <file.mnd> <expr>` evaluates one expression in a module context, and `mn repl [<file.mnd>]` opens the Menard-native REPL with `:type`, `:help`, `:load`, `:history`, `:quit` and persistent history; both are documented in the [guide](docs/guide.md#evaluating-and-the-repl) and [tooling docs](docs/tooling.md#mn-eval-and-mn-repl). `mn doc` serves the module documentation on loopback, writes a deterministic static site (`mn doc --static <dir>`), and checks doc comments (`mn doc --check`); flags, the browser UI, static deployment and watch reload are in the [tooling docs](docs/tooling.md#mn-doc). `mn fmt` formats source; `mn fmt --check` fails CI on drift. `mn --version` and `mn --print-toolchain` report the compiler and the cc/runtime/Bun/LLVM/OpenSSL it will use.
 
 The guide is [docs/guide.md](docs/guide.md). The syntax reference is [docs/syntax.md](docs/syntax.md). Formatting is [docs/formatting.md](docs/formatting.md). Tooling is [docs/tooling.md](docs/tooling.md). Error codes are [docs/errors.md](docs/errors.md). The rules are [docs/menard-spec.md](docs/menard-spec.md).
+
+## Commands
+
+`mn run` compiles and runs a program. `mn test` runs the `@test` lines in a module.
+`mn eval <file.mnd> <expr>` evaluates one expression in a module context, and
+`mn repl [<file.mnd>]` opens the Menard-native REPL with `:type`, `:help`, `:load`,
+`:history`, `:quit` and persistent history; both are documented in the
+[guide](docs/guide.md#evaluating-and-the-repl) and
+[tooling docs](docs/tooling.md#mn-eval-and-mn-repl). `mn doc` serves the module
+documentation on loopback (`mn doc --port 0 --no-open`), writes a deterministic static
+site (`mn doc --static <dir>`), and checks doc comments (`mn doc --check`); flags, the
+browser UI, static deployment and watch reload are in the
+[tooling docs](docs/tooling.md#mn-doc).
+
+| Command | What it does |
+| --- | --- |
+| `mn check` | Typecheck a module |
+| `mn emit` | Emit LLVM bitcode for a module |
+| `mn build` | Compile a module to a native binary |
+| `mn run` | Compile and run a module |
+| `mn test` | Run colocated `*.test.mnd` suites |
+| `mn inter` | Interpret a module on the host |
+| `mn fmt` | Format source; `--check` fails with a diff on drift |
+| `mn doc` | Serve docs, write a static site, or check doc comments |
+| `mn eval` | Evaluate one expression in a module context |
+| `mn repl` | Start the Menard-native REPL |
+| `mn --version` | Report the compiler, toolchain and target versions |
+| `mn --print-toolchain` | Report the cc, runtime, Bun, LLVM and OpenSSL it will use |
+| `mn --help` | List commands and global flags |
 
 ## The compiler
 
@@ -152,6 +195,7 @@ Unsafe-boundary detail (TLS, HTTP, FFI) is in [docs/security.md](docs/security.m
 | Path | What it is |
 | --- | --- |
 | [SECURITY.md](SECURITY.md) | Supported versions, disclosure, threat model |
+| `docs/` | The specification, guide, reference and decisions |
 | [docs/README.md](docs/README.md) | Map of the documentation |
 | [docs/guide.md](docs/guide.md) | The language, in reading order |
 | [docs/stdlib.md](docs/stdlib.md) | The standard library |
@@ -163,7 +207,9 @@ Unsafe-boundary detail (TLS, HTTP, FFI) is in [docs/security.md](docs/security.m
 | [docs/design/](docs/design/) | Finished libraries/concurrency design and Builds A–F |
 | [docs/reviews/2026-10-24-build-f.md](docs/reviews/2026-10-24-build-f.md) | The Build F review: specification and acceptance criteria |
 | `stdlib/` | The library, in Menard |
-| `src/` | The compiler, CLI and `src/doc/` documentation server, in Menard |
+| `src/` | The compiler, CLI and support modules, in Menard |
+| `src/doc/` | The documentation server, static writer and `mn doc` checks |
+| `src/repl/` | `mn eval` and the Menard-native REPL |
 | `assets/` | Fixed browser assets, including `assets/doc/` for `mn doc` |
 | `runtime/` | The C runtime: nursery collector, shadow stack, strings, maps |
 | `host/` | The reference interpreter |
