@@ -585,7 +585,10 @@ overflow are `None`. Use `?? 0` where a default is intended, or
 `List.filter-map(Int.from-str, xs)` to drop invalid tokens; see the
 [LIB-08 migration](migration.md#lib-08). `Int.pow` raises an `Int` to a power
 with wrapping multiplication, `Int.pow(0, 0) == 1`, and negative exponents use
-the truncated reciprocal rule.
+the truncated reciprocal rule. `Int.from-str-base` parses the same numeral
+grammar in base `2..16` (case-insensitive `a-f`, range-checked, `None` on
+invalid base or overflow), and `String.from-int-base` spells an `Int` back in
+base `2..16` with lowercase digits (`""` on an invalid base).
 
 `Int.to-float` converts an `Int` to the nearest `Float`, rounding ties to even;
 `Float.to-int` goes back and returns `None` out of range. See

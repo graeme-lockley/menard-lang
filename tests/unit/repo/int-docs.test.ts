@@ -29,7 +29,7 @@ const requiredStrings = ['""', '"-"', '"12x"', '"-12x"', '" 12"'];
 
 describe("Int documentation sync (AC4)", () => {
   test("stdlib Int and guide sections mention every live std/int export and no removed parse", () => {
-    expect(liveExports).toEqual(["from-str", "to-float", "pow"]);
+    expect(liveExports).toEqual(["from-str", "to-float", "pow", "from-str-base"]);
     for (const doc of [stdlibInt, guideStrings]) {
       for (const name of liveExports) expect(doc).toContain(name);
       expect(doc).not.toMatch(/`parse`|\bparse\s*\(/);

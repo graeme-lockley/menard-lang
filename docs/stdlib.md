@@ -349,6 +349,7 @@ and does not normalise.
 | `char-count(s)` | Strict O(n) scalar count as `Result Int Utf8Error`; scans bytes without allocating a list and shares `chars`'s errors and offsets. `length` stays bytes. | `char-count(s: Str) -> Result Int Utf8Error` | Number of Unicode scalar characters in s, counting bytes only through validation. Shares chars's strict error and byte offset for every invalid input. |
 | `from-chars(cs)` | O(n) UTF-8 encoding of `List Char` to `Str`; each scalar matches `from-char`. Empty list is `""`. | `from-chars(cs: List Char) -> Str` | cs encoded as UTF-8, in order, without normalisation or BOM mapping. |
 | `from-int(n)` | The decimal spelling of `n`. | `from-int(n: Int) -> Str` | The decimal spelling of n. |
+| `from-int-base(n, base)` | The lowercase spelling of `n` in base `2..16`, or `""` when `base` is outside that range. Negative numbers take a leading `"-"`, and `-4611686018427387904` never negates. | `from-int-base(n: Int, base: Int) -> Str` | The spelling of n in base 2..16 with lowercase digits, or the empty string when base is outside that range. |
 | `is-digit-byte(b)` | Whether `b` is an ASCII digit byte (`48..57`). | `is-digit-byte(b: Int) -> Bool` | Whether b is an ASCII digit byte (`'0'`..`'9'` as 48..57). |
 | `hex-value(b)` | `0..15` for an ASCII hex digit byte, or `None`. | `hex-value(b: Int) -> Maybe Int` | The 0..15 value of an ASCII hex digit byte, or None. |
 | `is-empty(s)` | Whether `s` has no bytes. | `is-empty(s: Str) -> Bool` | Whether s has no bytes. |
@@ -420,6 +421,7 @@ UTF-8 in a `Str`.
 | `from-str(s)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more ASCII digits inside the 63-bit range, otherwise `None`. | `from-str(n: Str) -> Maybe Int` | The integer spelled by n: an optional leading minus followed by one or more ASCII digits. Empty, a lone minus, a leading plus, whitespace, trailing junk, and values outside the 63-bit Int range are None. |
 | `to-float(n)` | The `Float` nearest to `n`, rounding ties to even. See `std/float` and `Float.to-int`. | `to-float(n: Int) -> Float` | The Float nearest to n, rounding ties to even. Exact for \|n\| <= 2^53. |
 | `pow(base, exp)` | `base` raised to `exp` with wrapping multiplication modulo 2^63. `0^0` is `1`; a negative exponent yields the truncated reciprocal (`1` for base 1, parity of `-1` for base -1, otherwise `0`), never a panic. | `pow(base: Int, exp: Int) -> Int` | The value of base raised to exp, wrapping modulo 2^63 like multiplication. |
+| `from-str-base(s, base)` | `Some` of the integer when `s` is an optional leading `-` followed by one or more digits valid in base `2..16` (ASCII `0-9`, `a-f`, case-insensitive) inside the 63-bit range, otherwise `None`. | `from-str-base(s: Str, base: Int) -> Maybe Int` | The integer spelled by s in base, or None when base is outside 2..16 or s is not a valid numeral. |
 
 The full `Int` range is `-4611686018427387904` through `4611686018427387903`.
 `Int.pow(base, exp)` uses binary exponentiation with ordinary wrapping `*`, so
@@ -429,6 +431,17 @@ example `Int.pow(2, 62)` is `-4611686018427387904` and `Int.pow(2, 63)` is `0`.
 `exp`: the result is the truncated integer reciprocal, `1` when `base` is `1`,
 `1` or `-1` by parity when `base` is `-1`, and `0` for every other base
 (including `0` and `|base| > 1`).
+
+`String.from-int-base(n, base)` spells `n` in base `2..16` with lowercase
+digits `0123456789abcdef`, a leading `"-"` when `n` is negative, and `"0"` for
+zero; any base outside `2..16` returns the empty string `""` rather than
+clamping. `Int.from-str-base(s, base)` is the reverse parser: it returns `None`
+when `base` is outside `2..16`, and otherwise accepts the same numeral grammar
+as `Int.from-str` with digits valid in that base (ASCII `0-9` and `a-f`/`A-F`
+case-insensitively). Empty strings, a lone `"-"`, a leading `"+"`, whitespace,
+trailing junk, invalid digits, and values outside the 63-bit range all return
+`None` without wrapping; `"4611686018427387904"` and `"-4611686018427387905"`
+are `None` in bases 2, 10, and 16, while `-4611686018427387904` parses exactly.
 `Int.from-str` rejects `""`, a lone minus `"-"`, a leading `+` (`"+12"`),
 and whitespace (`" 12"`). Trailing junk such as `"12x"` or `"-12x"` is
 `None`, and overflow outside the range (for example `"4611686018427387904"`

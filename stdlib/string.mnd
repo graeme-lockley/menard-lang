@@ -585,6 +585,35 @@ pub let words(s: Str) -> List Str =
 pub let from-int(n: Int) -> Str =
   show(n)
 
+; The spelling of n in base 2..16 with lowercase digits, or the empty string when base is outside that range.
+; @test from-int-base(255, 16) => "ff"
+; @test from-int-base(255, 2) => "11111111"
+; @test from-int-base(0, 2) => "0"
+; @test from-int-base(-255, 16) => "-ff"
+; @test from-int-base(-3, 10) => "-3"
+; @test from-int-base(0 - 1000000000000000000 - 1000000000000000000 - 1000000000000000000 - 1000000000000000000 - 611686018427387904, 16) => "-4000000000000000"
+; @test from-int-base(0 - 1000000000000000000 - 1000000000000000000 - 1000000000000000000 - 1000000000000000000 - 611686018427387904, 2) => "-100000000000000000000000000000000000000000000000000000000000000"
+; @test from-int-base(10, 1) => ""
+; @test from-int-base(10, 17) => ""
+pub let from-int-base(n: Int, base: Int) -> Str =
+  cond
+    | base < 2 || base > 16 -> ""
+    | n == 0 -> "0"
+    | n < 0 -> concat("-", base-digits-negative(n, base, ""))
+    | else -> base-digits(n, base, "")
+
+; One lowercase digit for the value d.
+let digit-str(d: Int) -> Str =
+  slice(d, 1, "0123456789abcdef")
+
+; The base digits of a non-negative value, prefixed onto out.
+let base-digits(v: Int, base: Int, out: Str) -> Str =
+  if (v == 0) -> out | base-digits(v / base, base, concat(digit-str(v % base), out))
+
+; The base digits of a negative value in the negative domain, prefixed onto out.
+let base-digits-negative(v: Int, base: Int, out: Str) -> Str =
+  if (v == 0) -> out | base-digits-negative(v / base, base, concat(digit-str(0 - v % base), out))
+
 ; Whether b is an ASCII digit byte (`'0'`..`'9'` as 48..57).
 ; @test is-digit-byte(48) => true
 ; @test is-digit-byte(57) => true
