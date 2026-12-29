@@ -81,6 +81,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 
 ### types
 
+- [2026-12-31 — Integer powers and base conversion helpers (LIB-14)](#d-2026-12-31-lib-14)
 - [2026-12-31 — Seeded SplitMix64 randomness and generative tests (LIB-13)](#d-2026-12-31-lib-13)
 - [2026-12-31 — Collection API fills to Elm parity and deliberate divergences (LIB-07)](#d-2026-12-31-lib-07)
 - [2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)](#d-2026-12-31-lib-09)
@@ -244,6 +245,88 @@ or dependency for live reload.
   `docs/architecture.md` and `docs/security.md` describe the live command, UI,
   static deployment, watch design and local-server boundary; `docs/architecture.md`
   moves `src/doc/` from planned to live.
+
+---
+
+<a id="d-2026-12-31-lib-14" name="d-2026-12-31-lib-14"></a>
+
+## 2026-12-31 — Integer powers and base conversion helpers (LIB-14)
+
+**Status:** current
+
+### The decision
+
+`std/int` publishes `pow(base: Int, exp: Int) -> Int` and
+`from-str-base(s: Str, base: Int) -> Maybe Int`; `std/string` publishes
+`from-int-base(n: Int, base: Int) -> Str`. `Int.pow` is pure Menard binary
+exponentiation using wrapping `*` modulo 2^63 (`O(log exp)`), with `0^0 = 1`
+and every `exp == 0` returning `1`. A negative exponent never panics and never
+negates `exp`: it returns the truncated integer reciprocal — `1` when `base`
+is `1`, `1` or `-1` by parity when `base` is `-1`, and `0` for every other
+base including `0` and `|base| > 1`.
+
+`String.from-int-base` spells `n` in base `2..16` with lowercase digits
+`0123456789abcdef`, a leading `"-"` for negative `n`, and `"0"` for zero; a
+base outside `2..16` returns the empty-string sentinel `""` rather than
+clamping or panicking. It formats negative values in the negative domain
+(`0 - n % base`, then `n / base` truncating toward zero), so `min-int` never
+negates and `-4611686018427387904` is `"-4000000000000000"` in base 16 and
+`"-"` plus 63 digits in base 2. `std/string` does not import `std/int`,
+avoiding the module cycle.
+
+`Int.from-str-base` is the reverse parser. It returns the `None` sentinel when
+`base` is outside `2..16`, and otherwise accepts an optional leading `-`
+(never `+`), at least one digit with leading zeros allowed, ASCII `0-9` and
+case-insensitive `a-f`/`A-F`, with each digit strictly less than `base`. Empty
+text, a lone `-`, whitespace, trailing junk, invalid digits, and out-of-range
+values all return `None` without wrapping, using a pre-multiply range check in
+the negative-magnitude domain: `acc >= (limit + digit) / base`, where `limit`
+is `-4611686018427387903` for a positive result and `-4611686018427387904` for
+a negative result. `max-int` and `min-int` parse exactly, while `max-int + 1`
+and `min-int - 1` are `None` in bases 2, 10, and 16. The parser reuses
+`String.hex-value` and `String.is-digit-byte` instead of adding byte
+classifiers.
+
+The `Int.to-float`/`Float.to-int` conversion ownership stays under LIB-01:
+`Int.to-float` remains implemented in `stdlib/int.mnd` through
+`String.from-int` and `Float.from-str`, and `Float.to-int` remains owned by
+`stdlib/float.mnd` through the LIB-01 truncation runtime. LIB-14 adds two-way
+doc-comment and `docs/stdlib.md` cross-references and no duplicate
+implementation of either conversion.
+
+### Why
+
+The review asked for powers and base formatting/parsing without a new compiler
+or runtime seam. Binary exponentiation is O(log exp) and agrees exactly with
+ordinary wrapping multiplication modulo 2^63, and a total negative-exponent
+rule keeps the simple `Int -> Int` signature without introducing a panic path
+on either host. Handling negative values in the negative domain avoids the
+`min-int` negation trap in all three helpers.
+
+### Rejected
+
+- Repeated multiplication for `pow` is O(exp) and hangs on large exponents.
+- A panic or `Maybe` for a negative exponent or `0^0` complicates both
+  backends; the total rule keeps the documented signature.
+- Clamping or panicking on an invalid base returns silently wrong values or
+  creates a new panic path; `""` and `None` are the invalid-base sentinels.
+- Duplicating or moving `to-float`/`to-int` would fork LIB-01's ownership;
+  LIB-14 only cross-references the existing pair.
+- Importing `std/int` from `std/string` would create a module cycle; string
+  formatting uses only helpers already available in `std/string`.
+
+### Consequences
+
+- `stdlib/int.mnd` exports `from-str`, `to-float`, `pow`, and `from-str-base`;
+  `stdlib/string.mnd` exports `from-int-base` without importing `std/int`.
+  `docs/stdlib.md`, `docs/guide.md`, and spec §2.8.3 move with the exports.
+- No compiler, runtime, `extern`, native-ABI, or CLI change is made.
+  `src/` imports `std/string` and `std/int`, so emitted compiler bitcode may
+  move with the stdlib source; the fixed-point chain (`make check-fixed-point`,
+  stage0/stage1/stage2, `bc0 == bc1`, and the corpus oracle) must stay green.
+- Proof lives in doctests in `stdlib/int.mnd` and `stdlib/string.mnd`,
+  `tests/corpus/int-helpers.mnd`, `tests/unit/repo/int-api.test.ts`,
+  `tests/unit/repo/int-docs.test.ts`, and `tests/unit/repo/lib14-docs.test.ts`.
 
 ---
 

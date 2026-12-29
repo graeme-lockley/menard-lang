@@ -450,11 +450,12 @@ or `"-4611686018427387905"`) is `None` rather than wrapping. For a fallback, use
 tokens from a list use `List.filter-map(Int.from-str, xs)`. See the
 [LIB-08 migration](migration.md#lib-08).
 
-`Int.to-float` converts an `Int` to the `Float` nearest to it, rounding ties to
-even: it is exact for `|n| <= 2^53` and correctly rounded for larger 63-bit
-values, implemented in Menard through `String.from-int` and `Float.from-str`.
-`Float.to-int` is the reverse conversion and truncates toward zero, returning
-`None` outside the 63-bit range. See [`std/float`](#float) for the full module
+`Int.to-float` (implemented in `stdlib/int.mnd`) converts an `Int` to the
+`Float` nearest to it, rounding ties to even: it is exact for `|n| <= 2^53` and
+correctly rounded for larger 63-bit values, implemented in Menard through
+`String.from-int` and `Float.from-str`. `Float.to-int` (implemented in
+`stdlib/float.mnd`) is the reverse conversion and truncates toward zero,
+returning `None` outside the 63-bit range. See [`std/float`](#float) for the full module
 and rounding rules. `String.from-int` is the other direction for decimal text.
 
 ## Float
@@ -498,12 +499,13 @@ spells non-finite values `nan`, `inf`, `-inf`; no second formatter exists.
 | `trunc(f)` | Integer part of `f` toward zero, as a `Float`; preserves `-0.0`. | `trunc(f: Float) -> Float` | The integer part of f, truncating toward zero. |
 | `to-int(f)` | Truncates `f` toward zero to a `Maybe Int`; `None` for `nan`, `±inf`, values `< -2^62`, or values `>= 2^62`. `-2^62` itself is `Some(-4611686018427387904)` and `-0.0` is `Some(0)`. | `to-int(f: Float) -> Maybe Int` | f truncated toward zero as an Int, or None for nan, either infinity, or values outside [-2^62, 2^62). -2^62 itself is Some(-4611686018427387904); -0.0 is Some(0). |
 
-`Int.to-float(n)` in `std/int` is the reverse conversion: round to the nearest
-`Float`, ties to even. It is exact for `|n| <= 2^53` and correctly rounded for
-larger 63-bit values (the extremes map to `±4611686018427388000.0`); it is pure
-Menard with no new runtime intrinsic. `Float.to-int` truncates toward zero and
-returns `None` outside the 63-bit range. `std/int` imports `std/float`, never
-the reverse. See the [Int section](#int) for the other direction.
+`Int.to-float(n)` in `stdlib/int.mnd` (`std/int`) is the reverse conversion:
+round to the nearest `Float`, ties to even. It is exact for `|n| <= 2^53` and
+correctly rounded for larger 63-bit values (the extremes map to
+`±4611686018427388000.0`); it is pure Menard with no new runtime intrinsic.
+`Float.to-int` in `stdlib/float.mnd` truncates toward zero and returns `None`
+outside the 63-bit range. `std/int` imports `std/float`, never the reverse. See
+the [Int section](#int) for the other direction.
 
 ## Random
 

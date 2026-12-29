@@ -265,6 +265,7 @@ runtime to-int-trunc(f: Float) -> Int
 ; @test to-int(nan) => None
 ; @test to-int(inf) => None
 ; @test to-int(-inf) => None
+; The reverse conversion is Int.to-float in stdlib/int.mnd.
 pub let to-int(f: Float) -> Maybe Int =
   cond
     | is-nan(f) || is-infinite(f) -> None
