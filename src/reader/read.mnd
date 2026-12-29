@@ -57,10 +57,6 @@ record Ps {
   rest: Ref (List Tok)
 }
 
-type Arm =
-  | ThenArm(Ast, Ast)
-  | ElseArm(Ast)
-
 let rev[a](xs: List a, acc: List a) -> List a =
   match (xs)
     | [] -> acc
@@ -792,12 +788,6 @@ let int-value-from(text: Str, i: Int, n: Int, neg: Bool, acc: Int) -> Int =
 let str-node(t: Tok) -> Ast =
   StrNode(t.text, tok-span(t))
 
-let nest-if(arms: List Arm, sp: Span) -> Ast =
-  match (arms)
-    | [] -> paren-at([], sp)
-    | ElseArm(body) :: _ -> body
-    | ThenArm(test, body) :: rest -> paren-at([sym-at("if", sp), test, body, nest-if(rest, sp)], sp)
-
 let make-ps(toks: List Tok) -> Ps =
   Ps(ref(toks))
 
@@ -1249,23 +1239,25 @@ let parse-cond(ps: Ps) -> Result Ast ParseError {
   match (parse-cond-arms(ps, kw, []))
     | Err(e) -> Err(e)
     | Ok([]) -> perr(peek(ps), "cond requires arms")
-    | Ok(arms) -> Ok(nest-if(arms, tok-span(kw)))
+    | Ok(clauses) -> Ok(paren-at(cat([sym-at("cond", tok-span(kw))], clauses), span-join(tok-span(kw), ast-span(last-ast(clauses)))))
 }
 
-let parse-cond-arms(ps: Ps, kw: Tok, acc: List Arm) -> Result (List Arm) ParseError {
+let parse-cond-arms(ps: Ps, kw: Tok, acc: List Ast) -> Result (List Ast) ParseError {
   let t = peek(ps)
   if (t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent) -> parse-cond-arm(ps, kw, acc) | Ok(acc)
 }
 
-let parse-cond-arm(ps: Ps, kw: Tok, acc: List Arm) -> Result (List Arm) ParseError {
+let parse-cond-arm(ps: Ps, kw: Tok, acc: List Ast) -> Result (List Ast) ParseError {
+  let bar = peek(ps)
   advance(ps)
   if (peek(ps).text == "else") ->
     {
+      let else-tok = peek(ps)
       advance(ps)
       eat(ps, "->")
       match (parse-expr(ps))
         | Err(e) -> Err(e)
-        | Ok(b) -> Ok(append-arm(acc, ElseArm(b)))
+        | Ok(b) -> Ok(append-ast(acc, paren-at([sym-at("else", tok-span(else-tok)), b], span-join(tok-span(bar), ast-span(b)))))
     } |
   match (parse-expr-stop(ps))
     | Err(e) -> Err(e)
@@ -1275,13 +1267,8 @@ let parse-cond-arm(ps: Ps, kw: Tok, acc: List Arm) -> Result (List Arm) ParseErr
         | Some(_) ->
           match (parse-expr(ps))
             | Err(e) -> Err(e)
-            | Ok(b) -> parse-cond-arms(ps, kw, append-arm(acc, ThenArm(test, b)))
+            | Ok(b) -> parse-cond-arms(ps, kw, append-ast(acc, paren-at([test, b], span-join(tok-span(bar), ast-span(b)))))
 }
-
-let append-arm(xs: List Arm, x: Arm) -> List Arm =
-  match (xs)
-    | [] -> [x]
-    | h :: t -> h :: append-arm(t, x)
 
 let ast-len(xs: List Ast) -> Int =
   match (xs)
