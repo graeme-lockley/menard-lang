@@ -53,7 +53,7 @@ pub record TypeError {
 ; looked up again once that `defn`'s check is done — behaviourally
 ; identical to discarding a fresh `Subst` per body, at the cost of the map
 ; growing monotonically instead of being reclaimed.
-record OpenLambdaParam {
+pub record OpenLambdaParam {
   var-id: Maybe Int
   param-name: Maybe Str
   name: Str
