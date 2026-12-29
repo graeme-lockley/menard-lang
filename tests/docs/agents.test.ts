@@ -105,7 +105,8 @@ describe("AGENTS.md commands, sync and links", () => {
       "E_TYPE_QUESTION_RETURN",
       "discards",
       "No currying",
-      "Projections may need annotations",
+      "Ambiguous lambda parameters need annotations",
+      "E_TYPE_AMBIGUOUS_LAMBDA",
       "`while` exists",
       "`defer` is LIFO and does not run on `panic`/`exit`",
       "`Int.from-str` is the only integer parser",
@@ -333,7 +334,7 @@ let main() -> Int {
     expect(spec).toContain("-inf < finite < +inf < nan");
   });
 
-  test("sentinel: projections may need annotations", () => {
+  test("sentinel: ambiguous lambda parameters need annotations", () => {
     const annotated = `import std/list as List
 
 let main() -> Int {
@@ -344,22 +345,25 @@ let main() -> Int {
     expectCompiles(annotated);
     expectMainOutput(annotated, "[3]\n");
 
-    const unannotated = `import std/list as List
+    const inferred = `import std/list as List
 
 let main() -> Int {
   println(List.map(fn (p) = p.1, [(1, 2)]))
   0
 }
 `;
-    const result = checkJson(unannotated);
-    if (result.status !== 0) {
-      expect(
-        result.diagnostics.some((x) => x.code === "E_TYPE_MISMATCH"),
-      ).toBe(true);
-      expect(agents).toContain("Projections may need annotations");
-    } else {
-      expect(agents).not.toContain("Projections may need annotations");
-    }
+    expectCompiles(inferred);
+    expectMainOutput(inferred, "[1]\n");
+
+    const ambiguous = `let f = fn (p) = p.1
+`;
+    const result = checkJson(ambiguous);
+    expect(result.status).not.toBe(0);
+    expect(
+      result.diagnostics.some((x) => x.code === "E_TYPE_AMBIGUOUS_LAMBDA"),
+    ).toBe(true);
+    expect(agents).toContain("Ambiguous lambda parameters need annotations");
+    expect(agents).toContain("E_TYPE_AMBIGUOUS_LAMBDA");
   });
 
   test("sentinel: network is native-only", () => {

@@ -43,9 +43,11 @@ inter` their result operations return `Err(Net.Unsupported)`.
   supplies a fallback and discards the `Err` payload.
 - **No currying.** A function takes its arguments in one call;
   `List.map(f)` is not a partially applied function.
-- **Projections may need annotations.** `fn (p: Str * Int) -> Int = p.2`
-  works; an unannotated lambda passed to a generic can lose the product type
-  before its body is checked.
+- **Ambiguous lambda parameters need annotations.** A lambda argument sees
+  the call's other argument types, so `List.map(fn (p) = p.1, [(1, 2)])`
+  typechecks; a lambda with no expected type, e.g. `let f = fn (p) = p.1`,
+  fails with `E_TYPE_AMBIGUOUS_LAMBDA`, whose help names the parameter to
+  annotate.
 - **`while` exists.** It tests a condition, yields `Unit`, and carries state in
   a `Ref`.
 - **`defer` is LIFO and does not run on `panic`/`exit`.** It is block-scoped
