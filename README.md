@@ -36,6 +36,24 @@ Menard is released under the [MIT Licence](LICENSE).
 Supported platforms are macOS arm64 and Linux x86_64. Windows is unsupported. OpenSSL
 is required for `std/net` TLS and `std/http`.
 
+## Quickstart
+
+Prerequisites: [Bun](https://bun.sh) 1.4.2, Make, clang (LLVM 17 or newer), and OpenSSL.
+
+```bash
+(cd host && bun install --frozen-lockfile)
+make
+./mn run examples/loop-sum.mnd
+./mn test examples/sc.mnd
+./mn fmt --check examples/sc.mnd
+./mn doc --static out
+```
+
+`make` compiles `src/mn.mnd` into `./mn` after the host dependencies are installed.
+`mn fmt --check` requires file arguments; use `make fmt-check` to check the whole
+`src/`, `stdlib/`, `examples/` and `tests/` trees. `./mn doc --static out` writes the
+deterministic documentation site to `out`.
+
 ## The language
 
 - **Values and functions.** Immutable by default. `|>` fills the last argument of a call, so `xs |> List.map(f)` is `List.map(f, xs)`. `?` propagates a missing `Maybe` or failed `Result` from a matching function, and `??` supplies the fallback: `xs |> List.head() ?? 0`.
@@ -55,7 +73,7 @@ There is one compiler, in `src/`, written in Menard. A reference interpreter in 
 
 ## Build
 
-You need [Bun](https://bun.sh) 1.4.2, Make, and clang (LLVM 17 or newer). The project is developed against Homebrew clang 23 on arm64 macOS.
+Prerequisites are listed in [Quickstart](#quickstart).
 
 ```bash
 cd host && bun install --frozen-lockfile && cd ..
