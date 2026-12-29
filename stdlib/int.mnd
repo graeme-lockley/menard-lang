@@ -50,10 +50,16 @@ let from-digit(n: Str, i: Int, acc: Int, neg: Bool, seen: Bool) -> Maybe Int {
       let digit = d - 48
       if (neg) ->
         {
-          if (acc < -461168601842738790) -> None | if (acc == -461168601842738790 && digit > 4) -> None | from-digits(n, i + 1, acc * 10 - digit, neg, true)
+          cond
+            | acc < -461168601842738790 -> None
+            | acc == -461168601842738790 && digit > 4 -> None
+            | else -> from-digits(n, i + 1, acc * 10 - digit, neg, true)
         } |
       {
-        if (acc > 461168601842738790) -> None | if (acc == 461168601842738790 && digit > 3) -> None | from-digits(n, i + 1, acc * 10 + digit, neg, true)
+        cond
+          | acc > 461168601842738790 -> None
+          | acc == 461168601842738790 && digit > 3 -> None
+          | else -> from-digits(n, i + 1, acc * 10 + digit, neg, true)
       }
     } | None
 }

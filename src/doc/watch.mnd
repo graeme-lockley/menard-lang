@@ -71,15 +71,17 @@ pub let make-watcher(base: Str, model: DocModel, assets: Map Str Str) -> Watcher
 ; leave the version and snapshot untouched.
 pub let poll-watcher(w: Watcher) -> DocSite {
   let prior = deref(w.site)
-  if (deref(w.stopped)) -> prior |
-  if (not(mtimes-changed(w.base, deref(w.mtimes)))) -> prior |
-  {
-    let next-model = refresh-model(w.base, prior.model)
-    let next = make-site(next-model, w.assets, true)
-    set!(w.mtimes, module-mtimes(next-model.modules, w.base, []))
-    set!(w.site, next)
-    next
-  }
+  cond
+    | deref(w.stopped) -> prior
+    | not(mtimes-changed(w.base, deref(w.mtimes))) -> prior
+    | else ->
+      {
+        let next-model = refresh-model(w.base, prior.model)
+        let next = make-site(next-model, w.assets, true)
+        set!(w.mtimes, module-mtimes(next-model.modules, w.base, []))
+        set!(w.site, next)
+        next
+      }
 }
 
 ; Poll every 250 ms until stopped or cancelled. `Task.sleep-ms` returns

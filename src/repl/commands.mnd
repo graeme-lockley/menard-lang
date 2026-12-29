@@ -278,48 +278,50 @@ let handle-command(session: Session, paths: List Str, srcs: Map Str Str, history
   let cmd = split-command(lead)
   match (cmd)
     | CommandLine(name, arg) ->
-      if (name == ":quit") -> ReplExit(0) |
-      if (name == ":help") ->
-        {
-          print-repl-help()
-          ReplContinue(session, paths, srcs)
-        } |
-      if (name == ":history") ->
-        {
-          print-history-rev(deref(history), list-length(deref(history)))
-          ReplContinue(session, paths, srcs)
-        } |
-      if (name == ":type") ->
-        if (arg == "") ->
+      cond
+        | name == ":quit" -> ReplExit(0)
+        | name == ":help" ->
           {
-            write-line(2, "usage: :type <expr>")
+            print-repl-help()
             ReplContinue(session, paths, srcs)
-          } |
-        {
-          handle-type(session, paths, srcs, arg)
-          ReplContinue(session, paths, srcs)
-        } |
-      if (name == ":load") ->
-        if (arg == "") ->
+          }
+        | name == ":history" ->
           {
-            write-line(2, "usage: :load <file.mnd>")
+            print-history-rev(deref(history), list-length(deref(history)))
             ReplContinue(session, paths, srcs)
-          } |
-        {
-          match (load-file(session-empty(), arg))
-            | Err(e) ->
-              {
-                report-repl-error-with(e, arg, disk-source(arg), srcs)
-                ReplContinue(session, paths, srcs)
-              }
-            | Ok(loaded) ->
-              match (loaded)
-                | Loaded(next-session, next-paths, next-srcs) -> ReplContinue(next-session, next-paths, next-srcs)
-        } |
-      {
-        write-line(2, "usage: :help | :type <expr> | :load <file.mnd> | :history | :quit")
-        ReplContinue(session, paths, srcs)
-      }
+          }
+        | name == ":type" ->
+          if (arg == "") ->
+            {
+              write-line(2, "usage: :type <expr>")
+              ReplContinue(session, paths, srcs)
+            } |
+          {
+            handle-type(session, paths, srcs, arg)
+            ReplContinue(session, paths, srcs)
+          }
+        | name == ":load" ->
+          if (arg == "") ->
+            {
+              write-line(2, "usage: :load <file.mnd>")
+              ReplContinue(session, paths, srcs)
+            } |
+          {
+            match (load-file(session-empty(), arg))
+              | Err(e) ->
+                {
+                  report-repl-error-with(e, arg, disk-source(arg), srcs)
+                  ReplContinue(session, paths, srcs)
+                }
+              | Ok(loaded) ->
+                match (loaded)
+                  | Loaded(next-session, next-paths, next-srcs) -> ReplContinue(next-session, next-paths, next-srcs)
+          }
+        | else ->
+          {
+            write-line(2, "usage: :help | :type <expr> | :load <file.mnd> | :history | :quit")
+            ReplContinue(session, paths, srcs)
+          }
 }
 
 let repl-continue(session: Session, paths: List Str, srcs: Map Str Str, history: Ref (List Str), hist-path: Str, pending: Str) -> Int {

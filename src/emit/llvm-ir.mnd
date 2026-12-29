@@ -226,7 +226,10 @@ let str-extra-constants(payload: Str) -> Int =
 let pool-extra-one(o: PoolObj) -> Int =
   match (o)
     | PoolObj(k, payload, _, _) ->
-      if (k == pool-kind-str) -> str-extra-constants(payload) | if (k == pool-kind-float) -> 3 | 2
+      cond
+        | k == pool-kind-str -> str-extra-constants(payload)
+        | k == pool-kind-float -> 3
+        | else -> 2
 
 pub let pool-extra-constants(objs: List PoolObj) -> Int =
   match (objs)
@@ -252,7 +255,22 @@ pub let module-local-base(nstrings: Int, objs: List PoolObj, nimps: Int, nfuncs:
 }
 
 pub let singleton-symbol(i: Int) -> Str =
-  if (i == 0) -> "mn_static_nil" | if (i == 1) -> "mn_static_none" | if (i == 2) -> "mn_static_not_found" | if (i == 3) -> "mn_static_permission" | if (i == 4) -> "mn_static_exists" | if (i == 5) -> "mn_static_is_a_directory" | if (i == 6) -> "mn_static_not_a_directory" | if (i == 7) -> "mn_static_invalid_path" | if (i == 8) -> "mn_static_too_large" | if (i == 9) -> "mn_static_not_executable" | if (i == 10) -> "mn_static_invalid_argument" | if (i == 11) -> "mn_static_too_many_arguments" | if (i == 12) -> "mn_static_timeout" | if (i == 13) -> "mn_static_tls_verify_failed" | "mn_static_tls_handshake_failed"
+  cond
+    | i == 0 -> "mn_static_nil"
+    | i == 1 -> "mn_static_none"
+    | i == 2 -> "mn_static_not_found"
+    | i == 3 -> "mn_static_permission"
+    | i == 4 -> "mn_static_exists"
+    | i == 5 -> "mn_static_is_a_directory"
+    | i == 6 -> "mn_static_not_a_directory"
+    | i == 7 -> "mn_static_invalid_path"
+    | i == 8 -> "mn_static_too_large"
+    | i == 9 -> "mn_static_not_executable"
+    | i == 10 -> "mn_static_invalid_argument"
+    | i == 11 -> "mn_static_too_many_arguments"
+    | i == 12 -> "mn_static_timeout"
+    | i == 13 -> "mn_static_tls_verify_failed"
+    | else -> "mn_static_tls_handshake_failed"
 
 pub record LlvmModule {
   funcs: List LFunc

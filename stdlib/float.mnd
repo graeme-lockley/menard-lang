@@ -18,11 +18,14 @@ let valid-decimal(s: Str) -> Bool {
       if (i >= n) -> false |
       {
         let b = String.byte(i, s)
-        if (b == 46) ->
-          {
-            let frac = digits-at(s, i + 1)
-            if (frac == 0) -> false | valid-after-fraction(s, i + 1 + frac)
-          } | if (b == 101 || b == 69) -> valid-exponent(s, i + 1) | false
+        cond
+          | b == 46 ->
+            {
+              let frac = digits-at(s, i + 1)
+              if (frac == 0) -> false | valid-after-fraction(s, i + 1 + frac)
+            }
+          | b == 101 || b == 69 -> valid-exponent(s, i + 1)
+          | else -> false
       }
     }
   }
@@ -32,18 +35,23 @@ let valid-decimal(s: Str) -> Bool {
 let digits-at(s: Str, i: Int) -> Int {
   let n = String.length(s)
   loop (j = i)
-    if (j >= n) -> j - i | if (String.is-digit-byte(String.byte(j, s))) -> recur(j + 1) | j - i
+    cond
+      | j >= n -> j - i
+      | String.is-digit-byte(String.byte(j, s)) -> recur(j + 1)
+      | else -> j - i
 }
 
 ; True when s from i is either the end or a valid exponent and then the end.
 let valid-after-fraction(s: Str, i: Int) -> Bool {
   let n = String.length(s)
-  if (i == n) -> true |
-  if (i > n) -> false |
-  {
-    let b = String.byte(i, s)
-    if (b == 101 || b == 69) -> valid-exponent(s, i + 1) | false
-  }
+  cond
+    | i == n -> true
+    | i > n -> false
+    | else ->
+      {
+        let b = String.byte(i, s)
+        if (b == 101 || b == 69) -> valid-exponent(s, i + 1) | false
+      }
 }
 
 ; True when s from i starts with an exponent digits run that reaches the end.
@@ -93,7 +101,10 @@ let finite-or-none(s: Str) -> Maybe Float {
 ; @test from-str("1e999") => None
 ; @test show(from-str("-1e-999")) => "Some(-0.0)"
 pub let from-str(s: Str) -> Maybe Float =
-  if (s == "nan" || s == "inf" || s == "-inf") -> Some(parse-decimal(s)) | if (valid-decimal(s)) -> finite-or-none(s) | None
+  cond
+    | s == "nan" || s == "inf" || s == "-inf" -> Some(parse-decimal(s))
+    | valid-decimal(s) -> finite-or-none(s)
+    | else -> None
 
 ; The canonical LANG-02 text of f, the same function as show(f).
 ; @test to-str(1.5) => "1.5"
@@ -255,4 +266,8 @@ runtime to-int-trunc(f: Float) -> Int
 ; @test to-int(inf) => None
 ; @test to-int(-inf) => None
 pub let to-int(f: Float) -> Maybe Int =
-  if (is-nan(f) || is-infinite(f)) -> None | if (compare(f, -4611686018427388000.0) < 0) -> None | if (compare(f, 4611686018427388000.0) >= 0) -> None | Some(to-int-trunc(f))
+  cond
+    | is-nan(f) || is-infinite(f) -> None
+    | compare(f, -4611686018427388000.0) < 0 -> None
+    | compare(f, 4611686018427388000.0) >= 0 -> None
+    | else -> Some(to-int-trunc(f))

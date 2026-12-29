@@ -44,15 +44,24 @@ let digits-of(n: Int, acc: Int) -> Int =
 ; A call per byte overflows the stack on a source the size of `lower.mnd`.
 let walk-loc(src: Str, offset: Int, i: Int, line: Int, start: Int, n: Int) -> Int =
   loop (j = i, ln = line, st = start)
-    if (j >= offset || j >= n) -> st | if (String.byte(j, src) == 10) -> recur(j + 1, ln + 1, j + 1) | recur(j + 1, ln, st)
+    cond
+      | j >= offset || j >= n -> st
+      | String.byte(j, src) == 10 -> recur(j + 1, ln + 1, j + 1)
+      | else -> recur(j + 1, ln, st)
 
 let walk-line(src: Str, offset: Int, i: Int, line: Int, n: Int) -> Int =
   loop (j = i, ln = line)
-    if (j >= offset || j >= n) -> ln | if (String.byte(j, src) == 10) -> recur(j + 1, ln + 1) | recur(j + 1, ln)
+    cond
+      | j >= offset || j >= n -> ln
+      | String.byte(j, src) == 10 -> recur(j + 1, ln + 1)
+      | else -> recur(j + 1, ln)
 
 let line-end(src: Str, i: Int, n: Int) -> Int =
   loop (j = i)
-    if (j >= n) -> n | if (String.byte(j, src) == 10) -> j | recur(j + 1)
+    cond
+      | j >= n -> n
+      | String.byte(j, src) == 10 -> j
+      | else -> recur(j + 1)
 
 let drop-cr(src: Str, start: Int, end: Int) -> Int =
   if (end > start && String.byte(end - 1, src) == 13) -> end - 1 | end

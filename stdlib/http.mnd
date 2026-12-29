@@ -102,7 +102,14 @@ pub type HttpError =
 
 ; Parse a method token into Method.
 let method-of(s: Str) -> Method =
-  if (s == "GET") -> GET | if (s == "POST") -> POST | if (s == "PUT") -> PUT | if (s == "DELETE") -> DELETE | if (s == "HEAD") -> HEAD | if (s == "OPTIONS") -> OPTIONS | OtherMethod(s)
+  cond
+    | s == "GET" -> GET
+    | s == "POST" -> POST
+    | s == "PUT" -> PUT
+    | s == "DELETE" -> DELETE
+    | s == "HEAD" -> HEAD
+    | s == "OPTIONS" -> OPTIONS
+    | else -> OtherMethod(s)
 
 ; Render a Method as its wire spelling.
 let method-str(m: Method) -> Str =
@@ -197,16 +204,21 @@ let parse-content-length(cl: Maybe Str, max-body: Int) -> Result Int HttpError =
       match (Int.from-str(s))
         | None -> Err(BadRequest("invalid Content-Length"))
         | Some(n) ->
-          if (n < 0) -> Err(BadRequest("invalid Content-Length")) | if (n > max-body) -> Err(BodyLimit("body too large")) | Ok(n)
+          cond
+            | n < 0 -> Err(BadRequest("invalid Content-Length"))
+            | n > max-body -> Err(BodyLimit("body too large"))
+            | else -> Ok(n)
 
 ; Read until `need` body bytes are accumulated (with deadline).
 let read-body-until(fd: Int, need: Int, acc: Str, deadline: Int) -> Result Str HttpError =
-  if (need <= 0) -> Ok(acc) |
-  if (String.length(acc) >= need) -> Ok(String.slice(0, need, acc)) |
-  match (Net.read-timeout(fd, need - String.length(acc), ms-left(deadline)))
-    | Err(e) -> Err(NetErr(e))
-    | Ok("") -> Err(Incomplete)
-    | Ok(chunk) -> read-body-until(fd, need, String.concat(acc, chunk), deadline)
+  cond
+    | need <= 0 -> Ok(acc)
+    | String.length(acc) >= need -> Ok(String.slice(0, need, acc))
+    | else ->
+      match (Net.read-timeout(fd, need - String.length(acc), ms-left(deadline)))
+        | Err(e) -> Err(NetErr(e))
+        | Ok("") -> Err(Incomplete)
+        | Ok(chunk) -> read-body-until(fd, need, String.concat(acc, chunk), deadline)
 
 ; Parsed request line + headers + declared body length + bytes after headers.
 ; Body bytes may still need to be read from the socket.

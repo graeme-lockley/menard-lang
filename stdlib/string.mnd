@@ -41,46 +41,74 @@ let is-continuation(b: Int) -> Bool =
 ; Whether b is an allowed second byte for lead, including overlong, surrogate,
 ; and out-of-range boundaries.
 let second-byte-ok(lead: Int, b: Int) -> Bool =
-  if (lead == 224) -> b >= 160 && b <= 191 | if (lead == 237) -> b >= 128 && b <= 159 | if (lead == 240) -> b >= 144 && b <= 191 | if (lead == 244) -> b >= 128 && b <= 143 | is-continuation(b)
+  cond
+    | lead == 224 -> b >= 160 && b <= 191
+    | lead == 237 -> b >= 128 && b <= 159
+    | lead == 240 -> b >= 144 && b <= 191
+    | lead == 244 -> b >= 128 && b <= 143
+    | else -> is-continuation(b)
 
 ; The strict UTF-8 error at byte i, or None when the sequence starting there is valid.
 let strict-error-at(s: Str, i: Int, n: Int) -> Maybe Utf8Error {
   let b0 = byte(i, s)
-  if (b0 < 128) -> None |
-  if (b0 >= 194 && b0 <= 223) ->
-    {
-      if (i + 1 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 1, s))) -> None | Some(InvalidByte(i))
-    } |
-  if (b0 >= 224 && b0 <= 239) ->
-    {
-      if (i + 1 >= n) -> Some(Truncated(i)) |
+  cond
+    | b0 < 128 -> None
+    | b0 >= 194 && b0 <= 223 ->
       {
-        let b1 = byte(i + 1, s)
-        if (not(second-byte-ok(b0, b1))) -> Some(InvalidByte(i)) | if (i + 2 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 2, s))) -> None | Some(InvalidByte(i))
+        cond
+          | i + 1 >= n -> Some(Truncated(i))
+          | is-continuation(byte(i + 1, s)) -> None
+          | else -> Some(InvalidByte(i))
       }
-    } |
-  if (b0 >= 240 && b0 <= 244) ->
-    {
-      if (i + 1 >= n) -> Some(Truncated(i)) |
+    | b0 >= 224 && b0 <= 239 ->
       {
-        let b1 = byte(i + 1, s)
-        if (not(second-byte-ok(b0, b1))) -> Some(InvalidByte(i)) |
-        if (i + 2 >= n) -> Some(Truncated(i)) |
+        if (i + 1 >= n) -> Some(Truncated(i)) |
         {
-          let b2 = byte(i + 2, s)
-          if (not(is-continuation(b2))) -> Some(InvalidByte(i)) | if (i + 3 >= n) -> Some(Truncated(i)) | if (is-continuation(byte(i + 3, s))) -> None | Some(InvalidByte(i))
+          let b1 = byte(i + 1, s)
+          cond
+            | not(second-byte-ok(b0, b1)) -> Some(InvalidByte(i))
+            | i + 2 >= n -> Some(Truncated(i))
+            | is-continuation(byte(i + 2, s)) -> None
+            | else -> Some(InvalidByte(i))
         }
       }
-    } | Some(InvalidByte(i))
+    | b0 >= 240 && b0 <= 244 ->
+      {
+        if (i + 1 >= n) -> Some(Truncated(i)) |
+        {
+          let b1 = byte(i + 1, s)
+          cond
+            | not(second-byte-ok(b0, b1)) -> Some(InvalidByte(i))
+            | i + 2 >= n -> Some(Truncated(i))
+            | else ->
+              {
+                let b2 = byte(i + 2, s)
+                cond
+                  | not(is-continuation(b2)) -> Some(InvalidByte(i))
+                  | i + 3 >= n -> Some(Truncated(i))
+                  | is-continuation(byte(i + 3, s)) -> None
+                  | else -> Some(InvalidByte(i))
+              }
+        }
+      }
+    | else -> Some(InvalidByte(i))
 }
 
 ; The byte width of a validated UTF-8 lead byte.
 let utf8-width(b0: Int) -> Int =
-  if (b0 < 128) -> 1 | if (b0 < 224) -> 2 | if (b0 < 240) -> 3 | 4
+  cond
+    | b0 < 128 -> 1
+    | b0 < 224 -> 2
+    | b0 < 240 -> 3
+    | else -> 4
 
 ; The scalar decoded from a sequence already accepted by strict-error-at.
 let decode-codepoint(s: Str, i: Int, b0: Int) -> Int =
-  if (b0 < 128) -> b0 | if (b0 < 224) -> (b0 - 192) * 64 + (byte(i + 1, s) - 128) | if (b0 < 240) -> (b0 - 224) * 4096 + (byte(i + 1, s) - 128) * 64 + (byte(i + 2, s) - 128) | (b0 - 240) * 262144 + (byte(i + 1, s) - 128) * 4096 + (byte(i + 2, s) - 128) * 64 + (byte(i + 3, s) - 128)
+  cond
+    | b0 < 128 -> b0
+    | b0 < 224 -> (b0 - 192) * 64 + (byte(i + 1, s) - 128)
+    | b0 < 240 -> (b0 - 224) * 4096 + (byte(i + 1, s) - 128) * 64 + (byte(i + 2, s) - 128)
+    | else -> (b0 - 240) * 262144 + (byte(i + 1, s) - 128) * 4096 + (byte(i + 2, s) - 128) * 64 + (byte(i + 3, s) - 128)
 
 ; reverse xs onto acc without recursion.
 let reverse-chars-onto(xs: List Char, acc: List Char) -> List Char =
@@ -150,46 +178,54 @@ pub let chars-replacing(s: Str) -> List Char {
     if (at >= n) -> reverse-chars-onto(out, []) |
     {
       let b0 = byte(at, s)
-      if (b0 < 128) -> recur(at + 1, char-of-code(b0) :: out) |
-      if (b0 >= 194 && b0 <= 223) ->
-        {
-          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+      cond
+        | b0 < 128 -> recur(at + 1, char-of-code(b0) :: out)
+        | b0 >= 194 && b0 <= 223 ->
           {
-            let b1 = byte(at + 1, s)
-            if (is-continuation(b1)) -> recur(at + 2, char-of-code((b0 - 192) * 64 + (b1 - 128)) :: out) | recur(at + 1, repl :: out)
-          }
-        } |
-      if (b0 >= 224 && b0 <= 239) ->
-        {
-          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
-          {
-            let b1 = byte(at + 1, s)
-            if (not(second-byte-ok(b0, b1))) -> recur(at + 1, repl :: out) |
-            if (at + 2 >= n) -> recur(at + 2, repl :: out) |
+            if (at + 1 >= n) -> recur(at + 1, repl :: out) |
             {
-              let b2 = byte(at + 2, s)
-              if (is-continuation(b2)) -> recur(at + 3, char-of-code((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)) :: out) | recur(at + 2, repl :: out)
+              let b1 = byte(at + 1, s)
+              if (is-continuation(b1)) -> recur(at + 2, char-of-code((b0 - 192) * 64 + (b1 - 128)) :: out) | recur(at + 1, repl :: out)
             }
           }
-        } |
-      if (b0 >= 240 && b0 <= 244) ->
-        {
-          if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+        | b0 >= 224 && b0 <= 239 ->
           {
-            let b1 = byte(at + 1, s)
-            if (not(second-byte-ok(b0, b1))) -> recur(at + 1, repl :: out) |
-            if (at + 2 >= n) -> recur(at + 2, repl :: out) |
+            if (at + 1 >= n) -> recur(at + 1, repl :: out) |
             {
-              let b2 = byte(at + 2, s)
-              if (not(is-continuation(b2))) -> recur(at + 2, repl :: out) |
-              if (at + 3 >= n) -> recur(at + 3, repl :: out) |
-              {
-                let b3 = byte(at + 3, s)
-                if (is-continuation(b3)) -> recur(at + 4, char-of-code((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)) :: out) | recur(at + 3, repl :: out)
-              }
+              let b1 = byte(at + 1, s)
+              cond
+                | not(second-byte-ok(b0, b1)) -> recur(at + 1, repl :: out)
+                | at + 2 >= n -> recur(at + 2, repl :: out)
+                | else ->
+                  {
+                    let b2 = byte(at + 2, s)
+                    if (is-continuation(b2)) -> recur(at + 3, char-of-code((b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)) :: out) | recur(at + 2, repl :: out)
+                  }
             }
           }
-        } | recur(at + 1, repl :: out)
+        | b0 >= 240 && b0 <= 244 ->
+          {
+            if (at + 1 >= n) -> recur(at + 1, repl :: out) |
+            {
+              let b1 = byte(at + 1, s)
+              cond
+                | not(second-byte-ok(b0, b1)) -> recur(at + 1, repl :: out)
+                | at + 2 >= n -> recur(at + 2, repl :: out)
+                | else ->
+                  {
+                    let b2 = byte(at + 2, s)
+                    cond
+                      | not(is-continuation(b2)) -> recur(at + 2, repl :: out)
+                      | at + 3 >= n -> recur(at + 3, repl :: out)
+                      | else ->
+                        {
+                          let b3 = byte(at + 3, s)
+                          if (is-continuation(b3)) -> recur(at + 4, char-of-code((b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)) :: out) | recur(at + 3, repl :: out)
+                        }
+                  }
+            }
+          }
+        | else -> recur(at + 1, repl :: out)
     }
 }
 
@@ -221,24 +257,26 @@ pub let char-count(s: Str) -> Result Int Utf8Error =
 ; Append the UTF-8 encoding of scalar c to sb.
 let encode-char-utf8(sb: StringBuffer, c: Char) -> Unit {
   let cp = Char.to-code(c)
-  if (cp < 128) -> Buf.append-byte!(sb, cp) |
-  if (cp < 2048) ->
-    {
-      Buf.append-byte!(sb, 192 + cp / 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-    } |
-  if (cp < 65536) ->
-    {
-      Buf.append-byte!(sb, 224 + cp / 4096)
-      Buf.append-byte!(sb, 128 + cp / 64 % 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-    } |
-  {
-    Buf.append-byte!(sb, 240 + cp / 262144)
-    Buf.append-byte!(sb, 128 + cp / 4096 % 64)
-    Buf.append-byte!(sb, 128 + cp / 64 % 64)
-    Buf.append-byte!(sb, 128 + cp % 64)
-  }
+  cond
+    | cp < 128 -> Buf.append-byte!(sb, cp)
+    | cp < 2048 ->
+      {
+        Buf.append-byte!(sb, 192 + cp / 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
+    | cp < 65536 ->
+      {
+        Buf.append-byte!(sb, 224 + cp / 4096)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
+    | else ->
+      {
+        Buf.append-byte!(sb, 240 + cp / 262144)
+        Buf.append-byte!(sb, 128 + cp / 4096 % 64)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
 }
 
 ; Append each char of cs in order to sb.
@@ -303,12 +341,18 @@ pub let ends-with(suffix: Str, s: Str) -> Bool {
 ; } => true
 pub let drop(n: Int, s: Str) -> Str {
   let l = length(s)
-  if (n <= 0) -> s | if (n >= l) -> "" | slice(n, l - n, s)
+  cond
+    | n <= 0 -> s
+    | n >= l -> ""
+    | else -> slice(n, l - n, s)
 }
 
 ; Whether needle matches s at byte i. The needle is short, so the walk stays shallow.
 let bytes-eq(s: Str, i: Int, pat: Str, j: Int, n: Int) -> Bool =
-  if (j >= n) -> true | if (byte(i + j, s) == byte(j, pat)) -> bytes-eq(s, i, pat, j + 1, n) | false
+  cond
+    | j >= n -> true
+    | byte(i + j, s) == byte(j, pat) -> bytes-eq(s, i, pat, j + 1, n)
+    | else -> false
 
 ; Whether s contains needle as a byte substring.
 ; @test contains("ell", "hello") => true
@@ -318,7 +362,10 @@ pub let contains(needle: Str, s: Str) -> Bool {
   let n = length(needle)
   let sn = length(s)
   loop (i = 0)
-    if (i + n > sn) -> false | if (bytes-eq(s, i, needle, 0, n)) -> true | recur(i + 1)
+    cond
+      | i + n > sn -> false
+      | bytes-eq(s, i, needle, 0, n) -> true
+      | else -> recur(i + 1)
 }
 
 ; parts joined by sep. An empty list joins to the empty string.
@@ -358,7 +405,10 @@ pub let index-of-from(sep: Str, i: Int, s: Str) -> Maybe Int {
   let n = length(sep)
   let sn = length(s)
   loop (j = if (i < 0) -> 0 | i)
-    if (j > sn || n > sn - j) -> None | if (bytes-eq(s, j, sep, 0, n)) -> Some(j) | recur(j + 1)
+    cond
+      | j > sn || n > sn - j -> None
+      | bytes-eq(s, j, sep, 0, n) -> Some(j)
+      | else -> recur(j + 1)
 }
 
 ; The pieces of s from byte i to the end, split on sep.
@@ -470,7 +520,10 @@ pub let right(n: Int, s: Str) -> Str =
 ; @test drop-right(9, "hello") => ""
 pub let drop-right(n: Int, s: Str) -> Str {
   let l = length(s)
-  if (n <= 0) -> s | if (n >= l) -> "" | slice(0, l - n, s)
+  cond
+    | n <= 0 -> s
+    | n >= l -> ""
+    | else -> slice(0, l - n, s)
 }
 
 ; Whether b is ASCII space, tab, newline, or carriage return.
@@ -550,7 +603,11 @@ pub let is-digit-byte(b: Int) -> Bool =
 ; @test hex-value(71) => None
 ; @test hex-value(103) => None
 pub let hex-value(b: Int) -> Maybe Int =
-  if (b >= 48 && b <= 57) -> Some(b - 48) | if (b >= 65 && b <= 70) -> Some(b - 55) | if (b >= 97 && b <= 102) -> Some(b - 87) | None
+  cond
+    | b >= 48 && b <= 57 -> Some(b - 48)
+    | b >= 65 && b <= 70 -> Some(b - 55)
+    | b >= 97 && b <= 102 -> Some(b - 87)
+    | else -> None
 
 ; List length helper kept private so String stays self-contained.
 let list-length[a](xs: List a) -> Int =
@@ -668,7 +725,10 @@ pub let indexes(needle: Str, s: Str) -> List Int {
 ; Scan s from byte from for occurrences of needle, accumulating offsets in reverse.
 let indexes-from(needle: Str, s: Str, from: Int, sn: Int, n: Int) -> List Int =
   loop (at = from, out = [])
-    if (at + n > sn) -> list-reverse(out) | if (bytes-eq(s, at, needle, 0, n)) -> recur(at + 1, at :: out) | recur(at + 1, out)
+    cond
+      | at + n > sn -> list-reverse(out)
+      | bytes-eq(s, at, needle, 0, n) -> recur(at + 1, at :: out)
+      | else -> recur(at + 1, out)
 
 ; The ASCII uppercase byte for b; every other byte is unchanged.
 let ascii-upper-byte(b: Int) -> Int =

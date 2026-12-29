@@ -20,7 +20,10 @@ let drop-trailing-empty(xs: List Str) -> List Str =
     | h :: t -> reverse(h :: t)
 
 let split-lines-from(s: Str, i: Int, n: Int, start: Int, acc: List Str) -> List Str =
-  if (i >= n) -> String.slice(start, n - start, s) :: acc | if (String.byte(i, s) == 10) -> split-lines-from(s, i + 1, n, i + 1, String.slice(start, i - start, s) :: acc) | split-lines-from(s, i + 1, n, start, acc)
+  cond
+    | i >= n -> String.slice(start, n - start, s) :: acc
+    | String.byte(i, s) == 10 -> split-lines-from(s, i + 1, n, i + 1, String.slice(start, i - start, s) :: acc)
+    | else -> split-lines-from(s, i + 1, n, start, acc)
 
 type Edit =
   | Eq(Str)
@@ -34,7 +37,11 @@ let edits-go(a: List Str, b: List Str, acc: List Edit) -> List Edit =
   match (a, b)
     | ([], []) -> acc
     | (ha :: ta, hb :: tb) ->
-      if (ha == hb) -> edits-go(ta, tb, Eq(ha) :: acc) | if (member(ha, tb)) -> edits-go(a, tb, Add(hb) :: acc) | if (member(hb, ta)) -> edits-go(ta, b, Del(ha) :: acc) | edits-go(ta, tb, Add(hb) :: Del(ha) :: acc)
+      cond
+        | ha == hb -> edits-go(ta, tb, Eq(ha) :: acc)
+        | member(ha, tb) -> edits-go(a, tb, Add(hb) :: acc)
+        | member(hb, ta) -> edits-go(ta, b, Del(ha) :: acc)
+        | else -> edits-go(ta, tb, Add(hb) :: Del(ha) :: acc)
     | (ha :: ta, []) -> edits-go(ta, [], Del(ha) :: acc)
     | ([], hb :: tb) -> edits-go([], tb, Add(hb) :: acc)
 

@@ -179,7 +179,10 @@ let root-top-level(ast: Ast) -> Ast =
     | _ -> ast
 
 let root-top-level-head(head: Ast, rest: List Ast, sp: Span, orig: Ast) -> Ast =
-  if (is-sym(head, "pub")) -> prepend-pub(root-top-level(ParenNode(rest, sp)), sp) | if (is-sym(head, "defn")) -> root-defn-form(head :: rest, sp) | orig
+  cond
+    | is-sym(head, "pub") -> prepend-pub(root-top-level(ParenNode(rest, sp)), sp)
+    | is-sym(head, "defn") -> root-defn-form(head :: rest, sp)
+    | else -> orig
 
 let prepend-pub(inner: Ast, sp: Span) -> Ast =
   match (inner)

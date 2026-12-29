@@ -127,12 +127,14 @@ let opt(name: Str) -> Str =
 ; Progress is for a person watching a terminal. A captured stderr stays
 ; empty unless something failed. `--quiet` and `--json` suppress it.
 let note-compiling(path: Str, ms: Int) -> Unit =
-  if (has-quiet() || has-json()) -> () |
-  if (isatty(2)) ->
-    {
-      write(stderr, progress-line("Compiling", display-path(canonical-path(path)), ms))
-      ()
-    }
+  cond
+    | has-quiet() || has-json() -> ()
+    | isatty(2) ->
+      {
+        write(stderr, progress-line("Compiling", display-path(canonical-path(path)), ms))
+        ()
+      }
+    | else -> ()
 
 let fail-with-diags() -> Unit {
   if (has-json()) -> flush-diagnostics-json()
@@ -178,7 +180,11 @@ let child-args() -> List Str =
 ; span selects the file in the path list, so an error in an import names
 ; that file.
 let parse-code(msg: Str) -> Str =
-  if (String.contains("unclosed", msg)) -> "E_PARSE_UNCLOSED" | if (String.contains("'!'", msg)) -> "E_PARSE_BANG" | if (String.contains("unterminated", msg)) -> "E_PARSE_STRING" | "E_PARSE"
+  cond
+    | String.contains("unclosed", msg) -> "E_PARSE_UNCLOSED"
+    | String.contains("'!'", msg) -> "E_PARSE_BANG"
+    | String.contains("unterminated", msg) -> "E_PARSE_STRING"
+    | else -> "E_PARSE"
 
 let resolve-diag-help(code: Str, help: Maybe Str) -> Maybe Str =
   match (help)
@@ -353,7 +359,18 @@ let has-fmt-stdin() -> Bool =
   driver-has("--stdin")
 
 let print-command-help(mode: Str) -> Unit =
-  if (mode == "check") -> help-check() | if (mode == "run") -> help-run() | if (mode == "build") -> help-build() | if (mode == "emit") -> help-emit() | if (mode == "test") -> help-test() | if (mode == "inter") -> help-inter() | if (mode == "fmt") -> help-fmt() | if (mode == "eval") -> help-eval() | if (mode == "repl") -> help-repl() | if (mode == "doc") -> help-doc() | usage()
+  cond
+    | mode == "check" -> help-check()
+    | mode == "run" -> help-run()
+    | mode == "build" -> help-build()
+    | mode == "emit" -> help-emit()
+    | mode == "test" -> help-test()
+    | mode == "inter" -> help-inter()
+    | mode == "fmt" -> help-fmt()
+    | mode == "eval" -> help-eval()
+    | mode == "repl" -> help-repl()
+    | mode == "doc" -> help-doc()
+    | else -> usage()
 
 let has-help() -> Bool =
   driver-has("--help")
@@ -536,13 +553,23 @@ let triple-marker() -> Str =
   "target triple = \""
 
 let bytes-match-at(s: Str, i: Int, pat: Str, j: Int) -> Bool =
-  if (j >= String.length(pat)) -> true | if (i + j >= String.length(s)) -> false | if (String.byte(i + j, s) == String.byte(j, pat)) -> bytes-match-at(s, i, pat, j + 1) | false
+  cond
+    | j >= String.length(pat) -> true
+    | i + j >= String.length(s) -> false
+    | String.byte(i + j, s) == String.byte(j, pat) -> bytes-match-at(s, i, pat, j + 1)
+    | else -> false
 
 let find-bytes(s: Str, pat: Str, i: Int) -> Int =
-  if (i + String.length(pat) > String.length(s)) -> -1 | if (bytes-match-at(s, i, pat, 0)) -> i | find-bytes(s, pat, i + 1)
+  cond
+    | i + String.length(pat) > String.length(s) -> -1
+    | bytes-match-at(s, i, pat, 0) -> i
+    | else -> find-bytes(s, pat, i + 1)
 
 let copy-until(s: Str, i: Int, stop: Int, acc: Str) -> Str =
-  if (i >= String.length(s)) -> acc | if (String.byte(i, s) == stop) -> acc | copy-until(s, i + 1, stop, String.concat(acc, String.slice(i, 1, s)))
+  cond
+    | i >= String.length(s) -> acc
+    | String.byte(i, s) == stop -> acc
+    | else -> copy-until(s, i + 1, stop, String.concat(acc, String.slice(i, 1, s)))
 
 let triple-from-text(text: Str) -> Str {
   let mark = triple-marker()
@@ -608,12 +635,14 @@ let recorded-cc() -> Str =
 ; `mn test` from `stdlib/` still links the runtime that lives at the repo root.
 let runtime-from(dir: Str) -> Str {
   let marker = Path.join("runtime/src/alloc.c", dir)
-  if (exists(marker)) -> Path.join("runtime", dir) |
-  if (dir == "/") -> "runtime" |
-  {
-    let up = Path.dirname(dir)
-    if (up == dir) -> "runtime" | runtime-from(up)
-  }
+  cond
+    | exists(marker) -> Path.join("runtime", dir)
+    | dir == "/" -> "runtime"
+    | else ->
+      {
+        let up = Path.dirname(dir)
+        if (up == dir) -> "runtime" | runtime-from(up)
+      }
 }
 
 let recorded-runtime() -> Str =
@@ -648,10 +677,16 @@ let rt-src(runtime: Str, name: Str) -> Str =
 
 ; Same OpenSSL discovery as `cache/sep.mnd` `openssl-*` (Build F).
 let openssl-cflags-default() -> List Str =
-  if (exists("/opt/homebrew/opt/openssl@3/include")) -> ["-I/opt/homebrew/opt/openssl@3/include"] | if (exists("/usr/local/opt/openssl@3/include")) -> ["-I/usr/local/opt/openssl@3/include"] | []
+  cond
+    | exists("/opt/homebrew/opt/openssl@3/include") -> ["-I/opt/homebrew/opt/openssl@3/include"]
+    | exists("/usr/local/opt/openssl@3/include") -> ["-I/usr/local/opt/openssl@3/include"]
+    | else -> []
 
 let openssl-libs-default() -> List Str =
-  if (exists("/opt/homebrew/opt/openssl@3/lib")) -> ["-L/opt/homebrew/opt/openssl@3/lib", "-lssl", "-lcrypto"] | if (exists("/usr/local/opt/openssl@3/lib")) -> ["-L/usr/local/opt/openssl@3/lib", "-lssl", "-lcrypto"] | ["-lssl", "-lcrypto"]
+  cond
+    | exists("/opt/homebrew/opt/openssl@3/lib") -> ["-L/opt/homebrew/opt/openssl@3/lib", "-lssl", "-lcrypto"]
+    | exists("/usr/local/opt/openssl@3/lib") -> ["-L/usr/local/opt/openssl@3/lib", "-lssl", "-lcrypto"]
+    | else -> ["-lssl", "-lcrypto"]
 
 let openssl-cflags() -> List Str =
   match (getenv("MENARD_OPENSSL_CFLAGS"))
@@ -725,7 +760,10 @@ let run-build(file: Str, cc: Str, runtime: Str, bin: Str, and-run: Bool, dump-af
 
 ; Visible PATH search. The driver does not call this for `cc`.
 let path-dir-end(s: Str, i: Int, n: Int) -> Int =
-  if (i >= n) -> n | if (String.byte(i, s) == 58) -> i | path-dir-end(s, i + 1, n)
+  cond
+    | i >= n -> n
+    | String.byte(i, s) == 58 -> i
+    | else -> path-dir-end(s, i + 1, n)
 
 let probe-dir(dir: Str, name: Str) -> Maybe Str {
   let candidate = Path.join(name, dir)
@@ -810,12 +848,14 @@ let read-version-file(path: Str) -> Str =
 
 let menard-version-from(dir: Str) -> Str {
   let marker = Path.join("VERSION", dir)
-  if (exists(marker)) -> read-version-file(marker) |
-  if (dir == "/") -> "0.0.0" |
-  {
-    let up = Path.dirname(dir)
-    if (up == dir) -> "0.0.0" | menard-version-from(up)
-  }
+  cond
+    | exists(marker) -> read-version-file(marker)
+    | dir == "/" -> "0.0.0"
+    | else ->
+      {
+        let up = Path.dirname(dir)
+        if (up == dir) -> "0.0.0" | menard-version-from(up)
+      }
 }
 
 let menard-version() -> Str =
@@ -986,16 +1026,18 @@ let run-cached-existing(file: Str, bin: Str, do-link: Bool, and-run: Bool) -> Un
   let runtime = chosen-runtime(opt("--runtime"))
   match (build-program(file, has-clean(), false, cc, runtime, bin, do-link, has-quiet() || has-json()))
     | Ok(out) ->
-      if (and-run) -> run-built(out) |
-      if (do-link) ->
-        {
-          if (has-json()) -> () |
+      cond
+        | and-run -> run-built(out)
+        | do-link ->
           {
-            write-line(2, String.concat("wrote ", out))
-            ()
+            if (has-json()) -> () |
+            {
+              write-line(2, String.concat("wrote ", out))
+              ()
+            }
+            exit(0)
           }
-          exit(0)
-        } | succeed-check()
+        | else -> succeed-check()
     | Err(msg) ->
       {
         if (has-json()) -> flush-diagnostics-json()
@@ -1030,15 +1072,17 @@ let fmt-one(path: Str, check: Bool) -> Int =
             1
           }
         | Ok(out) ->
-          if (check) -> fmt-check-one(path, src, out) |
-          if (out == src) -> 0 |
-          match (write-file(path, out))
-            | Ok(_) -> 0
-            | Err(_) ->
-              {
-                write-line(2, String.concat("error: cannot write ", path))
-                1
-              }
+          cond
+            | check -> fmt-check-one(path, src, out)
+            | out == src -> 0
+            | else ->
+              match (write-file(path, out))
+                | Ok(_) -> 0
+                | Err(_) ->
+                  {
+                    write-line(2, String.concat("error: cannot write ", path))
+                    1
+                  }
 
 let fmt-files(paths: List Str, check: Bool, status: Int) -> Int =
   match (paths)
@@ -1077,17 +1121,19 @@ let fmt-stdin(check: Bool) -> Int =
 let run-fmt() -> Unit {
   let check = has-fmt-check()
   let paths = fmt-paths()
-  if (has-fmt-stdin()) ->
-    if (length(paths) > 0) ->
+  cond
+    | has-fmt-stdin() ->
+      if (length(paths) > 0) ->
+        {
+          write-line(2, "error: --stdin does not take file arguments")
+          usage()
+        } | exit(fmt-stdin(check))
+    | length(paths) == 0 ->
       {
-        write-line(2, "error: --stdin does not take file arguments")
+        write-line(2, "error: expected one or more .mnd files")
         usage()
-      } | exit(fmt-stdin(check)) |
-  if (length(paths) == 0) ->
-    {
-      write-line(2, "error: expected one or more .mnd files")
-      usage()
-    } | exit(fmt-files(paths, check, 0))
+      }
+    | else -> exit(fmt-files(paths, check, 0))
 }
 
 let doc-usage-error(msg: Str) -> Unit {
@@ -1135,17 +1181,19 @@ let run-doc-static(dir: Str) -> Unit =
       }
 
 let maybe-open-doc-browser(url: Str, no-open: Bool) -> Unit =
-  if (no-open || not(isatty(stdout))) -> () |
-  if (exists("/usr/bin/open")) ->
-    {
-      let _ = spawn(["/usr/bin/open", url])
-      ()
-    } |
-  if (exists("/usr/bin/xdg-open")) ->
-    {
-      let _ = spawn(["/usr/bin/xdg-open", url])
-      ()
-    }
+  cond
+    | no-open || not(isatty(stdout)) -> ()
+    | exists("/usr/bin/open") ->
+      {
+        let _ = spawn(["/usr/bin/open", url])
+        ()
+      }
+    | exists("/usr/bin/xdg-open") ->
+      {
+        let _ = spawn(["/usr/bin/xdg-open", url])
+        ()
+      }
+    | else -> ()
 
 let doc-listen-error(e: IoError) -> Unit {
   let _ = e
@@ -1210,80 +1258,87 @@ let run-doc() -> Unit {
   let port-flag = doc-has("--port")
   let static-flag = doc-has("--static")
   let no-open = doc-has("--no-open")
-  if (check && (watch || host-flag || port-flag || static-flag || no-open)) -> doc-usage-error("--check cannot be combined with server or static flags") |
-  if (watch && static-flag) -> doc-usage-error("--static cannot be combined with --watch") |
-  if (static-flag) ->
-    if (String.length(opt("--static")) == 0) -> doc-usage-error("--static requires a directory") | run-doc-static(opt("--static")) | if (check) -> run-doc-check() | run-doc-serve(opt("--host"), opt("--port"), watch, no-open)
+  cond
+    | check && (watch || host-flag || port-flag || static-flag || no-open) -> doc-usage-error("--check cannot be combined with server or static flags")
+    | watch && static-flag -> doc-usage-error("--static cannot be combined with --watch")
+    | static-flag ->
+      if (String.length(opt("--static")) == 0) -> doc-usage-error("--static requires a directory") | run-doc-static(opt("--static"))
+    | check -> run-doc-check()
+    | else -> run-doc-serve(opt("--host"), opt("--port"), watch, no-open)
 }
 
 let dispatch(mode: Str, file: Str, has-out: Bool, out: Str, bin: Str, dump-after-reader: Bool, dump-after-desugar: Bool, dump-after-type: Bool, dump-after-close: Bool, dump-after-root: Bool, dump-after-derive: Bool) -> Unit =
-  if (mode == "check") ->
-    if (dump-after-reader || dump-after-desugar || dump-after-type || dump-after-close || dump-after-root || dump-after-derive) -> run-check(file, dump-after-reader, dump-after-desugar, dump-after-type, dump-after-close, dump-after-root, dump-after-derive) | run-cached(file, "", false, false) |
-  if (mode == "emit") -> run-emit(file, has-out, out, dump-after-reader, dump-after-desugar, dump-after-type, dump-after-close, dump-after-root, dump-after-derive) |
-  if (mode == "build") -> run-cached(file, bin, true, false) |
-  if (mode == "run") ->
-    run-cached(
-      file,
-      if (explicit-out()) -> bin | cache-bin(canonical-path(file)),
-      true,
-      true
-    ) |
-  if (mode == "test") ->
-    {
-      let code = run-suite(test-paths(), has-clean(), has-verbose(), has-show-output(), has-quiet() || has-json(), chosen-cc(opt("--cc")), chosen-runtime(opt("--runtime")), opt("--filter"), driver-has("--list"), driver-has("--failed"), opt("--seed"), driver-has("--shuffle"), driver-has("--native-only"), opt("--timeout"))
-      exit(code)
-    } |
-  if (mode == "fmt") -> run-fmt() |
-  if (mode == "doc") -> run-doc() |
-  if (mode == "inter") -> run-inter(file) |
-  if (mode == "eval") ->
-    if (positional-count() != 3) ->
+  cond
+    | mode == "check" ->
+      if (dump-after-reader || dump-after-desugar || dump-after-type || dump-after-close || dump-after-root || dump-after-derive) -> run-check(file, dump-after-reader, dump-after-desugar, dump-after-type, dump-after-close, dump-after-root, dump-after-derive) | run-cached(file, "", false, false)
+    | mode == "emit" -> run-emit(file, has-out, out, dump-after-reader, dump-after-desugar, dump-after-type, dump-after-close, dump-after-root, dump-after-derive)
+    | mode == "build" -> run-cached(file, bin, true, false)
+    | mode == "run" ->
+      run-cached(
+        file,
+        if (explicit-out()) -> bin | cache-bin(canonical-path(file)),
+        true,
+        true
+      )
+    | mode == "test" ->
       {
-        write-line(2, "usage: mn eval [--json] <file.mnd> <expr>")
-        exit(2)
-      } | exit(eval-command(file, positional-arg(2), has-json())) |
-  if (mode == "repl") ->
-    if (positional-count() > 2) ->
+        let code = run-suite(test-paths(), has-clean(), has-verbose(), has-show-output(), has-quiet() || has-json(), chosen-cc(opt("--cc")), chosen-runtime(opt("--runtime")), opt("--filter"), driver-has("--list"), driver-has("--failed"), opt("--seed"), driver-has("--shuffle"), driver-has("--native-only"), opt("--timeout"))
+        exit(code)
+      }
+    | mode == "fmt" -> run-fmt()
+    | mode == "doc" -> run-doc()
+    | mode == "inter" -> run-inter(file)
+    | mode == "eval" ->
+      if (positional-count() != 3) ->
+        {
+          write-line(2, "usage: mn eval [--json] <file.mnd> <expr>")
+          exit(2)
+        } | exit(eval-command(file, positional-arg(2), has-json()))
+    | mode == "repl" ->
+      if (positional-count() > 2) ->
+        {
+          write-line(2, "usage: mn repl [--json] [<file.mnd>]")
+          exit(2)
+        } |
       {
-        write-line(2, "usage: mn repl [--json] [<file.mnd>]")
-        exit(2)
-      } |
-    {
-      let path =
-        if (positional-count() == 2) -> Some(positional-arg(1)) | None
-      exit(repl-command(path, has-json()))
-    } | usage()
+        let path =
+          if (positional-count() == 2) -> Some(positional-arg(1)) | None
+        exit(repl-command(path, has-json()))
+      }
+    | else -> usage()
 
 let main() -> Unit {
   if (has-json()) -> set-json-mode(true)
   let n = positional-count()
   let mode0 = positional-arg(0)
-  if (has-version()) -> print-version() |
-  if (has-print-toolchain()) -> print-toolchain() |
-  if (has-help() && n == 0) -> print-commands-help() |
-  if (has-help() && n == 1 && known-mode(mode0)) -> print-command-help(mode0) |
-  if (has-help()) -> usage() |
-  if (script-invocation()) -> dispatch("run", arg(0), false, "", "", false, false, false, false, false, false) |
-  if (n >= 2 || n == 1 && (mode0 == "test" || mode0 == "repl" || mode0 == "doc")) ->
-    {
-      let mode = mode0
-      let file =
-        if (n >= 2) -> positional-arg(1) | ""
-      let o-flag = opt("-o")
-      let bin =
-        if (String.length(o-flag) > 0) -> o-flag | default-bin(file)
-      dispatch(
-        mode,
-        file,
-        n >= 3,
-        if (n >= 3) -> positional-arg(2) | "",
-        bin,
-        has-dump-after-reader(),
-        has-dump-after-desugar(),
-        has-dump-after-type(),
-        has-dump-after-close(),
-        has-dump-after-root(),
-        has-dump-after-derive()
-      )
-    } | usage()
+  cond
+    | has-version() -> print-version()
+    | has-print-toolchain() -> print-toolchain()
+    | has-help() && n == 0 -> print-commands-help()
+    | has-help() && n == 1 && known-mode(mode0) -> print-command-help(mode0)
+    | has-help() -> usage()
+    | script-invocation() -> dispatch("run", arg(0), false, "", "", false, false, false, false, false, false)
+    | n >= 2 || n == 1 && (mode0 == "test" || mode0 == "repl" || mode0 == "doc") ->
+      {
+        let mode = mode0
+        let file =
+          if (n >= 2) -> positional-arg(1) | ""
+        let o-flag = opt("-o")
+        let bin =
+          if (String.length(o-flag) > 0) -> o-flag | default-bin(file)
+        dispatch(
+          mode,
+          file,
+          n >= 3,
+          if (n >= 3) -> positional-arg(2) | "",
+          bin,
+          has-dump-after-reader(),
+          has-dump-after-desugar(),
+          has-dump-after-type(),
+          has-dump-after-close(),
+          has-dump-after-root(),
+          has-dump-after-derive()
+        )
+      }
+    | else -> usage()
 }

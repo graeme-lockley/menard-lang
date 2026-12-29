@@ -139,7 +139,10 @@ let collect-defrec-decl-arities-named(name-part: Ast, fields: List Ast, acc: Map
     | Some(type-name) -> Map.set(type-name, length(fields), acc)
 
 let collect-arities-named(hn: Str, rest: List Ast, acc: Map Str Int) -> Map Str Int =
-  if (hn == "variant") -> collect-variant-decl-arities(rest, acc) | if (hn == "defrec") -> collect-defrec-decl-arities(rest, acc) | acc
+  cond
+    | hn == "variant" -> collect-variant-decl-arities(rest, acc)
+    | hn == "defrec" -> collect-defrec-decl-arities(rest, acc)
+    | else -> acc
 
 let collect-arities-form-checked(ast: Ast, acc: Map Str Int) -> Map Str Int =
   match (ast)

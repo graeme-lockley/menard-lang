@@ -172,7 +172,10 @@ let collect-defrec-decl-named(name-part: Ast, fields: List Ast, acc: Map Str Cto
     | Some(type-name) -> Map.set(type-name, CtorMeta(type-name, length(fields)), acc)
 
 let collect-ctors-named(hn: Str, rest: List Ast, acc: Map Str CtorMeta) -> Map Str CtorMeta =
-  if (hn == "variant") -> collect-variant-decl(rest, acc) | if (hn == "defrec") -> collect-defrec-decl(rest, acc) | acc
+  cond
+    | hn == "variant" -> collect-variant-decl(rest, acc)
+    | hn == "defrec" -> collect-defrec-decl(rest, acc)
+    | else -> acc
 
 let collect-ctors-form(ast: Ast, acc: Map Str CtorMeta) -> Map Str CtorMeta =
   collect-ctors-form-checked(unwrap-pub(ast), acc)
@@ -217,7 +220,11 @@ let classify-sym(name: Str, ctors: Map Str CtorMeta) -> Maybe Str =
 ; Nullary builtins without a payload cannot name their type argument(s);
 ; omit them rather than reporting a bare `Maybe`/`List`/`Result`.
 let classify-nullary-inst(type-name: Str) -> Maybe Str =
-  if (type-name == "Maybe") -> None | if (type-name == "List") -> None | if (type-name == "Result") -> None | Some(type-name)
+  cond
+    | type-name == "Maybe" -> None
+    | type-name == "List" -> None
+    | type-name == "Result" -> None
+    | else -> Some(type-name)
 
 let classify-type-list(args: List Ast, ctors: Map Str CtorMeta) -> Maybe (List Str) =
   match (args)
@@ -312,7 +319,11 @@ let classify-list-ctor-inst(hn: Str, args: List Ast, ctors: Map Str CtorMeta) ->
   if (hn == "Cons") -> classify-cons-inst(args, ctors) | None
 
 let classify-ctor-inst(hn: Str, type-name: Str, args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
-  if (type-name == "Maybe") -> classify-maybe-inst(args, ctors) | if (type-name == "Result") -> None | if (type-name == "List") -> classify-list-ctor-inst(hn, args, ctors) | Some(type-name)
+  cond
+    | type-name == "Maybe" -> classify-maybe-inst(args, ctors)
+    | type-name == "Result" -> None
+    | type-name == "List" -> classify-list-ctor-inst(hn, args, ctors)
+    | else -> Some(type-name)
 
 let classify-ctor-call(hn: Str, args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
   match (Map.lookup(hn, ctors))
@@ -374,7 +385,19 @@ let classify-paren-head(head: Ast, args: List Ast, ctors: Map Str CtorMeta) -> M
     | None -> classify-project-call(head, args, ctors)
 
 let classify-named(hn: Str, args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
-  if (is-int-op(hn)) -> Some("Int") | if (is-bool-op(hn)) -> Some("Bool") | if (hn == "str-concat") -> Some("Str") | if (hn == "char->str") -> Some("Str") | if (hn == "char-code") -> Some("Int") | if (hn == "char-from-code") -> Some("(Maybe Char)") | if (hn == "if") -> classify-if(args, ctors) | if (hn == "let") -> classify-let(args, ctors) | if (hn == "do") -> classify-do(args, ctors) | if (hn == "tuple") -> classify-tuple(args, ctors) | if (hn == "map-lit") -> classify-map-lit(args, ctors) | classify-ctor-call(hn, args, ctors)
+  cond
+    | is-int-op(hn) -> Some("Int")
+    | is-bool-op(hn) -> Some("Bool")
+    | hn == "str-concat" -> Some("Str")
+    | hn == "char->str" -> Some("Str")
+    | hn == "char-code" -> Some("Int")
+    | hn == "char-from-code" -> Some("(Maybe Char)")
+    | hn == "if" -> classify-if(args, ctors)
+    | hn == "let" -> classify-let(args, ctors)
+    | hn == "do" -> classify-do(args, ctors)
+    | hn == "tuple" -> classify-tuple(args, ctors)
+    | hn == "map-lit" -> classify-map-lit(args, ctors)
+    | else -> classify-ctor-call(hn, args, ctors)
 
 let classify-if(args: List Ast, ctors: Map Str CtorMeta) -> Maybe Str =
   match (args)

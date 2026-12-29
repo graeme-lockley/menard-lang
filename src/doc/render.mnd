@@ -46,7 +46,10 @@ pub let escape-html(s: Str) -> Str =
 
 ; The URL of the site index.
 pub let index-href(l: RenderLinks) -> Str =
-  if (l.root == "/") -> "/" | if (l.root == "") -> "index.html" | String.concat(l.root, "index.html")
+  cond
+    | l.root == "/" -> "/"
+    | l.root == "" -> "index.html"
+    | else -> String.concat(l.root, "index.html")
 
 ; The URL of a static or served asset.
 pub let asset-href(l: RenderLinks, name: Str) -> Str =

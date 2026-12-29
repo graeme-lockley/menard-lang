@@ -21,5 +21,8 @@ pub let emit-source(forms: List Ast, attached: AttachedTrivia) -> Str {
   let trail =
     if (attached.trailing == []) -> "" | format-trivia-items(attached.trailing, 0)
   clear-leading-trivia()
-  if (trail == "") -> body | if (body == "") -> ensure-nl(trail) | ensure-nl(String.concat(ensure-nl(body), trail))
+  cond
+    | trail == "" -> body
+    | body == "" -> ensure-nl(trail)
+    | else -> ensure-nl(String.concat(ensure-nl(body), trail))
 }

@@ -159,7 +159,10 @@ let import-fallback-name(name: Str) -> Maybe Str {
 }
 
 let import-fallback-strip(n: Str, i: Int, len: Int) -> Str =
-  if (i >= len) -> n | if (String.byte(i, n) == 95) -> String.slice(i + 1, len - (i + 1), n) | import-fallback-strip(n, i + 1, len)
+  cond
+    | i >= len -> n
+    | String.byte(i, n) == 95 -> String.slice(i + 1, len - (i + 1), n)
+    | else -> import-fallback-strip(n, i + 1, len)
 
 let value-get(env: TypeEnv, name: Str) -> Maybe Scheme =
   match (Map.lookup(name, deref(env.values)))
@@ -468,13 +471,15 @@ let unify-fn(env: TypeEnv, pa: List Type, ra: Type, tb: Type, span: Span) -> Boo
     | _ -> unify-mismatch(env, t-fn(pa, ra), tb, span)
 
 let unify-fn-params(env: TypeEnv, pa: List Type, pb: List Type, ra: Type, rb: Type, span: Span) -> Bool =
-  if (length(pa) == length(pb)) ->
-    if (unify-list-pairwise(env, pa, pb, span)) -> unify(env, ra, rb, span) | false |
-  if (deref(env.suppress-arity)) -> false |
-  {
-    err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(pa)), ", found ", show(length(pb))), span, Some("check the call: expected and found argument counts must match"))
-    false
-  }
+  cond
+    | length(pa) == length(pb) ->
+      if (unify-list-pairwise(env, pa, pb, span)) -> unify(env, ra, rb, span) | false
+    | deref(env.suppress-arity) -> false
+    | else ->
+      {
+        err-help!(env, "E_TYPE_ARITY", String.concat("function arity mismatch: expected ", show(length(pa)), ", found ", show(length(pb))), span, Some("check the call: expected and found argument counts must match"))
+        false
+      }
 
 let unify-list-pairwise(env: TypeEnv, xs: List Type, ys: List Type, span: Span) -> Bool =
   match (xs)
@@ -1651,30 +1656,32 @@ let bind-lambda-param(env: TypeEnv, p: Ast, loc: Ref (Map Str Scheme), expected:
         apply-subst(env, ty)
       }
     | ParenNode(SymNode(raw, _) :: ty-ast :: _, _) ->
-      if (String.length(raw) > 0 && String.byte(String.length(raw) - 1, raw) == 58) ->
-        {
-          let bare = String.slice(0, String.length(raw) - 1, raw)
-          let ty = parse-type-expr(env, ty-ast, [])
-          let _chk =
-            match (expected)
-              | Some(e) -> expect-type(env, ty, e, ast-span(p))
-              | None -> ty
-          set!(loc, Map.set(bare, Scheme([], apply-subst(env, ty)), deref(loc)))
-          apply-subst(env, ty)
-        } |
-      if (raw == "tuple") ->
-        {
-          let factors =
-            match (p)
-              | ParenNode(_ :: rest, _) -> rest
-              | _ -> []
-          let v =
-            match (expected)
-              | Some(e) -> e
-              | None -> t-product(map-fresh-n(env, length(factors)))
-          bind-pattern(env, p, apply-subst(env, v), loc, ref([]))
-          apply-subst(env, v)
-        } | bind-lambda-param-bad(env, p)
+      cond
+        | String.length(raw) > 0 && String.byte(String.length(raw) - 1, raw) == 58 ->
+          {
+            let bare = String.slice(0, String.length(raw) - 1, raw)
+            let ty = parse-type-expr(env, ty-ast, [])
+            let _chk =
+              match (expected)
+                | Some(e) -> expect-type(env, ty, e, ast-span(p))
+                | None -> ty
+            set!(loc, Map.set(bare, Scheme([], apply-subst(env, ty)), deref(loc)))
+            apply-subst(env, ty)
+          }
+        | raw == "tuple" ->
+          {
+            let factors =
+              match (p)
+                | ParenNode(_ :: rest, _) -> rest
+                | _ -> []
+            let v =
+              match (expected)
+                | Some(e) -> e
+                | None -> t-product(map-fresh-n(env, length(factors)))
+            bind-pattern(env, p, apply-subst(env, v), loc, ref([]))
+            apply-subst(env, v)
+          }
+        | else -> bind-lambda-param-bad(env, p)
     | _ -> bind-lambda-param-bad(env, p)
 
 let map-fresh-n(env: TypeEnv, n: Int) -> List Type =
@@ -1901,17 +1908,19 @@ let bind-pattern-ctor-named(env: TypeEnv, cname-ast: Ast, arg-pats: List Ast, ps
     | Some(cname) -> bind-pattern-ctor-kind(env, cname, arg-pats, psp, scrut, loc, covered)
 
 let bind-pattern-ctor-kind(env: TypeEnv, cname: Str, arg-pats: List Ast, psp: Span, scrut: Type, loc: Ref (Map Str Scheme), covered: Ref (List Str)) -> Unit =
-  if (cname == "recpat") -> bind-record-pat(env, arg-pats, psp, scrut, loc, covered) |
-  if (cname == "guard") -> bind-guard-pat(env, arg-pats, scrut, loc) |
-  if (cname == "char") ->
-    {
-      unify(env, scrut, t-char(), psp)
-      ()
-    } |
-  if (cname == "tuple") -> bind-tuple-pat(env, arg-pats, psp, scrut, loc, covered) |
-  match (ctor-get(env, cname))
-    | None -> err-help!(env, "E_TYPE_UNBOUND", "unknown constructor", psp, Some("check the spelling, or qualify the constructor with its import alias"))
-    | Some(ctor) -> bind-pattern-ctor-info(env, cname, ctor, arg-pats, psp, scrut, loc, covered)
+  cond
+    | cname == "recpat" -> bind-record-pat(env, arg-pats, psp, scrut, loc, covered)
+    | cname == "guard" -> bind-guard-pat(env, arg-pats, scrut, loc)
+    | cname == "char" ->
+      {
+        unify(env, scrut, t-char(), psp)
+        ()
+      }
+    | cname == "tuple" -> bind-tuple-pat(env, arg-pats, psp, scrut, loc, covered)
+    | else ->
+      match (ctor-get(env, cname))
+        | None -> err-help!(env, "E_TYPE_UNBOUND", "unknown constructor", psp, Some("check the spelling, or qualify the constructor with its import alias"))
+        | Some(ctor) -> bind-pattern-ctor-info(env, cname, ctor, arg-pats, psp, scrut, loc, covered)
 
 let fresh-vars-for-asts(xs: List Ast, env: TypeEnv) -> List Type =
   match (xs)
@@ -1970,16 +1979,18 @@ let wanted-field(env: TypeEnv, f: Ast, rest: List Ast, rfields: List RecordField
   match (sym-str(f))
     | None -> wanted-fields(env, rest, rfields, acc)
     | Some(n) ->
-      if (member(n, acc)) ->
-        {
-          err!(env, "E_TYPE_MISMATCH", String.concat("duplicate field ", n), ast-span(f))
-          wanted-fields(env, rest, rfields, acc)
-        } |
-      if (not(record-has-field(rfields, n))) ->
-        {
-          err!(env, "E_TYPE_UNBOUND", String.concat("unknown field ", n), ast-span(f))
-          wanted-fields(env, rest, rfields, acc)
-        } | wanted-fields(env, rest, rfields, n :: acc)
+      cond
+        | member(n, acc) ->
+          {
+            err!(env, "E_TYPE_MISMATCH", String.concat("duplicate field ", n), ast-span(f))
+            wanted-fields(env, rest, rfields, acc)
+          }
+        | not(record-has-field(rfields, n)) ->
+          {
+            err!(env, "E_TYPE_UNBOUND", String.concat("unknown field ", n), ast-span(f))
+            wanted-fields(env, rest, rfields, acc)
+          }
+        | else -> wanted-fields(env, rest, rfields, n :: acc)
 
 let record-has-field(fields: List RecordField, name: Str) -> Bool =
   match (fields)
@@ -2044,7 +2055,10 @@ let check-match-exhaustive(env: TypeEnv, scrut: Type, covered: List Str, has-wil
 ; entirely — check it separately. `apply-subst` first since `scrut` may
 ; still be an unresolved unification variable at the call site.
 let check-match-exhaustive-product(env: TypeEnv, scrut: Type, covered: List Str, has-wild: Bool, sp: Span) -> Unit =
-  if (has-wild || member("__product__", covered)) -> () | if (is-product-type(apply-subst(env, scrut))) -> err!(env, "E_TYPE_EXHAUSTIVE", "non-exhaustive match: missing product", sp)
+  cond
+    | has-wild || member("__product__", covered) -> ()
+    | is-product-type(apply-subst(env, scrut)) -> err!(env, "E_TYPE_EXHAUSTIVE", "non-exhaustive match: missing product", sp)
+    | else -> ()
 
 let combine-match-result(env: TypeEnv, bt: Type, result: Maybe Type, sp: Span) -> Maybe Type =
   match (result)
@@ -2194,19 +2208,24 @@ let check-map-key-at(env: TypeEnv, arg-types: List Type, args: List Ast, sp: Spa
     | Some(raw) ->
       {
         let t = apply-subst(env, raw)
-        if (type-still-open(t)) -> () |
-        if (is-orderable(t)) -> () |
-        match (nth-ast(args, idx))
-          | Some(a) -> err-help!(env, "E_TYPE_ORDERABLE", String.concat("type ", type-show(t), " is not orderable"), ast-span(a), Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
-          | None -> err-help!(env, "E_TYPE_ORDERABLE", String.concat("type ", type-show(t), " is not orderable"), sp, Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
+        cond
+          | type-still-open(t) -> ()
+          | is-orderable(t) -> ()
+          | else ->
+            match (nth-ast(args, idx))
+              | Some(a) -> err-help!(env, "E_TYPE_ORDERABLE", String.concat("type ", type-show(t), " is not orderable"), ast-span(a), Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
+              | None -> err-help!(env, "E_TYPE_ORDERABLE", String.concat("type ", type-show(t), " is not orderable"), sp, Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
       }
 
 let check-show-compare(env: TypeEnv, head: Ast, arg-types: List Type, args: List Ast, sp: Span) -> Unit =
-  if (is-sym(head, "show")) ->
-    {
-      note-show!(sp, first-type-or-fresh(arg-types, env))
-      check-predicate-arg(env, arg-types, args, sp, is-showable, "E_TYPE_SHOWABLE", "not showable")
-    } | if (is-sym(head, "compare")) -> check-predicate-arg-help(env, arg-types, args, sp, is-orderable, "E_TYPE_ORDERABLE", "not orderable", Some("only Int, Float, Str, Char, Bool, and variants of those are orderable")) | check-map-key-orderable(env, head, arg-types, args, sp)
+  cond
+    | is-sym(head, "show") ->
+      {
+        note-show!(sp, first-type-or-fresh(arg-types, env))
+        check-predicate-arg(env, arg-types, args, sp, is-showable, "E_TYPE_SHOWABLE", "not showable")
+      }
+    | is-sym(head, "compare") -> check-predicate-arg-help(env, arg-types, args, sp, is-orderable, "E_TYPE_ORDERABLE", "not orderable", Some("only Int, Float, Str, Char, Bool, and variants of those are orderable"))
+    | else -> check-map-key-orderable(env, head, arg-types, args, sp)
 
 let is-lambda-ast(a: Ast) -> Bool =
   match (a)
@@ -2250,14 +2269,16 @@ let head-exempt-from-closure-arity(env: TypeEnv, head: Ast, local: Map Str Schem
         | _ -> false
 
 let closure-arity-exceeds(env: TypeEnv, head: Ast, args: List Ast, local: Map Str Scheme) -> Bool =
-  if (length(args) <= 8) -> false |
-  if (head-exempt-from-closure-arity(env, head, local)) -> false |
-  {
-    match (nth-ast(args, 8))
-      | Some(a) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(a), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
-      | None -> ()
-    true
-  }
+  cond
+    | length(args) <= 8 -> false
+    | head-exempt-from-closure-arity(env, head, local) -> false
+    | else ->
+      {
+        match (nth-ast(args, 8))
+          | Some(a) -> err-help!(env, "E_TYPE_CLOSURE_ARITY", "closure application supports at most 8 arguments", ast-span(a), Some("use at most 8 closure parameters or arguments, or call a named top-level function directly"))
+          | None -> ()
+        true
+      }
 
 let infer-app-core(env: TypeEnv, head: Ast, args: List Ast, sp: Span, local: Map Str Scheme) -> Type {
   let callee = apply-subst(env, infer(env, head, local))
@@ -2967,16 +2988,25 @@ let source-name-digits(n: Str, i: Int, len: Int) -> Str =
   if (i >= len) -> n |
   {
     let b = String.byte(i, n)
-    if (b >= 48 && b <= 57) -> source-name-digits(n, i + 1, len) | if (b == 95) -> String.slice(i + 1, len - (i + 1), n) | n
+    cond
+      | b >= 48 && b <= 57 -> source-name-digits(n, i + 1, len)
+      | b == 95 -> String.slice(i + 1, len - (i + 1), n)
+      | else -> n
   }
 
 ; `__import_Alias_Name` → `Name` (alias names do not contain `_`).
 let source-import-name(n: Str, i: Int, len: Int) -> Str =
-  if (i >= len) -> n | if (String.byte(i, n) == 95) -> String.slice(i + 1, len - (i + 1), n) | source-import-name(n, i + 1, len)
+  cond
+    | i >= len -> n
+    | String.byte(i, n) == 95 -> String.slice(i + 1, len - (i + 1), n)
+    | else -> source-import-name(n, i + 1, len)
 
 let source-ctor-name(n: Str) -> Str {
   let len = String.length(n)
-  if (len >= 4 && String.byte(0, n) == 95 && String.byte(1, n) == 95 && String.byte(2, n) == 109) -> source-name-digits(n, 3, len) | if (len >= 9 && String.slice(0, 9, n) == "__import_") -> source-import-name(n, 9, len) | n
+  cond
+    | len >= 4 && String.byte(0, n) == 95 && String.byte(1, n) == 95 && String.byte(2, n) == 109 -> source-name-digits(n, 3, len)
+    | len >= 9 && String.slice(0, 9, n) == "__import_" -> source-import-name(n, 9, len)
+    | else -> n
 }
 
 let print-ctor-body(env: TypeEnv, name: Str, ts: List Type) -> Ast =
@@ -3135,7 +3165,12 @@ let rewrite-show(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) 
 let rewrite-project-node(elems: List Ast, sp: Span, notes: List ProjNote, env: TypeEnv) -> Ast =
   match (elems)
     | head :: obj :: _ ->
-      if (is-sym(head, "project")) -> rewrite-project-field(elems, obj, sp, notes, env) | if (is-sym(head, "?") || is-sym(head, "??")) -> rewrite-ques(elems, sp, notes, env) | if (is-sym(head, "show")) -> rewrite-show(elems, sp, notes, env) | if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(rewrite-project-list(elems, notes, env), sp)
+      cond
+        | is-sym(head, "project") -> rewrite-project-field(elems, obj, sp, notes, env)
+        | is-sym(head, "?") || is-sym(head, "??") -> rewrite-ques(elems, sp, notes, env)
+        | is-sym(head, "show") -> rewrite-show(elems, sp, notes, env)
+        | is-sym(head, "print") || is-sym(head, "println") -> rewrite-print(elems, sp, notes, env)
+        | else -> ParenNode(rewrite-project-list(elems, notes, env), sp)
     | [head] ->
       if (is-sym(head, "print") || is-sym(head, "println")) -> rewrite-print(elems, sp, notes, env) | ParenNode(elems, sp)
     | _ -> ParenNode(rewrite-project-list(elems, notes, env), sp)
@@ -3365,7 +3400,10 @@ let form-bound-names(form: Ast, acc: List Str) -> List Str =
     | _ -> acc
 
 let bound-names-of(head: Str, rest: List Ast, acc: List Str) -> List Str =
-  if (head == "defn" || head == "extern" || head == "runtime" || head == "alias" || head == "defrec") -> declared-type-add(first-ast-or(rest), acc) | if (head == "variant") -> variant-bound-names(rest, acc) | acc
+  cond
+    | head == "defn" || head == "extern" || head == "runtime" || head == "alias" || head == "defrec" -> declared-type-add(first-ast-or(rest), acc)
+    | head == "variant" -> variant-bound-names(rest, acc)
+    | else -> acc
 
 let first-ast-or(xs: List Ast) -> Ast =
   match (xs)

@@ -26,7 +26,10 @@ pub let has-flag(args: List Str, name: Str) -> Bool =
   match (args)
     | [] -> false
     | a :: rest ->
-      if (a == "--") -> false | if (a == name) -> true | has-flag(rest, name)
+      cond
+        | a == "--" -> false
+        | a == name -> true
+        | else -> has-flag(rest, name)
 
 ; The word after name, or "" when name is absent or has no following word.
 ; @test flag-value(["-o", "out", "a.mnd"], "-o") => "out"
@@ -35,11 +38,13 @@ pub let flag-value(args: List Str, name: Str) -> Str =
   match (args)
     | [] -> ""
     | a :: rest ->
-      if (a == "--") -> "" |
-      if (a == name) ->
-        match (rest)
-          | [] -> ""
-          | v :: _ -> v | flag-value(rest, name)
+      cond
+        | a == "--" -> ""
+        | a == name ->
+          match (rest)
+            | [] -> ""
+            | v :: _ -> v
+        | else -> flag-value(rest, name)
 
 ; Positionals accumulated in reverse, stopping at `--`.
 let positionals-onto(args: List Str, flags: List Flag, acc: List Str) -> List Str =

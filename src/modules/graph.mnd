@@ -89,7 +89,10 @@ let reverse-ints(xs: List Int, acc: List Int) -> List Int =
 ; is a jump, so the scan stays one frame.
 let collect-line-starts(src: Str, i: Int, n: Int, acc: List Int) -> List Int =
   loop (j = i, out = acc)
-    if (j >= n) -> out | if (String.byte(j, src) == 10) -> recur(j + 1, (j + 1) :: out) | recur(j + 1, out)
+    cond
+      | j >= n -> out
+      | String.byte(j, src) == 10 -> recur(j + 1, (j + 1) :: out)
+      | else -> recur(j + 1, out)
 
 let line-starts(src: Str) -> List Int =
   reverse-ints(collect-line-starts(src, 0, String.length(src), [0]), [])
@@ -177,7 +180,10 @@ let drop-prefix(s: Str, n: Int) -> Str =
 
 ; Index of byte b at or after i, or -1.
 let index-of-byte(s: Str, b: Int, i: Int) -> Int =
-  if (i >= String.length(s)) -> -1 | if (String.byte(i, s) == b) -> i | index-of-byte(s, b, i + 1)
+  cond
+    | i >= String.length(s) -> -1
+    | String.byte(i, s) == b -> i
+    | else -> index-of-byte(s, b, i + 1)
 
 ; name.mnd when name does not already end in .mnd.
 let ensure-mnd(name: Str) -> Str =
@@ -193,12 +199,14 @@ let std-path(spec: Str) -> Str {
 
 let std-path-from(rel: Str, dir: Str) -> Str {
   let candidate = Path.join(rel, dir)
-  if (exists(candidate)) -> candidate |
-  if (dir == "/") -> rel |
-  {
-    let up = Path.dirname(dir)
-    if (up == dir) -> rel | std-path-from(rel, up)
-  }
+  cond
+    | exists(candidate) -> candidate
+    | dir == "/" -> rel
+    | else ->
+      {
+        let up = Path.dirname(dir)
+        if (up == dir) -> rel | std-path-from(rel, up)
+      }
 }
 
 ; Cache root for github: imports. HOME/.menard/deps, or .menard/deps.
@@ -231,7 +239,10 @@ let github-cache-path(spec: Str) -> Str {
 }
 
 let resolve-import-path(from-path: Str, spec: Str) -> Str =
-  if (String.starts-with("std/", spec)) -> std-path(spec) | if (String.starts-with("github:", spec)) -> github-cache-path(spec) | Path.normalize(Path.join(spec, Path.dirname(from-path)))
+  cond
+    | String.starts-with("std/", spec) -> std-path(spec)
+    | String.starts-with("github:", spec) -> github-cache-path(spec)
+    | else -> Path.normalize(Path.join(spec, Path.dirname(from-path)))
 
 ; True when path is inside the github dependency cache.
 let in-deps(path: Str) -> Bool =
@@ -243,7 +254,10 @@ let index-of-from(s: Str, needle: Str) -> Int =
 let index-of-from-at(s: Str, needle: Str, i: Int) -> Int {
   let n = String.length(needle)
   let sn = String.length(s)
-  if (i + n > sn) -> -1 | if (String.slice(i, n, s) == needle) -> i | index-of-from-at(s, needle, i + 1)
+  cond
+    | i + n > sn -> -1
+    | String.slice(i, n, s) == needle -> i
+    | else -> index-of-from-at(s, needle, i + 1)
 }
 
 let spawn-ok(st: SpawnStatus) -> Bool =
@@ -307,11 +321,13 @@ let fetch-dep(spec: DepSpec) -> Result Unit Str =
 
 ; Make a github cache path exist. Other paths are left for read-file.
 pub let ensure-module-file(path: Str) -> Result Unit Str =
-  if (exists(path)) -> Ok(()) |
-  if (in-deps(path)) ->
-    match (dep-spec-of(path))
-      | None -> Err(String.concat("bad dependency path: ", path))
-      | Some(spec) -> fetch-dep(spec) | Ok(())
+  cond
+    | exists(path) -> Ok(())
+    | in-deps(path) ->
+      match (dep-spec-of(path))
+        | None -> Err(String.concat("bad dependency path: ", path))
+        | Some(spec) -> fetch-dep(spec)
+    | else -> Ok(())
 
 ; `owner/repo` and the version, from a github: specifier.
 record GithubVer {
@@ -377,11 +393,13 @@ let spec-text(spec: Ast) -> Maybe Str =
 let parse-import-spec(form: Ast) -> Maybe Str =
   match (form)
     | ParenNode(head :: rest, sp) ->
-      if (is-sym(head, "pub")) -> parse-import-spec(ParenNode(rest, sp)) |
-      if (is-sym(head, "import")) ->
-        match (rest)
-          | spec :: _ -> spec-text(spec)
-          | [] -> None | None
+      cond
+        | is-sym(head, "pub") -> parse-import-spec(ParenNode(rest, sp))
+        | is-sym(head, "import") ->
+          match (rest)
+            | spec :: _ -> spec-text(spec)
+            | [] -> None
+        | else -> None
     | _ -> None
 
 let unwrap-pub-form(form: Ast) -> Ast =
@@ -440,47 +458,51 @@ let gather-variant-names(name-part: Ast, ctors: List Ast, acc: List Str) -> List
 }
 
 let gather-decl-name-list(head: Str, rest: List Ast, acc: List Str) -> List Str =
-  if (head == "let") ->
-    match (rest)
-      | name-part :: _ ->
-        match (sym-str(name-part))
-          | Some(n) -> push-unique(acc, n)
-          | None -> acc
-      | [] -> acc |
-  if (head == "defn" || head == "runtime") ->
-    match (rest)
-      | name-part :: _ ->
-        match (decl-name-of(name-part))
-          | Some(n) -> push-unique(acc, n)
-          | None -> acc
-      | [] -> acc |
-  if (head == "alias") ->
-    match (rest)
-      | name-part :: _ ->
-        match (sym-str(name-part))
-          | Some(n) -> push-unique(acc, n)
-          | None -> acc
-      | [] -> acc |
-  if (head == "defrec") ->
-    match (rest)
-      | name-part :: _ ->
-        match (decl-name-of(name-part))
-          | Some(n) -> push-unique(acc, n)
-          | None -> acc
-      | [] -> acc |
-  if (head == "variant") ->
-    match (rest)
-      | name-part :: ctors -> gather-variant-names(name-part, ctors, acc)
-      | [] -> acc | acc
+  cond
+    | head == "let" ->
+      match (rest)
+        | name-part :: _ ->
+          match (sym-str(name-part))
+            | Some(n) -> push-unique(acc, n)
+            | None -> acc
+        | [] -> acc
+    | head == "defn" || head == "runtime" ->
+      match (rest)
+        | name-part :: _ ->
+          match (decl-name-of(name-part))
+            | Some(n) -> push-unique(acc, n)
+            | None -> acc
+        | [] -> acc
+    | head == "alias" ->
+      match (rest)
+        | name-part :: _ ->
+          match (sym-str(name-part))
+            | Some(n) -> push-unique(acc, n)
+            | None -> acc
+        | [] -> acc
+    | head == "defrec" ->
+      match (rest)
+        | name-part :: _ ->
+          match (decl-name-of(name-part))
+            | Some(n) -> push-unique(acc, n)
+            | None -> acc
+        | [] -> acc
+    | head == "variant" ->
+      match (rest)
+        | name-part :: ctors -> gather-variant-names(name-part, ctors, acc)
+        | [] -> acc
+    | else -> acc
 
 let gather-form-names(form: Ast, acc: List Str) -> List Str =
   match (form)
     | ParenNode(head :: rest, sp) ->
-      if (is-sym(head, "pub")) -> gather-form-names(ParenNode(rest, sp), acc) |
-      if (is-sym(head, "import")) -> acc |
-      match (sym-str(head))
-        | None -> acc
-        | Some(hn) -> gather-decl-name-list(hn, rest, acc)
+      cond
+        | is-sym(head, "pub") -> gather-form-names(ParenNode(rest, sp), acc)
+        | is-sym(head, "import") -> acc
+        | else ->
+          match (sym-str(head))
+            | None -> acc
+            | Some(hn) -> gather-decl-name-list(hn, rest, acc)
     | _ -> acc
 
 let gather-forms-names(forms: List Ast, acc: List Str) -> List Str =
@@ -538,7 +560,10 @@ let build-renames-from-list(names: List Str, pub-names: Map Str Bool, prefix: St
   match (names)
     | [] -> acc
     | n :: rest ->
-      if (n == "main") -> build-renames-from-list(rest, pub-names, prefix, main-sym, Map.set(n, main-sym, acc)) | if (name-is-pub(pub-names, n)) -> build-renames-from-list(rest, pub-names, prefix, main-sym, acc) | build-renames-from-list(rest, pub-names, prefix, main-sym, add-rename(acc, prefix, n))
+      cond
+        | n == "main" -> build-renames-from-list(rest, pub-names, prefix, main-sym, Map.set(n, main-sym, acc))
+        | name-is-pub(pub-names, n) -> build-renames-from-list(rest, pub-names, prefix, main-sym, acc)
+        | else -> build-renames-from-list(rest, pub-names, prefix, main-sym, add-rename(acc, prefix, n))
 
 let qualified-prefix(path: Str) -> Str =
   String.concat("__q", show(path-hash(path)), "_")
@@ -568,7 +593,10 @@ let is-core-form-head(head: Ast) -> Bool =
 let rename-paren(xs: List Ast, sp: Span, renames: Map Str Str) -> Ast =
   match (xs)
     | head :: rest ->
-      if (is-sym(head, "quote") || is-sym(head, "char")) -> ParenNode(xs, sp) | if (is-core-form-head(head)) -> ParenNode(head :: rename-ast-list(rest, renames), sp) | ParenNode(rename-ast-list(xs, renames), sp)
+      cond
+        | is-sym(head, "quote") || is-sym(head, "char") -> ParenNode(xs, sp)
+        | is-core-form-head(head) -> ParenNode(head :: rename-ast-list(rest, renames), sp)
+        | else -> ParenNode(rename-ast-list(xs, renames), sp)
     | [] -> ParenNode(xs, sp)
 
 let rename-ast(a: Ast, renames: Map Str Str) -> Ast =
@@ -609,16 +637,18 @@ let register-one-export!(exports: Ref (Map Str Str), path: Str, name: Str, kind:
         Ok(())
       }
     | Some(prev) ->
-      if (kind == "alias" || shared-io-ctor(name)) ->
-        {
-          note-module-export!(path, name)
-          Ok(())
-        } |
-      if (prev == path) ->
-        {
-          note-module-export!(path, name)
-          Ok(())
-        } | Err(String.concat("duplicate pub export `", name, "` from ", path, " (already exported by ", prev, ")"))
+      cond
+        | kind == "alias" || shared-io-ctor(name) ->
+          {
+            note-module-export!(path, name)
+            Ok(())
+          }
+        | prev == path ->
+          {
+            note-module-export!(path, name)
+            Ok(())
+          }
+        | else -> Err(String.concat("duplicate pub export `", name, "` from ", path, " (already exported by ", prev, ")"))
 
 let register-export-names!(exports: Ref (Map Str Str), path: Str, names: List Str, kind: Str) -> Result Unit Str =
   match (names)
@@ -836,7 +866,10 @@ let partition-body(forms: List Ast, kept: List Ast, init: List Ast) -> SplitBody
   match (forms)
     | [] -> SplitBody(reverse(kept), reverse(init))
     | f :: rest ->
-      if (is-kept-decl(f) || is-int-let(f)) -> partition-body(rest, f :: kept, init) | if (is-value-let(f)) -> partition-body(rest, f :: kept, f :: init) | partition-body(rest, kept, f :: init)
+      cond
+        | is-kept-decl(f) || is-int-let(f) -> partition-body(rest, f :: kept, init)
+        | is-value-let(f) -> partition-body(rest, f :: kept, f :: init)
+        | else -> partition-body(rest, kept, f :: init)
 
 let init-defn(name: Str, body: List Ast) -> Ast =
   defn-form(name, "Unit", append-asts(body, [unit-form()]))
@@ -1260,19 +1293,50 @@ let path-ends(path: Str, suffix: Str) -> Bool {
 }
 
 let string-op(name: Str) -> Maybe Str =
-  if (name == "length") -> Some("str-byte-length") | if (name == "byte") -> Some("str-byte") | if (name == "slice") -> Some("str-slice") | if (name == "concat") -> Some("str-concat") | if (name == "from-char") -> Some("char->str") | None
+  cond
+    | name == "length" -> Some("str-byte-length")
+    | name == "byte" -> Some("str-byte")
+    | name == "slice" -> Some("str-slice")
+    | name == "concat" -> Some("str-concat")
+    | name == "from-char" -> Some("char->str")
+    | else -> None
 
 let char-op(name: Str) -> Maybe Str =
-  if (name == "to-code") -> Some("char-code") | if (name == "from-code") -> Some("char-from-code") | None
+  cond
+    | name == "to-code" -> Some("char-code")
+    | name == "from-code" -> Some("char-from-code")
+    | else -> None
 
 let map-op(name: Str) -> Maybe Str =
-  if (name == "empty") -> Some("map-new") | if (name == "size") -> Some("map-size") | if (name == "keys") -> Some("map-keys") | None
+  cond
+    | name == "empty" -> Some("map-new")
+    | name == "size" -> Some("map-size")
+    | name == "keys" -> Some("map-keys")
+    | else -> None
 
 let buffer-op(name: Str) -> Maybe Str =
-  if (name == "new") -> Some("sb-new") | if (name == "append!") -> Some("sb-append!") | if (name == "append-byte!") -> Some("sb-append-byte!") | if (name == "length") -> Some("sb-length") | if (name == "clear!") -> Some("sb-clear!") | if (name == "to-str") -> Some("sb-to-str") | if (name == "take-str!") -> Some("sb-take-str!") | None
+  cond
+    | name == "new" -> Some("sb-new")
+    | name == "append!" -> Some("sb-append!")
+    | name == "append-byte!" -> Some("sb-append-byte!")
+    | name == "length" -> Some("sb-length")
+    | name == "clear!" -> Some("sb-clear!")
+    | name == "to-str" -> Some("sb-to-str")
+    | name == "take-str!" -> Some("sb-take-str!")
+    | else -> None
 
 let float-op(name: Str) -> Maybe Str =
-  if (name == "parse-decimal") -> Some("parse-decimal") | if (name == "is-nan") -> Some("is-nan") | if (name == "is-infinite") -> Some("is-infinite") | if (name == "to-int-trunc") -> Some("to-int-trunc") | if (name == "sqrt") -> Some("sqrt") | if (name == "floor") -> Some("floor") | if (name == "ceil") -> Some("ceil") | if (name == "round") -> Some("round") | if (name == "trunc") -> Some("trunc") | None
+  cond
+    | name == "parse-decimal" -> Some("parse-decimal")
+    | name == "is-nan" -> Some("is-nan")
+    | name == "is-infinite" -> Some("is-infinite")
+    | name == "to-int-trunc" -> Some("to-int-trunc")
+    | name == "sqrt" -> Some("sqrt")
+    | name == "floor" -> Some("floor")
+    | name == "ceil" -> Some("ceil")
+    | name == "round" -> Some("round")
+    | name == "trunc" -> Some("trunc")
+    | else -> None
 
 let runtime-module(path: Str) -> Bool =
   path-ends(path, "/stdlib/string.mnd") || path-ends(path, "/stdlib/char.mnd") || path-ends(path, "/stdlib/map.mnd") || path-ends(path, "/stdlib/string-buffer.mnd") || path-ends(path, "/stdlib/float.mnd")
@@ -1287,7 +1351,13 @@ pub let runtime-misplaced(path: Str, forms: List Ast) -> Maybe Str =
   if (runtime-module(path)) -> None | runtime-misplaced-list(forms)
 
 let runtime-binding(path: Str, name: Str) -> Maybe Str =
-  if (path-ends(path, "/stdlib/string.mnd")) -> string-op(name) | if (path-ends(path, "/stdlib/char.mnd")) -> char-op(name) | if (path-ends(path, "/stdlib/map.mnd")) -> map-op(name) | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> buffer-op(name) | if (path-ends(path, "/stdlib/float.mnd")) -> float-op(name) | None
+  cond
+    | path-ends(path, "/stdlib/string.mnd") -> string-op(name)
+    | path-ends(path, "/stdlib/char.mnd") -> char-op(name)
+    | path-ends(path, "/stdlib/map.mnd") -> map-op(name)
+    | path-ends(path, "/stdlib/string-buffer.mnd") -> buffer-op(name)
+    | path-ends(path, "/stdlib/float.mnd") -> float-op(name)
+    | else -> None
 
 let note-runtime!(symbol: Str, op: Str) -> Unit =
   set!(runtime-ops, Map.set(symbol, op, deref(runtime-ops)))
@@ -1330,7 +1400,13 @@ let note-local-runtime-list!(path: Str, forms: List Ast) -> Unit =
       }
 
 let runtime-names(path: Str) -> List Str =
-  if (path-ends(path, "/stdlib/string.mnd")) -> ["length", "byte", "slice", "concat", "from-char"] | if (path-ends(path, "/stdlib/char.mnd")) -> ["to-code", "from-code"] | if (path-ends(path, "/stdlib/map.mnd")) -> ["empty", "size", "keys"] | if (path-ends(path, "/stdlib/string-buffer.mnd")) -> ["new", "append!", "append-byte!", "length", "clear!", "to-str", "take-str!"] | if (path-ends(path, "/stdlib/float.mnd")) -> ["parse-decimal", "is-nan", "is-infinite", "to-int-trunc", "sqrt", "floor", "ceil", "round", "trunc"] | []
+  cond
+    | path-ends(path, "/stdlib/string.mnd") -> ["length", "byte", "slice", "concat", "from-char"]
+    | path-ends(path, "/stdlib/char.mnd") -> ["to-code", "from-code"]
+    | path-ends(path, "/stdlib/map.mnd") -> ["empty", "size", "keys"]
+    | path-ends(path, "/stdlib/string-buffer.mnd") -> ["new", "append!", "append-byte!", "length", "clear!", "to-str", "take-str!"]
+    | path-ends(path, "/stdlib/float.mnd") -> ["parse-decimal", "is-nan", "is-infinite", "to-int-trunc", "sqrt", "floor", "ceil", "round", "trunc"]
+    | else -> []
 
 let note-names!(path: Str, prefix: Str, names: List Str) -> Unit =
   match (names)
@@ -1430,7 +1506,10 @@ let rot-three(args: List Ast) -> List Ast =
     | _ -> args
 
 let permute-args(op: Str, args: List Ast) -> List Ast =
-  if (op == "str-byte") -> swap-two(args) | if (op == "str-slice") -> rot-three(args) | args
+  cond
+    | op == "str-byte" -> swap-two(args)
+    | op == "str-slice" -> rot-three(args)
+    | else -> args
 
 let rewrite-runtime-list(xs: List Ast) -> List Ast =
   match (xs)

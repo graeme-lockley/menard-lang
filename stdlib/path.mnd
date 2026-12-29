@@ -29,11 +29,18 @@ pub let is-relative(path: Str) -> Bool =
 ; @test join("bin", "/") => "/bin"
 ; @test ("a" |> join("b") |> join("c")) => "a/b/c"
 pub let join(segment: Str, path: Str) -> Str =
-  if (is-absolute(segment)) -> segment | if (path == "" || path == ".") -> segment | if (path == "/") -> String.concat("/", segment) | String.concat(path, "/", segment)
+  cond
+    | is-absolute(segment) -> segment
+    | path == "" || path == "." -> segment
+    | path == "/" -> String.concat("/", segment)
+    | else -> String.concat(path, "/", segment)
 
 ; last-slash-from.
 let last-slash-from(s: Str, i: Int, acc: Int) -> Int =
-  if (i < 0) -> acc | if (String.byte(i, s) == 47) -> i | last-slash-from(s, i - 1, acc)
+  cond
+    | i < 0 -> acc
+    | String.byte(i, s) == 47 -> i
+    | else -> last-slash-from(s, i - 1, acc)
 
 ; Directory portion of path. `"/a/b"` → `"/a"`; `"a"` → `"."`; `"/"` → `"/"`.
 ; @test dirname("/a/b") => "/a"
@@ -44,7 +51,10 @@ let last-slash-from(s: Str, i: Int, acc: Int) -> Int =
 pub let dirname(path: Str) -> Str {
   let n = String.length(path)
   let slash = last-slash-from(path, n - 1, -1)
-  if (slash < 0) -> "." | if (slash == 0) -> "/" | String.slice(0, slash, path)
+  cond
+    | slash < 0 -> "."
+    | slash == 0 -> "/"
+    | else -> String.slice(0, slash, path)
 }
 
 ; Final segment of path.
@@ -60,7 +70,10 @@ pub let basename(path: Str) -> Str {
 
 ; last-dot-from.
 let last-dot-from(s: Str, i: Int, stop: Int, acc: Int) -> Int =
-  if (i <= stop) -> acc | if (String.byte(i, s) == 46) -> i | last-dot-from(s, i - 1, stop, acc)
+  cond
+    | i <= stop -> acc
+    | String.byte(i, s) == 46 -> i
+    | else -> last-dot-from(s, i - 1, stop, acc)
 
 ; Extension including the dot, or `""` when there is none. Looks only in the basename.
 ; @test extname("a.tar.gz") => ".gz"
@@ -76,24 +89,28 @@ pub let extname(path: Str) -> Str {
 
 ; normalize-push.
 let normalize-push(acc: List Str, seg: Str) -> List Str =
-  if (seg == ".") -> acc |
-  if (seg == "..") ->
-    match (acc)
-      | [] -> []
-      | _ :: rest -> rest | seg :: acc
+  cond
+    | seg == "." -> acc
+    | seg == ".." ->
+      match (acc)
+        | [] -> []
+        | _ :: rest -> rest
+    | else -> seg :: acc
 
 ; split-segments-from.
 let split-segments-from(s: Str, i: Int, n: Int, start: Int, acc: List Str) -> List Str =
-  if (i >= n) ->
-    if (start == n) -> acc | String.slice(start, n - start, s) :: acc |
-  if (String.byte(i, s) == 47) ->
-    split-segments-from(
-      s,
-      i + 1,
-      n,
-      i + 1,
-      if (start == i) -> acc | normalize-push(acc, String.slice(start, i - start, s))
-    ) | split-segments-from(s, i + 1, n, start, acc)
+  cond
+    | i >= n ->
+      if (start == n) -> acc | String.slice(start, n - start, s) :: acc
+    | String.byte(i, s) == 47 ->
+      split-segments-from(
+        s,
+        i + 1,
+        n,
+        i + 1,
+        if (start == i) -> acc | normalize-push(acc, String.slice(start, i - start, s))
+      )
+    | else -> split-segments-from(s, i + 1, n, start, acc)
 
 ; join-segments-cons.
 let join-segments-cons(h: Str, rest: List Str, abs: Bool) -> Str =
@@ -153,7 +170,11 @@ pub type PercentPolicy =
 
 ; True when byte b is RFC 3986 unreserved: ALPHA / DIGIT / "-" / "." / "_" / "~".
 let is-unreserved-byte(b: Int) -> Bool =
-  if (b >= 65 && b <= 90) -> true | if (b >= 97 && b <= 122) -> true | if (b >= 48 && b <= 57) -> true | b == 45 || b == 46 || b == 95 || b == 126
+  cond
+    | b >= 65 && b <= 90 -> true
+    | b >= 97 && b <= 122 -> true
+    | b >= 48 && b <= 57 -> true
+    | else -> b == 45 || b == 46 || b == 95 || b == 126
 
 ; True when byte b is an RFC 3986 reserved delimiter.
 let is-reserved-byte(b: Int) -> Bool =
@@ -200,7 +221,11 @@ pub let percent-encode(policy: PercentPolicy, s: Str) -> Str {
 
 ; The 0..15 value of an ASCII hex digit byte, or -1.
 let hex-digit-value(b: Int) -> Int =
-  if (b >= 48 && b <= 57) -> b - 48 | if (b >= 65 && b <= 70) -> b - 55 | if (b >= 97 && b <= 102) -> b - 87 | -1
+  cond
+    | b >= 48 && b <= 57 -> b - 48
+    | b >= 65 && b <= 70 -> b - 55
+    | b >= 97 && b <= 102 -> b - 87
+    | else -> -1
 
 ; Decode percent escapes in s from i into sb.
 let decode-bytes(sb: StringBuffer, policy: PercentPolicy, s: Str, i: Int, n: Int) -> Unit =
@@ -352,22 +377,35 @@ pub record Url {
 
 ; Index of byte b at or after i, or -1.
 let index-of-byte(s: Str, b: Int, i: Int) -> Int =
-  if (i >= String.length(s)) -> -1 | if (String.byte(i, s) == b) -> i | index-of-byte(s, b, i + 1)
+  cond
+    | i >= String.length(s) -> -1
+    | String.byte(i, s) == b -> i
+    | else -> index-of-byte(s, b, i + 1)
 
 ; Last index of byte b at or after i, or acc when absent.
 let last-index-of-byte(s: Str, b: Int, i: Int, acc: Int) -> Int =
-  if (i >= String.length(s)) -> acc | if (String.byte(i, s) == b) -> last-index-of-byte(s, b, i + 1, i) | last-index-of-byte(s, b, i + 1, acc)
+  cond
+    | i >= String.length(s) -> acc
+    | String.byte(i, s) == b -> last-index-of-byte(s, b, i + 1, i)
+    | else -> last-index-of-byte(s, b, i + 1, acc)
 
 ; First index of `://`, or -1.
 let index-of-scheme-sep(s: Str) -> Int {
   let n = String.length(s)
   loop (i = 0)
-    if (i + 2 >= n) -> -1 | if (String.byte(i, s) == 58 && String.byte(i + 1, s) == 47 && String.byte(i + 2, s) == 47) -> i | recur(i + 1)
+    cond
+      | i + 2 >= n -> -1
+      | String.byte(i, s) == 58 && String.byte(i + 1, s) == 47 && String.byte(i + 2, s) == 47 -> i
+      | else -> recur(i + 1)
 }
 
 ; Earliest non-negative index, or -1 when both missing.
 let earliest(a: Int, b: Int) -> Int =
-  if (a < 0) -> b | if (b < 0) -> a | if (a < b) -> a | b
+  cond
+    | a < 0 -> b
+    | b < 0 -> a
+    | a < b -> a
+    | else -> b
 
 ; Earliest of `/`, `?`, `#` at or after i (authority terminator), or n.
 let auth-end(s: Str, i: Int, n: Int) -> Int {

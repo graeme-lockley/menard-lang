@@ -265,15 +265,20 @@ let take-form(a: Ast, src-hash: Ref Int, deps: Ref (List DepRec), init: Ref Str,
     | ParenNode(elems, _) ->
       {
         let h = head-of(a)
-        if (h == "src") -> set!(src-hash, elem-int(elems, 1)) |
-        if (h == "dep") -> set!(deps, DepRec(elem-int(elems, 1), elem-str(elems, 2)) :: deref(deps)) |
-        if (h == "init") -> set!(init, undash(elem-str(elems, 1))) |
-        if (h == "main") ->
-          {
-            set!(main-sym, undash(elem-str(elems, 1)))
-            set!(main-ret, undash(elem-str(elems, 2)))
-            ()
-          } | if (h == "fn-rec") -> set!(fns, FnRec(elem-str(elems, 1), elem-str(elems, 2), elem-int(elems, 3)) :: deref(fns)) | if (h == "ctor") -> set!(ctors, CtorRec(elem-str(elems, 1), elem-int(elems, 2), elem-int(elems, 3)) :: deref(ctors)) | if (h == "mni") -> () | set!(stubs, a :: deref(stubs))
+        cond
+          | h == "src" -> set!(src-hash, elem-int(elems, 1))
+          | h == "dep" -> set!(deps, DepRec(elem-int(elems, 1), elem-str(elems, 2)) :: deref(deps))
+          | h == "init" -> set!(init, undash(elem-str(elems, 1)))
+          | h == "main" ->
+            {
+              set!(main-sym, undash(elem-str(elems, 1)))
+              set!(main-ret, undash(elem-str(elems, 2)))
+              ()
+            }
+          | h == "fn-rec" -> set!(fns, FnRec(elem-str(elems, 1), elem-str(elems, 2), elem-int(elems, 3)) :: deref(fns))
+          | h == "ctor" -> set!(ctors, CtorRec(elem-str(elems, 1), elem-int(elems, 2), elem-int(elems, 3)) :: deref(ctors))
+          | h == "mni" -> ()
+          | else -> set!(stubs, a :: deref(stubs))
         ()
       }
     | _ -> ()
@@ -338,9 +343,11 @@ pub let remove-cache(abs: Str) -> Unit {
 }
 
 let split-acc(s: Str, i: Int, start: Int, n: Int, acc: List Str) -> List Str =
-  if (i > n) -> acc |
-  if (i == n || String.byte(i, s) == 10) ->
-    if (i == start) -> split-acc(s, i + 1, i + 1, n, acc) | split-acc(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc) | split-acc(s, i + 1, start, n, acc)
+  cond
+    | i > n -> acc
+    | i == n || String.byte(i, s) == 10 ->
+      if (i == start) -> split-acc(s, i + 1, i + 1, n, acc) | split-acc(s, i + 1, i + 1, n, String.slice(start, i - start, s) :: acc)
+    | else -> split-acc(s, i + 1, start, n, acc)
 
 let reverse-strs(xs: List Str, acc: List Str) -> List Str =
   match (xs)

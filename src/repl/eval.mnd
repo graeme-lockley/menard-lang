@@ -156,7 +156,10 @@ let map-insert-sorted(ctors: Ctors, entries: List (Value * Value), key: Value, v
     | (k, v) :: rest ->
       {
         let c = compare-value(ctors, k, key)
-        if (c == 0) -> (key, val) :: rest | if (c > 0) -> (key, val) :: (k, v) :: rest | (k, v) :: map-insert-sorted(ctors, rest, key, val)
+        cond
+          | c == 0 -> (key, val) :: rest
+          | c > 0 -> (key, val) :: (k, v) :: rest
+          | else -> (k, v) :: map-insert-sorted(ctors, rest, key, val)
       }
 
 let map-keys-list(entries: List (Value * Value)) -> List Value =
@@ -469,7 +472,10 @@ let eval-args(session: Session, locals: Map Str Value, args: List Ast) -> ArgSte
 let construct-value(session: Session, name: Str, args: List Value, sp: Span) -> Step =
   match (repl-ctor-info(session.ctors, name))
     | Some(info) ->
-      if (list-length(args) != repl-ctor-arity(info)) -> fail-runtime(sp, String.concat("arity mismatch: expected ", String.concat(show(repl-ctor-arity(info)), String.concat(", found ", show(list-length(args)))))) | if (repl-ctor-kind(info) == "record") -> Done(VRecord(name, args)) | Done(VVariant(name, args))
+      cond
+        | list-length(args) != repl-ctor-arity(info) -> fail-runtime(sp, String.concat("arity mismatch: expected ", String.concat(show(repl-ctor-arity(info)), String.concat(", found ", show(list-length(args))))))
+        | repl-ctor-kind(info) == "record" -> Done(VRecord(name, args))
+        | else -> Done(VVariant(name, args))
     | None -> fail-unsupported(sp, name)
 
 let ctor-maybe-value(session: Session, name: Str) -> Maybe Value =
@@ -533,7 +539,10 @@ let apply-builtin(session: Session, name: Str, args: List Value, sp: Span) -> St
         | [VInt(lo), VInt(hi), VInt(n)] ->
           Done(
             VInt(
-              if (n < lo) -> lo | if (n > hi) -> hi | n
+              cond
+                | n < lo -> lo
+                | n > hi -> hi
+                | else -> n
             )
           )
         | _ -> fail-runtime(sp, "clamp expects three Ints")
@@ -1471,8 +1480,11 @@ let eval-and-or-form(session: Session, locals: Map Str Value, args: List Ast, sp
     | [a, b] ->
       match (eval-expr(session, locals, a))
         | Done(VBool(x)) ->
-          if (is-and) ->
-            if (x) -> eval-expr(session, locals, b) | Done(VBool(false)) | if (x) -> Done(VBool(true)) | eval-expr(session, locals, b)
+          cond
+            | is-and ->
+              if (x) -> eval-expr(session, locals, b) | Done(VBool(false))
+            | x -> Done(VBool(true))
+            | else -> eval-expr(session, locals, b)
         | Done(_) -> fail-runtime(sp, "and/or condition is not a Bool")
         | EvReturn(v) -> EvReturn(v)
         | EvRecur(vs) -> EvRecur(vs)

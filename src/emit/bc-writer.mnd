@@ -789,7 +789,14 @@ let write-call!(f: BitSink, callee-rel: Int, arg-rels: List Int) -> Unit =
 ; picks it) rather than a `(i64^n)->i64` family member.
 let write-call-void!(f: BitSink, ma: Int, kind: Int, callee-rel: Int, arg-rels: List Int) -> Unit {
   let fnty =
-    if (kind == extern-kind-write) -> ty-write-sig-idx(ma) | if (kind == extern-kind-init) -> ty-init-sig-idx(ma) | if (kind == extern-kind-panic) -> ty-panic-sig-idx(ma) | if (kind == extern-kind-trace-push) -> ty-write-sig-idx(ma) | if (kind == extern-kind-trace-pop) -> ty-pop-sig-idx(ma) | if (kind == extern-kind-panic-at) -> ty-panic-at-sig-idx(ma) | ty-print-sig-idx(ma)
+    cond
+      | kind == extern-kind-write -> ty-write-sig-idx(ma)
+      | kind == extern-kind-init -> ty-init-sig-idx(ma)
+      | kind == extern-kind-panic -> ty-panic-sig-idx(ma)
+      | kind == extern-kind-trace-push -> ty-write-sig-idx(ma)
+      | kind == extern-kind-trace-pop -> ty-pop-sig-idx(ma)
+      | kind == extern-kind-panic-at -> ty-panic-at-sig-idx(ma)
+      | else -> ty-print-sig-idx(ma)
   write-record!(f, func-code-inst-call, 0 :: call-cc-info :: fnty :: callee-rel :: arg-rels)
 }
 
@@ -1134,7 +1141,10 @@ let plan-one(o: PoolObj, rest: List PoolObj, ns: Int, struct-base: Int, payload-
   let shape-g = ns + 2 * i
   let obj-g = shape-g + 1
   let struct-ty = struct-base + i
-  if (kind == pool-kind-str) -> plan-str(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o)) | if (kind == pool-kind-float) -> plan-float(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o)) | plan-ctor(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o))
+  cond
+    | kind == pool-kind-str -> plan-str(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o))
+    | kind == pool-kind-float -> plan-float(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o))
+    | else -> plan-ctor(rest, ns, struct-base, payload-ty, cursor, i, kind, payload, shape-g, obj-g, struct-ty, pool-obj-tag(o), pool-obj-nbytes(o))
 }
 
 let plan-str-empty(rest: List PoolObj, ns: Int, struct-base: Int, payload-ty: Int, cursor: Int, i: Int, kind: Int, payload: Str, shape-g: Int, obj-g: Int, struct-ty: Int, tag: Int, nbytes: Int) -> List ObjPlan =
@@ -1175,7 +1185,10 @@ let write-str-struct!(t: BitSink, p: ObjPlan) -> Unit =
   if (obj-payload-ty(p) < 0) -> write-record!(t, type-code-struct-anon, [0, ty-ptr, ty-i64]) | write-record!(t, type-code-struct-anon, [0, ty-ptr, ty-i64, obj-payload-ty(p)])
 
 let write-struct-type!(t: BitSink, p: ObjPlan) -> Unit =
-  if (obj-kind(p) == pool-kind-str) -> write-str-struct!(t, p) | if (obj-kind(p) == pool-kind-float) -> write-record!(t, type-code-struct-anon, [0, ty-ptr, obj-payload-ty(p)]) | write-record!(t, type-code-struct-anon, [0, ty-ptr])
+  cond
+    | obj-kind(p) == pool-kind-str -> write-str-struct!(t, p)
+    | obj-kind(p) == pool-kind-float -> write-record!(t, type-code-struct-anon, [0, ty-ptr, obj-payload-ty(p)])
+    | else -> write-record!(t, type-code-struct-anon, [0, ty-ptr])
 
 let write-struct-types!(t: BitSink, plan: List ObjPlan) -> Unit =
   match (plan)
@@ -1253,7 +1266,10 @@ let write-i64-const!(c: BitSink, n: Int) -> Unit {
 }
 
 let write-obj-const!(c: BitSink, shape-ty: Int, p: ObjPlan) -> Unit =
-  if (obj-kind(p) == pool-kind-str) -> write-str-obj-const!(c, shape-ty, p) | if (obj-kind(p) == pool-kind-float) -> write-float-obj-const!(c, shape-ty, p) | write-ctor-obj-const!(c, shape-ty, p)
+  cond
+    | obj-kind(p) == pool-kind-str -> write-str-obj-const!(c, shape-ty, p)
+    | obj-kind(p) == pool-kind-float -> write-float-obj-const!(c, shape-ty, p)
+    | else -> write-ctor-obj-const!(c, shape-ty, p)
 
 let write-float-obj-const!(c: BitSink, shape-ty: Int, p: ObjPlan) -> Unit {
   write-bytes-const!(c, shape-ty, shape-bytes(obj-tag(p), obj-nbytes(p), 2))

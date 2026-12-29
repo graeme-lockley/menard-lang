@@ -32,23 +32,25 @@ let print-verbose(lines: List Str, on: Bool, show-output: Bool) -> Unit =
     | [] -> ()
     | line :: rest ->
       {
-        if (String.starts-with("pass ", line) || String.starts-with("fail ", line)) ->
-          {
-            write(stdout, "  ")
-            write(
-              stdout,
-              if (String.starts-with("pass ", line)) -> paint(on, "[32m", line) | paint(on, "[31m", line)
-            )
-            write(stdout, "\n")
-            ()
-          } |
-        if (show-output) ->
-          {
-            write(stdout, "    ")
-            write(stdout, line)
-            write(stdout, "\n")
-            ()
-          }
+        cond
+          | String.starts-with("pass ", line) || String.starts-with("fail ", line) ->
+            {
+              write(stdout, "  ")
+              write(
+                stdout,
+                if (String.starts-with("pass ", line)) -> paint(on, "[32m", line) | paint(on, "[31m", line)
+              )
+              write(stdout, "\n")
+              ()
+            }
+          | show-output ->
+            {
+              write(stdout, "    ")
+              write(stdout, line)
+              write(stdout, "\n")
+              ()
+            }
+          | else -> ()
         print-verbose(rest, on, show-output)
       }
 
@@ -618,31 +620,45 @@ let run-one(c: Case, opts: Options, bin: Str) -> Outcome {
         let failed = has-line(lines, fail-line)
         let detail = detail-of(lines)
         let msg-assert = fail-message(c.name, detail)
-        if (failed || exit-bad) ->
-          {
-            let msg =
-              if (failed) -> msg-assert | if (String.length(err) > 0) -> first-nonempty-line(err, "test process failed") | "test process failed"
-            Outcome(c, "failed", elapsed, msg, output, err, detail, "")
-          } | if (passed) -> Outcome(c, "passed", elapsed, "", output, err, "", "") | Outcome(c, "failed", elapsed, "test produced no result", output, err, "", "")
+        cond
+          | failed || exit-bad ->
+            {
+              let msg =
+                cond
+                  | failed -> msg-assert
+                  | String.length(err) > 0 -> first-nonempty-line(err, "test process failed")
+                  | else -> "test process failed"
+              Outcome(c, "failed", elapsed, msg, output, err, detail, "")
+            }
+          | passed -> Outcome(c, "passed", elapsed, "", output, err, "", "")
+          | else -> Outcome(c, "failed", elapsed, "test produced no result", output, err, "", "")
       }
 }
 
 let add-total(totals: Totals, outcome: Outcome) -> Totals =
   match (totals)
     | Totals(p, f, s, keys, cases) ->
-      if (outcome.status == "passed") -> Totals(p + 1, f, s, keys, cases) |
-      if (outcome.status == "failed") ->
-        {
-          let c = outcome.target
-          Totals(p, f + 1, s, failed-key(c) :: keys, outcome.target :: cases)
-        } | Totals(p, f, s + 1, keys, cases)
+      cond
+        | outcome.status == "passed" -> Totals(p + 1, f, s, keys, cases)
+        | outcome.status == "failed" ->
+          {
+            let c = outcome.target
+            Totals(p, f + 1, s, failed-key(c) :: keys, outcome.target :: cases)
+          }
+        | else -> Totals(p, f, s + 1, keys, cases)
 
 let flush-file-state(fs: FileState, on: Bool) -> Unit =
-  if (String.length(fs.display) == 0) -> () |
-  if (json-mode-on()) -> () |
-  match (fs)
-    | FileState(d, passed, failed, skipped) ->
-      if (failed > 0) -> file-line(d, false, on) | if (passed > 0) -> file-line(d, true, on) | if (skipped > 0) -> file-skipped-line(d, on)
+  cond
+    | String.length(fs.display) == 0 -> ()
+    | json-mode-on() -> ()
+    | else ->
+      match (fs)
+        | FileState(d, passed, failed, skipped) ->
+          cond
+            | failed > 0 -> file-line(d, false, on)
+            | passed > 0 -> file-line(d, true, on)
+            | skipped > 0 -> file-skipped-line(d, on)
+            | else -> ()
 
 let print-outcome(outcome: Outcome, opts: Options) -> Unit =
   match (outcome)
@@ -650,14 +666,17 @@ let print-outcome(outcome: Outcome, opts: Options) -> Unit =
       if (json-mode-on()) -> () |
       {
         if (opts.show-output) -> print-output-lines(output)
-        if (status == "skipped") -> print-skip-line(c.name, msg, opts.on) |
-        if (status == "failed" && String.length(detail) > 0) ->
-          {
-            write(stdout, "  ")
-            write(stdout, msg)
-            write(stdout, "\n")
-            ()
-          } | if (opts.verbose || opts.show-output) -> print-result-line(c.name, status == "passed", opts.on)
+        cond
+          | status == "skipped" -> print-skip-line(c.name, msg, opts.on)
+          | status == "failed" && String.length(detail) > 0 ->
+            {
+              write(stdout, "  ")
+              write(stdout, msg)
+              write(stdout, "\n")
+              ()
+            }
+          | opts.verbose || opts.show-output -> print-result-line(c.name, status == "passed", opts.on)
+          | else -> ()
       }
 
 let run-cases(cases: List Case, opts: Options, bin: Str, originals: Map Str Str, fs: FileState, totals: Totals, idx: Int) -> Totals =
@@ -821,40 +840,42 @@ let run-files(got: Gathered, opts: Options, clean: Bool, quiet: Bool, cc: Str, r
           let selected0 = select-cases(cases, opts, failed, [])
           let selected =
             if (opts.shuffle) -> shuffle-cases(selected0, opts.seed) | selected0
-          if (opts.list-only) ->
-            {
-              match (selected)
-                | [] -> 0
-                | _ ->
+          cond
+            | opts.list-only ->
+              {
+                match (selected)
+                  | [] -> 0
+                  | _ ->
+                    {
+                      print-list(selected, opts)
+                      0
+                    }
+              }
+            | selected == [] ->
+              match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+                | Err(msg) -> report-suite-error(msg, started, on)
+                | Ok(_) ->
                   {
-                    print-list(selected, opts)
+                    if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
                     0
                   }
-            } |
-          if (selected == []) ->
-            match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
-              | Err(msg) -> report-suite-error(msg, started, on)
-              | Ok(_) ->
-                {
-                  if (not(json-mode-on())) -> summary(Counts(0, 0), now-ms() - started, on)
-                  0
-                } |
-          {
-            print-run-header(opts, selected)
-            let need-run = has-runnable(selected, opts)
-            if (not(need-run)) ->
+            | else ->
               {
-                let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
-                finish-run(totals, started, on, opts, false)
-              } |
-            match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
-              | Err(msg) -> report-suite-error(msg, started, on)
-              | Ok(bin) ->
-                {
-                  let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init(), 0)
-                  finish-run(totals, started, on, opts, true)
-                }
-          }
+                print-run-header(opts, selected)
+                let need-run = has-runnable(selected, opts)
+                if (not(need-run)) ->
+                  {
+                    let totals = run-cases(selected, opts, "", originals, FileState("", 0, 0, 0), totals-init(), 0)
+                    finish-run(totals, started, on, opts, false)
+                  } |
+                match (build-suite(sorted-files, join-sp(roots), clean, cc, runtime, quiet))
+                  | Err(msg) -> report-suite-error(msg, started, on)
+                  | Ok(bin) ->
+                    {
+                      let totals = run-cases(selected, opts, bin, originals, FileState("", 0, 0, 0), totals-init(), 0)
+                      finish-run(totals, started, on, opts, true)
+                    }
+              }
         }
       }
 }

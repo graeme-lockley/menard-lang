@@ -40,13 +40,22 @@ let is-unit(a: Ast) -> Bool =
     | _ -> false
 
 let name-text(s: Str) -> Str =
-  if (s == "status->exit-code") -> "status-exit-code" | if (s == "block-terminated?") -> "block-terminated" | if (s == "slot-store?") -> "slot-store" | if (s == "record") -> "scan-record" | if (s == "pub") -> "exported" | s
+  cond
+    | s == "status->exit-code" -> "status-exit-code"
+    | s == "block-terminated?" -> "block-terminated"
+    | s == "slot-store?" -> "slot-store"
+    | s == "record" -> "scan-record"
+    | s == "pub" -> "exported"
+    | else -> s
 
 let has-nl(s: Str) -> Bool =
   has-nl-from(s, 0, String.length(s))
 
 let has-nl-from(s: Str, i: Int, n: Int) -> Bool =
-  if (i >= n) -> false | if (String.byte(i, s) == 10) -> true | has-nl-from(s, i + 1, n)
+  cond
+    | i >= n -> false
+    | String.byte(i, s) == 10 -> true
+    | else -> has-nl-from(s, i + 1, n)
 
 let quote-str(s: Str) -> Str {
   let sb = Buf.new()
@@ -63,34 +72,36 @@ let quote-bytes(sb: StringBuffer, s: Str, i: Int, n: Int) -> Unit =
   if (i >= n) -> () |
   {
     let b = String.byte(i, s)
-    if (b == 10) ->
-      {
-        Buf.append-byte!(sb, 92)
-        Buf.append-byte!(sb, 110)
-        quote-bytes(sb, s, i + 1, n)
-      } |
-    if (b == 13) ->
-      {
-        Buf.append-byte!(sb, 92)
-        Buf.append-byte!(sb, 114)
-        quote-bytes(sb, s, i + 1, n)
-      } |
-    if (b == 9) ->
-      {
-        Buf.append-byte!(sb, 92)
-        Buf.append-byte!(sb, 116)
-        quote-bytes(sb, s, i + 1, n)
-      } |
-    if (b == 92 || b == 34) ->
-      {
-        Buf.append-byte!(sb, 92)
-        Buf.append-byte!(sb, b)
-        quote-bytes(sb, s, i + 1, n)
-      } |
-    {
-      Buf.append-byte!(sb, b)
-      quote-bytes(sb, s, i + 1, n)
-    }
+    cond
+      | b == 10 ->
+        {
+          Buf.append-byte!(sb, 92)
+          Buf.append-byte!(sb, 110)
+          quote-bytes(sb, s, i + 1, n)
+        }
+      | b == 13 ->
+        {
+          Buf.append-byte!(sb, 92)
+          Buf.append-byte!(sb, 114)
+          quote-bytes(sb, s, i + 1, n)
+        }
+      | b == 9 ->
+        {
+          Buf.append-byte!(sb, 92)
+          Buf.append-byte!(sb, 116)
+          quote-bytes(sb, s, i + 1, n)
+        }
+      | b == 92 || b == 34 ->
+        {
+          Buf.append-byte!(sb, 92)
+          Buf.append-byte!(sb, b)
+          quote-bytes(sb, s, i + 1, n)
+        }
+      | else ->
+        {
+          Buf.append-byte!(sb, b)
+          quote-bytes(sb, s, i + 1, n)
+        }
   }
 
 let is-upper-name(s: Str) -> Bool {
@@ -131,7 +142,17 @@ let join-forms(xs: List Ast) -> Str =
     | h :: next :: rest -> String.concat(print-form(h), String.concat(form-sep(h, next), join-forms(next :: rest)))
 
 let print-form-at(a: Ast, ind: Int) -> Str =
-  if (is-head(a, "pub")) -> String.concat("pub ", print-pub-rest(a, ind)) | if (is-head(a, "defn")) -> print-defn(a, ind) | if (is-head(a, "defrec")) -> print-record(a, ind) | if (is-head(a, "variant")) -> print-variant(a, ind) | if (is-head(a, "alias")) -> print-alias(a) | if (is-head(a, "import")) -> print-import(a) | if (is-head(a, "extern")) -> print-extern(a) | if (is-head(a, "runtime")) -> print-runtime(a) | if (is-head(a, "test")) -> print-test(a, ind) | print-expr(a, ind)
+  cond
+    | is-head(a, "pub") -> String.concat("pub ", print-pub-rest(a, ind))
+    | is-head(a, "defn") -> print-defn(a, ind)
+    | is-head(a, "defrec") -> print-record(a, ind)
+    | is-head(a, "variant") -> print-variant(a, ind)
+    | is-head(a, "alias") -> print-alias(a)
+    | is-head(a, "import") -> print-import(a)
+    | is-head(a, "extern") -> print-extern(a)
+    | is-head(a, "runtime") -> print-runtime(a)
+    | is-head(a, "test") -> print-test(a, ind)
+    | else -> print-expr(a, ind)
 
 let print-pub-rest(a: Ast, ind: Int) -> Str =
   match (a)
@@ -341,15 +362,17 @@ let print-stmt(a: Ast, ind: Int) -> Str =
   String.concat(lead(a, ind), print-stmt-body(a, ind))
 
 let print-stmt-body(a: Ast, ind: Int) -> Str =
-  if (is-head(a, "let")) -> print-form-at(a, ind) |
-  if (is-head(a, "return")) ->
-    match (a)
-      | ParenNode(_ :: e :: _, _) -> String.concat("return ", print-expr(e, ind))
-      | _ -> print-expr(a, ind) |
-  if (is-head(a, "defer")) ->
-    match (a)
-      | ParenNode(_ :: e :: _, _) -> String.concat("defer ", print-expr(e, ind))
-      | _ -> print-expr(a, ind) | print-expr(a, ind)
+  cond
+    | is-head(a, "let") -> print-form-at(a, ind)
+    | is-head(a, "return") ->
+      match (a)
+        | ParenNode(_ :: e :: _, _) -> String.concat("return ", print-expr(e, ind))
+        | _ -> print-expr(a, ind)
+    | is-head(a, "defer") ->
+      match (a)
+        | ParenNode(_ :: e :: _, _) -> String.concat("defer ", print-expr(e, ind))
+        | _ -> print-expr(a, ind)
+    | else -> print-expr(a, ind)
 
 let print-expr(a: Ast, ind: Int) -> Str =
   match (a)
@@ -386,31 +409,51 @@ let hex-of(n: Int) -> Str =
   if (n < 16) -> hex-digit(n) | String.concat(hex-of(n / 16), hex-digit(n % 16))
 
 let print-char-body(n: Int) -> Str =
-  if (n == 10) -> "\\n" | if (n == 13) -> "\\r" | if (n == 9) -> "\\t" | if (n == 92) -> "\\\\" | if (n == 39) -> "\\'" | if (n >= 32 && n < 127) -> String.slice(n - 32, 1, ascii-printables()) | String.concat("\\u{", String.concat(hex-of(n), "}"))
+  cond
+    | n == 10 -> "\\n"
+    | n == 13 -> "\\r"
+    | n == 9 -> "\\t"
+    | n == 92 -> "\\\\"
+    | n == 39 -> "\\'"
+    | n >= 32 && n < 127 -> String.slice(n - 32, 1, ascii-printables())
+    | else -> String.concat("\\u{", String.concat(hex-of(n), "}"))
 
 let print-char-lit(n: Int) -> Str =
   String.concat("'", String.concat(print-char-body(n), "'"))
 
 let print-headed(n: Str, rest: List Ast, whole: Ast, ind: Int) -> Str =
-  if (n == "do") -> print-block(whole, ind) |
-  if (n == "if") -> print-if(whole, ind) |
-  if (n == "cond") -> print-cond(rest, ind) |
-  if (n == "when") -> print-when(rest, ind) |
-  if (n == "match") -> print-match(rest, ind) |
-  if (n == "mmatch") -> print-multi-match(rest, ind) |
-  if (n == "fn") -> print-fn(rest, ind) |
-  if (n == "pub") -> String.concat("pub ", print-form-at(ParenNode(rest, Span(0, 0, 0, 0)), ind)) |
-  if (n == "let") -> print-let(rest, ind) |
-  if (n == "loop") -> print-loop(rest, ind) |
-  if (n == "while") -> print-while(rest, ind) |
-  if (n == "quote") ->
-    match (rest)
-      | s :: _ -> String.concat("'", print-atom(s))
-      | [] -> "'" |
-  if (n == "char") ->
-    match (rest)
-      | IntNode(v, _) :: _ -> print-char-lit(v)
-      | _ -> "''" | if (n == "and") -> print-logic(rest, "&&", 3, ind) | if (n == "or") -> print-logic(rest, "||", 2, ind) | if (n == "?") -> print-ques(rest, ind) | if (n == "??") -> print-coalesce(rest, ind) | if (n == "map-lit") -> print-map(rest, ind) | if (n == "not") -> print-not(rest, ind) | if (n == "project") -> print-project(rest, ind) | if (n == "tuple") -> print-tuple(rest, ind) | if (n == "Cons") -> print-cons(rest, ind) | if (is-op(n)) -> print-op(n, rest, ind) | if (n == "-") -> print-minus(rest, ind) | print-call(SymNode(n, Span(0, 0, 0, 0)), rest, ind)
+  cond
+    | n == "do" -> print-block(whole, ind)
+    | n == "if" -> print-if(whole, ind)
+    | n == "cond" -> print-cond(rest, ind)
+    | n == "when" -> print-when(rest, ind)
+    | n == "match" -> print-match(rest, ind)
+    | n == "mmatch" -> print-multi-match(rest, ind)
+    | n == "fn" -> print-fn(rest, ind)
+    | n == "pub" -> String.concat("pub ", print-form-at(ParenNode(rest, Span(0, 0, 0, 0)), ind))
+    | n == "let" -> print-let(rest, ind)
+    | n == "loop" -> print-loop(rest, ind)
+    | n == "while" -> print-while(rest, ind)
+    | n == "quote" ->
+      match (rest)
+        | s :: _ -> String.concat("'", print-atom(s))
+        | [] -> "'"
+    | n == "char" ->
+      match (rest)
+        | IntNode(v, _) :: _ -> print-char-lit(v)
+        | _ -> "''"
+    | n == "and" -> print-logic(rest, "&&", 3, ind)
+    | n == "or" -> print-logic(rest, "||", 2, ind)
+    | n == "?" -> print-ques(rest, ind)
+    | n == "??" -> print-coalesce(rest, ind)
+    | n == "map-lit" -> print-map(rest, ind)
+    | n == "not" -> print-not(rest, ind)
+    | n == "project" -> print-project(rest, ind)
+    | n == "tuple" -> print-tuple(rest, ind)
+    | n == "Cons" -> print-cons(rest, ind)
+    | is-op(n) -> print-op(n, rest, ind)
+    | n == "-" -> print-minus(rest, ind)
+    | else -> print-call(SymNode(n, Span(0, 0, 0, 0)), rest, ind)
 
 ; `(e1, e2, …)`, no ctor-name prefix (unlike every other paren head).
 let print-tuple(rest: List Ast, ind: Int) -> Str =
@@ -424,7 +467,10 @@ let print-project(rest: List Ast, ind: Int) -> Str =
 
 ; Parenthesize a receiver that would otherwise swallow the dot.
 let project-left(obj: Ast, ind: Int) -> Str =
-  if (is-head(obj, "project")) -> print-expr(obj, ind) | if (needs-project-paren(obj)) -> String.concat("(", String.concat(print-expr(obj, ind), ")")) | print-expr(obj, ind)
+  cond
+    | is-head(obj, "project") -> print-expr(obj, ind)
+    | needs-project-paren(obj) -> String.concat("(", String.concat(print-expr(obj, ind), ")"))
+    | else -> print-expr(obj, ind)
 
 ; Operators and layout forms need parentheses before a dot.
 let needs-project-paren(obj: Ast) -> Bool =
@@ -452,12 +498,28 @@ let print-neq(inner: Ast, ind: Int) -> Str =
     | _ -> "!= "
 
 let op-prec(op: Str) -> Int =
-  if (op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "=" || op == "==" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
+  cond
+    | op == "??" -> 0
+    | op == "|>" -> 1
+    | op == "||" -> 2
+    | op == "&&" -> 3
+    | op == "=" || op == "==" || op == "<" || op == ">" || op == "<=" || op == ">=" -> 4
+    | op == "+" || op == "-" -> 5
+    | op == "*" || op == "/" || op == "%" -> 6
+    | else -> -1
 
 let expr-prec(a: Ast) -> Int =
   match (sym-str-of-head(a))
     | Some(n) ->
-      if (n == "?") -> 8 | if (n == "??") -> 0 | if (n == "or") -> 2 | if (n == "and") -> 3 | if (n == "not" && is-neq(a)) -> 4 | if (n == "-" && is-unary-minus(a)) -> 7 | if (n == "Cons") -> 5 | op-prec(n)
+      cond
+        | n == "?" -> 8
+        | n == "??" -> 0
+        | n == "or" -> 2
+        | n == "and" -> 3
+        | n == "not" && is-neq(a) -> 4
+        | n == "-" && is-unary-minus(a) -> 7
+        | n == "Cons" -> 5
+        | else -> op-prec(n)
     | None -> -1
 
 let sym-str-of-head(a: Ast) -> Maybe Str =
@@ -478,7 +540,11 @@ let is-unary-minus(a: Ast) -> Bool =
 let wrap-operand(parent: Int, child: Ast, right: Bool, ind: Int) -> Str {
   let text = print-expr(child, ind)
   let cp = expr-prec(child)
-  if (cp < 0) -> text | if (right && cp <= parent) -> String.concat("(", String.concat(text, ")")) | if (not(right) && cp < parent) -> String.concat("(", String.concat(text, ")")) | text
+  cond
+    | cp < 0 -> text
+    | right && cp <= parent -> String.concat("(", String.concat(text, ")"))
+    | not(right) && cp < parent -> String.concat("(", String.concat(text, ")"))
+    | else -> text
 }
 
 let print-logic(rest: List Ast, surface: Str, prec: Int, ind: Int) -> Str =
@@ -511,14 +577,16 @@ let map-entries(xs: List Ast, ind: Int) -> List Str =
     | h :: t -> print-map-entry(h, ind) :: map-entries(t, ind)
 
 let print-map-entry(e: Ast, ind: Int) -> Str =
-  if (is-head(e, "...")) ->
-    match (e)
-      | ParenNode(_ :: a :: _, _) -> String.concat("...", print-expr(a, ind))
-      | _ -> "..." |
-  if (is-head(e, "=>")) ->
-    match (e)
-      | ParenNode(_ :: k :: v :: _, _) -> String.concat(print-expr(k, ind), String.concat(" => ", print-expr(v, ind)))
-      | _ -> "=>" | print-expr(e, ind)
+  cond
+    | is-head(e, "...") ->
+      match (e)
+        | ParenNode(_ :: a :: _, _) -> String.concat("...", print-expr(a, ind))
+        | _ -> "..."
+    | is-head(e, "=>") ->
+      match (e)
+        | ParenNode(_ :: k :: v :: _, _) -> String.concat(print-expr(k, ind), String.concat(" => ", print-expr(v, ind)))
+        | _ -> "=>"
+    | else -> print-expr(e, ind)
 
 let print-minus(rest: List Ast, ind: Int) -> Str =
   match (rest)
@@ -575,12 +643,14 @@ let print-let-normal(binder: Ast, expr: Ast, ind: Int) -> Str =
   String.concat("let ", String.concat(print-let-binder(binder), String.concat(" =", placed(expr, ind + 2))))
 
 let placed(a: Ast, ind: Int) -> Str =
-  if (is-head(a, "do")) -> String.concat(" ", print-expr(a, ind - 2)) |
-  if (laid-out(a)) -> String.concat("\n", pad(ind), print-expr(a, ind)) |
-  {
-    let text = print-expr(a, ind)
-    if (has-nl(text)) -> String.concat("\n", pad(ind), text) | String.concat(" ", text)
-  }
+  cond
+    | is-head(a, "do") -> String.concat(" ", print-expr(a, ind - 2))
+    | laid-out(a) -> String.concat("\n", pad(ind), print-expr(a, ind))
+    | else ->
+      {
+        let text = print-expr(a, ind)
+        if (has-nl(text)) -> String.concat("\n", pad(ind), text) | String.concat(" ", text)
+      }
 
 let laid-out(a: Ast) -> Bool =
   is-head(a, "if") || is-head(a, "match") || is-head(a, "cond") || is-head(a, "when") || is-head(a, "loop")
@@ -817,7 +887,11 @@ let print-type(a: Ast) -> Str =
     | ParenNode(h :: rest, _) ->
       match (sym-str(h))
         | Some(n) ->
-          if (n == "Fn") -> print-fn-type(rest) | if (n == "product") -> print-type-product(rest) | if (n == "project") -> print-project(rest, 0) | print-type-app(n, rest)
+          cond
+            | n == "Fn" -> print-fn-type(rest)
+            | n == "product" -> print-type-product(rest)
+            | n == "project" -> print-project(rest, 0)
+            | else -> print-type-app(n, rest)
         ; Type application whose constructor is itself a project (`Task.Task Int`).
         | None ->
           match (rest)

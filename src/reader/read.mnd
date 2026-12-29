@@ -86,7 +86,10 @@ let locate-span(start: Int, end: Int, line: Int) -> Span =
     | Some(lx) ->
       match (deref(lx.map))
         | SrcMap(ls, map-line, map-base, _, _, saw) ->
-          if (map-line != 0) -> Span(map-base + (start - ls), map-base + (end - ls), 1, map-line) | if (saw) -> Span(start, start, 0, line) | Span(start, end, 0, line)
+          cond
+            | map-line != 0 -> Span(map-base + (start - ls), map-base + (end - ls), 1, map-line)
+            | saw -> Span(start, start, 0, line)
+            | else -> Span(start, end, 0, line)
 
 let perr-at(start: Int, end: Int, line: Int, message: Str) -> ParseError =
   ParseError(locate-span(start, end, line), message, None)
@@ -128,7 +131,11 @@ let is-keyword(s: Str) -> Bool =
   s == "alias" || s == "cond" || s == "else" || s == "extern" || s == "fn" || s == "if" || s == "import" || s == "let" || s == "loop" || s == "match" || s == "panic" || s == "pub" || s == "record" || s == "recur" || s == "ref" || s == "deref" || s == "return" || s == "defer" || s == "set!" || s == "type" || s == "while" || s == "when"
 
 let kind-of(text: Str) -> Str =
-  if (text == "nan" || text == "inf") -> "float" | if (text == "true" || text == "false") -> "ident" | if (is-keyword(text)) -> "kw" | "ident"
+  cond
+    | text == "nan" || text == "inf" -> "float"
+    | text == "true" || text == "false" -> "ident"
+    | is-keyword(text) -> "kw"
+    | else -> "ident"
 
 let lex-peek(lx: Lex, k: Int) -> Int {
   let i = deref(lx.pos) + k
@@ -154,7 +161,10 @@ let match-text(lx: Lex, s: Str) -> Bool =
   match-text-at(lx, s, 0, String.length(s))
 
 let match-text-at(lx: Lex, s: Str, i: Int, n: Int) -> Bool =
-  if (i >= n) -> true | if (lex-peek(lx, i) != String.byte(i, s)) -> false | match-text-at(lx, s, i + 1, n)
+  cond
+    | i >= n -> true
+    | lex-peek(lx, i) != String.byte(i, s) -> false
+    | else -> match-text-at(lx, s, i + 1, n)
 
 let bump-n(lx: Lex, n: Int) -> Unit =
   if (n <= 0) -> () |
@@ -164,12 +174,15 @@ let bump-n(lx: Lex, n: Int) -> Unit =
   }
 
 let read-directive-int(lx: Lex, acc: Int, any: Bool) -> Int =
-  if (lex-peek(lx, 0) >= 48 && lex-peek(lx, 0) <= 57) ->
-    {
-      let d = lex-peek(lx, 0) - 48
-      lex-bump(lx)
-      read-directive-int(lx, acc * 10 + d, true)
-    } | if (any) -> acc | -1
+  cond
+    | lex-peek(lx, 0) >= 48 && lex-peek(lx, 0) <= 57 ->
+      {
+        let d = lex-peek(lx, 0) - 48
+        lex-bump(lx)
+        read-directive-int(lx, acc * 10 + d, true)
+      }
+    | any -> acc
+    | else -> -1
 
 let skip-directive-spaces(lx: Lex) -> Unit =
   while (lex-peek(lx, 0) == 32) {
@@ -255,17 +268,20 @@ let line-ready-after-indent(lx: Lex) -> Bool {
       lex-bump(lx)
       ()
     }
-  if (lex-peek(lx, 0) == 10) ->
-    {
-      lex-bump(lx)
-      set!(lx.at-start, true)
-      false
-    } |
-  if (lex-peek(lx, 0) == 59) ->
-    {
-      skip-comment(lx)
-      false
-    } | if (lex-peek(lx, 0) == -1) -> false | true
+  cond
+    | lex-peek(lx, 0) == 10 ->
+      {
+        lex-bump(lx)
+        set!(lx.at-start, true)
+        false
+      }
+    | lex-peek(lx, 0) == 59 ->
+      {
+        skip-comment(lx)
+        false
+      }
+    | lex-peek(lx, 0) == -1 -> false
+    | else -> true
 }
 
 let line-ready-start(lx: Lex, failed: Ref (Maybe ParseError)) -> Bool {
@@ -286,58 +302,71 @@ let line-ready(lx: Lex, failed: Ref (Maybe ParseError)) -> Bool =
   if (not(deref(lx.at-start))) -> true | line-ready-start(lx, failed)
 
 let hex-val(b: Int) -> Int =
-  if (b >= 48 && b <= 57) -> b - 48 | if (b >= 97 && b <= 102) -> b - 87 | if (b >= 65 && b <= 70) -> b - 55 | -1
+  cond
+    | b >= 48 && b <= 57 -> b - 48
+    | b >= 97 && b <= 102 -> b - 87
+    | b >= 65 && b <= 70 -> b - 55
+    | else -> -1
 
 ; UTF-8 of one Unicode scalar. The caller has rejected surrogates and values above U+10FFFF.
 let append-utf8!(sb: StringBuffer, cp: Int) -> Unit =
-  if (cp <= 127) -> Buf.append-byte!(sb, cp) |
-  if (cp <= 2047) ->
-    {
-      Buf.append-byte!(sb, 192 + cp / 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-    } |
-  if (cp <= 65535) ->
-    {
-      Buf.append-byte!(sb, 224 + cp / 4096)
-      Buf.append-byte!(sb, 128 + cp / 64 % 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-    } |
-  {
-    Buf.append-byte!(sb, 240 + cp / 262144)
-    Buf.append-byte!(sb, 128 + cp / 4096 % 64)
-    Buf.append-byte!(sb, 128 + cp / 64 % 64)
-    Buf.append-byte!(sb, 128 + cp % 64)
-  }
+  cond
+    | cp <= 127 -> Buf.append-byte!(sb, cp)
+    | cp <= 2047 ->
+      {
+        Buf.append-byte!(sb, 192 + cp / 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
+    | cp <= 65535 ->
+      {
+        Buf.append-byte!(sb, 224 + cp / 4096)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
+    | else ->
+      {
+        Buf.append-byte!(sb, 240 + cp / 262144)
+        Buf.append-byte!(sb, 128 + cp / 4096 % 64)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+      }
 
 let escape-invalid!(lx: Lex, failed: Ref (Maybe ParseError), esc: Int, line: Int) -> Unit =
   set!(failed, Some(perr-at(esc, deref(lx.pos), line, "invalid string escape")))
 
 ; `\u{` hex `}` — 1 to 6 digits. `u` is already consumed. `esc` is the backslash.
 let append-unicode-escape!(lx: Lex, sb: StringBuffer, failed: Ref (Maybe ParseError), esc: Int, start: Int, line: Int) -> Unit {
-  if (lex-peek(lx, 0) == -1) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string"))) |
-  if (lex-peek(lx, 0) != 123) -> escape-invalid!(lx, failed, esc, line) |
-  {
-    lex-bump(lx)
-    let cp = ref(0)
-    let digits = ref(0)
-    while (deref(digits) < 6 && hex-val(lex-peek(lx, 0)) >= 0) {
-      let v = hex-val(lex-peek(lx, 0))
-      lex-bump(lx)
-      set!(cp, deref(cp) * 16 + v)
-      set!(digits, deref(digits) + 1)
-    }
-    let nxt = lex-peek(lx, 0)
-    let n = deref(digits)
-    let cpv = deref(cp)
-    if (nxt == -1) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string"))) |
-    if (n == 0) -> escape-invalid!(lx, failed, esc, line) |
-    if (hex-val(nxt) >= 0) -> escape-invalid!(lx, failed, esc, line) |
-    if (nxt != 125) -> escape-invalid!(lx, failed, esc, line) |
-    {
-      lex-bump(lx)
-      if (cpv > 1114111) -> escape-invalid!(lx, failed, esc, line) | if (cpv >= 55296 && cpv <= 57343) -> escape-invalid!(lx, failed, esc, line) | append-utf8!(sb, cpv)
-    }
-  }
+  cond
+    | lex-peek(lx, 0) == -1 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string")))
+    | lex-peek(lx, 0) != 123 -> escape-invalid!(lx, failed, esc, line)
+    | else ->
+      {
+        lex-bump(lx)
+        let cp = ref(0)
+        let digits = ref(0)
+        while (deref(digits) < 6 && hex-val(lex-peek(lx, 0)) >= 0) {
+          let v = hex-val(lex-peek(lx, 0))
+          lex-bump(lx)
+          set!(cp, deref(cp) * 16 + v)
+          set!(digits, deref(digits) + 1)
+        }
+        let nxt = lex-peek(lx, 0)
+        let n = deref(digits)
+        let cpv = deref(cp)
+        cond
+          | nxt == -1 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string")))
+          | n == 0 -> escape-invalid!(lx, failed, esc, line)
+          | hex-val(nxt) >= 0 -> escape-invalid!(lx, failed, esc, line)
+          | nxt != 125 -> escape-invalid!(lx, failed, esc, line)
+          | else ->
+            {
+              lex-bump(lx)
+              cond
+                | cpv > 1114111 -> escape-invalid!(lx, failed, esc, line)
+                | cpv >= 55296 && cpv <= 57343 -> escape-invalid!(lx, failed, esc, line)
+                | else -> append-utf8!(sb, cpv)
+            }
+      }
 }
 
 ; The backslash is already consumed.
@@ -346,7 +375,14 @@ let append-string-escape!(lx: Lex, sb: StringBuffer, failed: Ref (Maybe ParseErr
   if (lex-peek(lx, 0) == -1) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string"))) |
   {
     let e = lex-bump(lx)
-    if (e == 92) -> Buf.append-byte!(sb, 92) | if (e == 34) -> Buf.append-byte!(sb, 34) | if (e == 110) -> Buf.append-byte!(sb, 10) | if (e == 114) -> Buf.append-byte!(sb, 13) | if (e == 116) -> Buf.append-byte!(sb, 9) | if (e == 117) -> append-unicode-escape!(lx, sb, failed, esc, start, line) | escape-invalid!(lx, failed, esc, line)
+    cond
+      | e == 92 -> Buf.append-byte!(sb, 92)
+      | e == 34 -> Buf.append-byte!(sb, 34)
+      | e == 110 -> Buf.append-byte!(sb, 10)
+      | e == 114 -> Buf.append-byte!(sb, 13)
+      | e == 116 -> Buf.append-byte!(sb, 9)
+      | e == 117 -> append-unicode-escape!(lx, sb, failed, esc, start, line)
+      | else -> escape-invalid!(lx, failed, esc, line)
   }
 }
 
@@ -356,13 +392,24 @@ let scan-string(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), s
   let closed = ref(false)
   while (deref(lx.pos) < lx.n && not(deref(closed)) && is-none(deref(failed))) {
     let c = lex-bump(lx)
-    if (c == 34) -> set!(closed, true) | if (c == 92) -> append-string-escape!(lx, sb, failed, start, line) | Buf.append-byte!(sb, c)
+    cond
+      | c == 34 -> set!(closed, true)
+      | c == 92 -> append-string-escape!(lx, sb, failed, start, line)
+      | else -> Buf.append-byte!(sb, c)
   }
-  if (is-none(deref(failed)) && not(deref(closed))) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string"))) | if (deref(closed)) -> push-tok(toks, make-tok("str", Buf.take-str!(sb), start, deref(lx.pos), col, ind, bol, line))
+  cond
+    | is-none(deref(failed)) && not(deref(closed)) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated string")))
+    | deref(closed) -> push-tok(toks, make-tok("str", Buf.take-str!(sb), start, deref(lx.pos), col, ind, bol, line))
+    | else -> ()
 }
 
 let utf8-width(b: Int) -> Int =
-  if (b >= 0 && b < 128) -> 1 | if (b >= 192 && b <= 223) -> 2 | if (b >= 224 && b <= 239) -> 3 | if (b >= 240 && b <= 247) -> 4 | 0
+  cond
+    | b >= 0 && b < 128 -> 1
+    | b >= 192 && b <= 223 -> 2
+    | b >= 224 && b <= 239 -> 3
+    | b >= 240 && b <= 247 -> 4
+    | else -> 0
 
 let is-cont-byte(b: Int) -> Bool =
   b >= 128 && b < 192
@@ -372,11 +419,21 @@ let peek-cp-at(lx: Lex, off: Int) -> Int {
   let b1 = lex-peek(lx, off + 1)
   let b2 = lex-peek(lx, off + 2)
   let b3 = lex-peek(lx, off + 3)
-  if (b0 < 128) -> b0 | if (b0 >= 192 && b0 <= 223 && is-cont-byte(b1)) -> (b0 - 192) * 64 + (b1 - 128) | if (b0 >= 224 && b0 <= 239 && is-cont-byte(b1) && is-cont-byte(b2)) -> (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128) | if (b0 >= 240 && b0 <= 247 && is-cont-byte(b1) && is-cont-byte(b2) && is-cont-byte(b3)) -> (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128) | -1
+  cond
+    | b0 < 128 -> b0
+    | b0 >= 192 && b0 <= 223 && is-cont-byte(b1) -> (b0 - 192) * 64 + (b1 - 128)
+    | b0 >= 224 && b0 <= 239 && is-cont-byte(b1) && is-cont-byte(b2) -> (b0 - 224) * 4096 + (b1 - 128) * 64 + (b2 - 128)
+    | b0 >= 240 && b0 <= 247 && is-cont-byte(b1) && is-cont-byte(b2) && is-cont-byte(b3) -> (b0 - 240) * 262144 + (b1 - 128) * 4096 + (b2 - 128) * 64 + (b3 - 128)
+    | else -> -1
 }
 
 let scalar-fits(cp: Int, w: Int) -> Bool =
-  cp >= 0 && cp <= 1114111 && not(cp >= 55296 && cp <= 57343) && if (w == 1) -> true | if (w == 2) -> cp >= 128 | if (w == 3) -> cp >= 2048 | if (w == 4) -> cp >= 65536 | false
+  cp >= 0 && cp <= 1114111 && not(cp >= 55296 && cp <= 57343) && cond
+    | w == 1 -> true
+    | w == 2 -> cp >= 128
+    | w == 3 -> cp >= 2048
+    | w == 4 -> cp >= 65536
+    | else -> false
 
 ; Width of one scalar at `off` that is closed by `'`, otherwise 0.
 let closed-char-width(lx: Lex, off: Int) -> Int {
@@ -404,39 +461,50 @@ let scan-char-hex(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError),
   }
   let cpv = deref(cp)
   let n = deref(digits)
-  if (lex-peek(lx, 0) == -1) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal"))) |
-  if (n == 0 || lex-peek(lx, 0) != 125 || cpv > 1114111 || cpv >= 55296 && cpv <= 57343) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "invalid character escape"))) |
-  {
-    lex-bump(lx)
-    if (lex-peek(lx, 0) != 39) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal"))) |
-    {
-      lex-bump(lx)
-      push-char!(lx, toks, cpv, start, col, ind, bol, line)
-    }
-  }
+  cond
+    | lex-peek(lx, 0) == -1 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal")))
+    | n == 0 || lex-peek(lx, 0) != 125 || cpv > 1114111 || cpv >= 55296 && cpv <= 57343 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "invalid character escape")))
+    | else ->
+      {
+        lex-bump(lx)
+        if (lex-peek(lx, 0) != 39) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal"))) |
+        {
+          lex-bump(lx)
+          push-char!(lx, toks, cpv, start, col, ind, bol, line)
+        }
+      }
 }
 
 ; The opening `'` is already consumed. The next byte is `\`.
 let scan-char-escape(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), start: Int, col: Int, ind: Int, bol: Bool, line: Int) -> Unit {
   lex-bump(lx)
   let e = lex-peek(lx, 0)
-  if (e < 0) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal"))) |
-  if (e == 117 && lex-peek(lx, 1) == 123) ->
-    {
-      lex-bump(lx)
-      scan-char-hex(lx, toks, failed, start, col, ind, bol, line)
-    } |
-  {
-    lex-bump(lx)
-    let cp =
-      if (e == 110) -> 10 | if (e == 114) -> 13 | if (e == 116) -> 9 | if (e == 39 || e == 92) -> e | -1
-    if (cp < 0) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "invalid character escape"))) |
-    if (lex-peek(lx, 0) != 39) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal"))) |
-    {
-      lex-bump(lx)
-      push-char!(lx, toks, cp, start, col, ind, bol, line)
-    }
-  }
+  cond
+    | e < 0 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal")))
+    | e == 117 && lex-peek(lx, 1) == 123 ->
+      {
+        lex-bump(lx)
+        scan-char-hex(lx, toks, failed, start, col, ind, bol, line)
+      }
+    | else ->
+      {
+        lex-bump(lx)
+        let cp =
+          cond
+            | e == 110 -> 10
+            | e == 114 -> 13
+            | e == 116 -> 9
+            | e == 39 || e == 92 -> e
+            | else -> -1
+        cond
+          | cp < 0 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "invalid character escape")))
+          | lex-peek(lx, 0) != 39 -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "unterminated character literal")))
+          | else ->
+            {
+              lex-bump(lx)
+              push-char!(lx, toks, cp, start, col, ind, bol, line)
+            }
+      }
 }
 
 let scan-symbol(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), start: Int, col: Int, ind: Int, bol: Bool, line: Int) -> Unit {
@@ -456,26 +524,32 @@ let scan-symbol(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), s
 ; `'` plus one scalar or one escape, closed by `'`, is a Char (`'A'`, `'\n'`,
 ; `'\u{1F600}'`). Anything else stays a symbol (`'red`).
 let scan-quote(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), start: Int, col: Int, ind: Int, bol: Bool, line: Int) -> Unit {
-  if (lex-peek(lx, 1) == 92) ->
-    {
-      lex-bump(lx)
-      scan-char-escape(lx, toks, failed, start, col, ind, bol, line)
-    } |
-  if (closed-char-width(lx, 1) > 0) ->
-    {
-      lex-bump(lx)
-      let cp = peek-cp-at(lx, 0)
-      bump-n(lx, closed-char-width(lx, 0))
-      lex-bump(lx)
-      push-char!(lx, toks, cp, start, col, ind, bol, line)
-    } | if (lex-peek(lx, 1) == 39) -> set!(failed, Some(perr-at(start, start + 2, line, "empty character literal"))) | scan-symbol(lx, toks, failed, start, col, ind, bol, line)
+  cond
+    | lex-peek(lx, 1) == 92 ->
+      {
+        lex-bump(lx)
+        scan-char-escape(lx, toks, failed, start, col, ind, bol, line)
+      }
+    | closed-char-width(lx, 1) > 0 ->
+      {
+        lex-bump(lx)
+        let cp = peek-cp-at(lx, 0)
+        bump-n(lx, closed-char-width(lx, 0))
+        lex-bump(lx)
+        push-char!(lx, toks, cp, start, col, ind, bol, line)
+      }
+    | lex-peek(lx, 1) == 39 -> set!(failed, Some(perr-at(start, start + 2, line, "empty character literal")))
+    | else -> scan-symbol(lx, toks, failed, start, col, ind, bol, line)
 }
 
 let has-bang(s: Str) -> Bool =
   has-bang-from(s, 0, String.length(s))
 
 let has-bang-from(s: Str, i: Int, n: Int) -> Bool =
-  if (i >= n) -> false | if (String.byte(i, s) == 33) -> true | has-bang-from(s, i + 1, n)
+  cond
+    | i >= n -> false
+    | String.byte(i, s) == 33 -> true
+    | else -> has-bang-from(s, i + 1, n)
 
 let scan-number(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), start: Int, col: Int, ind: Int, bol: Bool, line: Int) -> Unit {
   let b0 = lex-peek(lx, 0)
@@ -490,29 +564,31 @@ let scan-number(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError), s
   let go = ref(true)
   while (deref(go) && deref(lx.pos) < lx.n && is-none(deref(failed))) {
     let c = lex-peek(lx, 0)
-    if (is-digit(c)) ->
-      {
-        set!(saw-digit, true)
-        lex-bump(lx)
-        ()
-      } |
-    if (c == 46 && not(deref(saw-dot)) && not(deref(saw-exp)) && lex-peek(lx, 1) != 46) ->
-      {
-        set!(saw-dot, true)
-        lex-bump(lx)
-        ()
-      } |
-    if ((c == 101 || c == 69) && not(deref(saw-exp)) && deref(saw-digit)) ->
-      {
-        set!(saw-exp, true)
-        lex-bump(lx)
-        if (lex-peek(lx, 0) == 45 || lex-peek(lx, 0) == 43) ->
-          {
-            lex-bump(lx)
-            ()
-          }
-        if (not(is-digit(lex-peek(lx, 0)))) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "malformed float exponent")))
-      } | set!(go, false)
+    cond
+      | is-digit(c) ->
+        {
+          set!(saw-digit, true)
+          lex-bump(lx)
+          ()
+        }
+      | c == 46 && not(deref(saw-dot)) && not(deref(saw-exp)) && lex-peek(lx, 1) != 46 ->
+        {
+          set!(saw-dot, true)
+          lex-bump(lx)
+          ()
+        }
+      | (c == 101 || c == 69) && not(deref(saw-exp)) && deref(saw-digit) ->
+        {
+          set!(saw-exp, true)
+          lex-bump(lx)
+          if (lex-peek(lx, 0) == 45 || lex-peek(lx, 0) == 43) ->
+            {
+              lex-bump(lx)
+              ()
+            }
+          if (not(is-digit(lex-peek(lx, 0)))) -> set!(failed, Some(perr-at(start, deref(lx.pos), line, "malformed float exponent")))
+        }
+      | else -> set!(go, false)
   }
   if (is-none(deref(failed))) ->
     {
@@ -529,7 +605,29 @@ let match-op(lx: Lex) -> Str {
   let n = lx.n
   let b0 = lex-peek(lx, 0)
   let b1 = lex-peek(lx, 1)
-  if (b0 == 61 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "==" | if (b0 == 33 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "!=" | if (b0 == 60 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> "<=" | if (b0 == 62 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n))) -> ">=" | if (b0 == 38 && b1 == 38 && after-ws(byte-or-end(s, i + 2, n))) -> "&&" | if (b0 == 124 && b1 == 124 && after-ws(byte-or-end(s, i + 2, n))) -> "||" | if (b0 == 124 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "|>" | if (b0 == 45 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "->" | if (b0 == 61 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n))) -> "=>" | if (b0 == 58 && b1 == 58 && after-ws(byte-or-end(s, i + 2, n))) -> "::" | if (b0 == 63 && b1 == 63 && after-ws(byte-or-end(s, i + 2, n))) -> "??" | if (b0 == 63 && after-ques(b1)) -> "?" | if (b0 == 43 && after-ws(b1)) -> "+" | if (b0 == 45 && after-ws(b1)) -> "-" | if (b0 == 42 && after-ws(b1)) -> "*" | if (b0 == 47 && after-ws(b1)) -> "/" | if (b0 == 37 && after-ws(b1)) -> "%" | if (b0 == 60 && after-ws(b1)) -> "<" | if (b0 == 62 && after-ws(b1)) -> ">" | if (b0 == 61 && after-ws(b1)) -> "=" | if (b0 == 124 && after-ws(b1)) -> "|" | ""
+  cond
+    | b0 == 61 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n)) -> "=="
+    | b0 == 33 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n)) -> "!="
+    | b0 == 60 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n)) -> "<="
+    | b0 == 62 && b1 == 61 && after-ws(byte-or-end(s, i + 2, n)) -> ">="
+    | b0 == 38 && b1 == 38 && after-ws(byte-or-end(s, i + 2, n)) -> "&&"
+    | b0 == 124 && b1 == 124 && after-ws(byte-or-end(s, i + 2, n)) -> "||"
+    | b0 == 124 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n)) -> "|>"
+    | b0 == 45 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n)) -> "->"
+    | b0 == 61 && b1 == 62 && after-ws(byte-or-end(s, i + 2, n)) -> "=>"
+    | b0 == 58 && b1 == 58 && after-ws(byte-or-end(s, i + 2, n)) -> "::"
+    | b0 == 63 && b1 == 63 && after-ws(byte-or-end(s, i + 2, n)) -> "??"
+    | b0 == 63 && after-ques(b1) -> "?"
+    | b0 == 43 && after-ws(b1) -> "+"
+    | b0 == 45 && after-ws(b1) -> "-"
+    | b0 == 42 && after-ws(b1) -> "*"
+    | b0 == 47 && after-ws(b1) -> "/"
+    | b0 == 37 && after-ws(b1) -> "%"
+    | b0 == 60 && after-ws(b1) -> "<"
+    | b0 == 62 && after-ws(b1) -> ">"
+    | b0 == 61 && after-ws(b1) -> "="
+    | b0 == 124 && after-ws(b1) -> "|"
+    | else -> ""
 }
 
 let byte-or-end(s: Str, i: Int, n: Int) -> Int =
@@ -581,55 +679,61 @@ let scan-real(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError)) -> 
   let b = lex-peek(lx, 0)
   set!(lx.bol, false)
   let prev = prev-byte(lx)
-  if (b == 34) -> scan-string(lx, toks, failed, start, col, ind, bol, line) |
-  if (b == 39) -> scan-quote(lx, toks, failed, start, col, ind, bol, line) |
-  if (b == 46 && lex-peek(lx, 1) == 46 && lex-peek(lx, 2) == 46) ->
-    {
-      lex-bump(lx)
-      lex-bump(lx)
-      lex-bump(lx)
-      push-tok(toks, make-tok("ident", "...", start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (b == 46) ->
-    {
-      lex-bump(lx)
-      push-tok(toks, make-tok("punct", ".", start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (is-punct(b)) ->
-    {
-      lex-bump(lx)
-      push-tok(toks, make-tok("punct", chr(b), start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (b == 58 && lex-peek(lx, 1) != 58) ->
-    {
-      lex-bump(lx)
-      push-tok(toks, make-tok("punct", ":", start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (not(prev-ident(prev)) && b == 45 && lex-peek(lx, 1) == 105 && lex-peek(lx, 2) == 110 && lex-peek(lx, 3) == 102 && not(is-ident-cont(lex-peek(lx, 4)))) ->
-    {
-      ; LANG-02: `-inf` is one float literal.
-      lex-bump(lx)
-      lex-bump(lx)
-      lex-bump(lx)
-      lex-bump(lx)
-      push-tok(toks, make-tok("float", "-inf", start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (not(prev-ident(prev)) && b == 45 && (is-letter(lex-peek(lx, 1)) || lex-peek(lx, 1) == 40) && not(is-digit(lex-peek(lx, 1)))) ->
-    {
-      lex-bump(lx)
-      push-tok(toks, make-tok("op", "u-", start, deref(lx.pos), col, ind, bol, line))
-    } |
-  if (is-digit(b) || (b == 45 || b == 43) && is-digit(lex-peek(lx, 1)) && not(prev-ident(prev))) -> scan-number(lx, toks, failed, start, col, ind, bol, line) |
-  if (prev-ws(prev) && match-op(lx) != "") ->
-    {
-      let op = match-op(lx)
-      let k = ref(0)
-      while (deref(k) < op-len(op)) {
+  cond
+    | b == 34 -> scan-string(lx, toks, failed, start, col, ind, bol, line)
+    | b == 39 -> scan-quote(lx, toks, failed, start, col, ind, bol, line)
+    | b == 46 && lex-peek(lx, 1) == 46 && lex-peek(lx, 2) == 46 ->
+      {
         lex-bump(lx)
-        set!(k, deref(k) + 1)
+        lex-bump(lx)
+        lex-bump(lx)
+        push-tok(toks, make-tok("ident", "...", start, deref(lx.pos), col, ind, bol, line))
       }
-      push-tok(toks, make-tok("op", op, start, deref(lx.pos), col, ind, bol, line))
-    } | if (is-letter(b) || b == 95) -> scan-ident(lx, toks, failed, start, col, ind, bol, line) | if (b == 63) -> set!(failed, Some(perr-at(start, start + 1, line, "operator ? requires whitespace on both sides"))) | if (b == 61 && lex-peek(lx, 1) == 62) -> set!(failed, Some(perr-at(start, start + 2, line, "operator => requires whitespace on both sides"))) | if ((b == 61 || b == 33) && lex-peek(lx, 1) == 61) -> set!(failed, Some(glued-eq-err(lx, toks, start, line, b))) | set!(failed, Some(perr-at(start, start + 1, line, "unexpected character")))
+    | b == 46 ->
+      {
+        lex-bump(lx)
+        push-tok(toks, make-tok("punct", ".", start, deref(lx.pos), col, ind, bol, line))
+      }
+    | is-punct(b) ->
+      {
+        lex-bump(lx)
+        push-tok(toks, make-tok("punct", chr(b), start, deref(lx.pos), col, ind, bol, line))
+      }
+    | b == 58 && lex-peek(lx, 1) != 58 ->
+      {
+        lex-bump(lx)
+        push-tok(toks, make-tok("punct", ":", start, deref(lx.pos), col, ind, bol, line))
+      }
+    | not(prev-ident(prev)) && b == 45 && lex-peek(lx, 1) == 105 && lex-peek(lx, 2) == 110 && lex-peek(lx, 3) == 102 && not(is-ident-cont(lex-peek(lx, 4))) ->
+      {
+        ; LANG-02: `-inf` is one float literal.
+        lex-bump(lx)
+        lex-bump(lx)
+        lex-bump(lx)
+        lex-bump(lx)
+        push-tok(toks, make-tok("float", "-inf", start, deref(lx.pos), col, ind, bol, line))
+      }
+    | not(prev-ident(prev)) && b == 45 && (is-letter(lex-peek(lx, 1)) || lex-peek(lx, 1) == 40) && not(is-digit(lex-peek(lx, 1))) ->
+      {
+        lex-bump(lx)
+        push-tok(toks, make-tok("op", "u-", start, deref(lx.pos), col, ind, bol, line))
+      }
+    | is-digit(b) || (b == 45 || b == 43) && is-digit(lex-peek(lx, 1)) && not(prev-ident(prev)) -> scan-number(lx, toks, failed, start, col, ind, bol, line)
+    | prev-ws(prev) && match-op(lx) != "" ->
+      {
+        let op = match-op(lx)
+        let k = ref(0)
+        while (deref(k) < op-len(op)) {
+          lex-bump(lx)
+          set!(k, deref(k) + 1)
+        }
+        push-tok(toks, make-tok("op", op, start, deref(lx.pos), col, ind, bol, line))
+      }
+    | is-letter(b) || b == 95 -> scan-ident(lx, toks, failed, start, col, ind, bol, line)
+    | b == 63 -> set!(failed, Some(perr-at(start, start + 1, line, "operator ? requires whitespace on both sides")))
+    | b == 61 && lex-peek(lx, 1) == 62 -> set!(failed, Some(perr-at(start, start + 2, line, "operator => requires whitespace on both sides")))
+    | (b == 61 || b == 33) && lex-peek(lx, 1) == 61 -> set!(failed, Some(glued-eq-err(lx, toks, start, line, b)))
+    | else -> set!(failed, Some(perr-at(start, start + 1, line, "unexpected character")))
 }
 
 let tok-atom-text(t: Tok) -> Maybe Str =
@@ -641,13 +745,23 @@ let last-atom-text(toks: List Tok) -> Maybe Str =
     | t :: _ -> tok-atom-text(t)
 
 let peek-simple-atom-from(src: Str, at: Int, n: Int) -> Maybe Str =
-  if (at >= n) -> None | if (is-letter(String.byte(at, src)) || String.byte(at, src) == 95) -> Some(String.slice(at, peek-ident-end(src, at + 1, n) - at, src)) | if (is-digit(String.byte(at, src))) -> Some(String.slice(at, peek-digits-end(src, at + 1, n) - at, src)) | None
+  cond
+    | at >= n -> None
+    | is-letter(String.byte(at, src)) || String.byte(at, src) == 95 -> Some(String.slice(at, peek-ident-end(src, at + 1, n) - at, src))
+    | is-digit(String.byte(at, src)) -> Some(String.slice(at, peek-digits-end(src, at + 1, n) - at, src))
+    | else -> None
 
 let peek-ident-end(src: Str, i: Int, n: Int) -> Int =
-  if (i >= n) -> i | if (is-letter(String.byte(i, src)) || is-digit(String.byte(i, src)) || String.byte(i, src) == 95) -> peek-ident-end(src, i + 1, n) | i
+  cond
+    | i >= n -> i
+    | is-letter(String.byte(i, src)) || is-digit(String.byte(i, src)) || String.byte(i, src) == 95 -> peek-ident-end(src, i + 1, n)
+    | else -> i
 
 let peek-digits-end(src: Str, i: Int, n: Int) -> Int =
-  if (i >= n) -> i | if (is-digit(String.byte(i, src))) -> peek-digits-end(src, i + 1, n) | i
+  cond
+    | i >= n -> i
+    | is-digit(String.byte(i, src)) -> peek-digits-end(src, i + 1, n)
+    | else -> i
 
 let glued-eq-err(lx: Lex, toks: Ref (List Tok), start: Int, line: Int, b: Int) -> ParseError {
   let op =
@@ -673,16 +787,19 @@ let chr(b: Int) -> Str {
 
 let scan-one(lx: Lex, toks: Ref (List Tok), failed: Ref (Maybe ParseError)) -> Unit {
   let b = lex-peek(lx, 0)
-  if (b == 32 || b == 9 || b == 13) ->
-    {
-      lex-bump(lx)
-      set!(lx.bol, false)
-    } |
-  if (b == 10) ->
-    {
-      lex-bump(lx)
-      set!(lx.at-start, true)
-    } | if (b == 59) -> skip-comment(lx) | scan-real(lx, toks, failed)
+  cond
+    | b == 32 || b == 9 || b == 13 ->
+      {
+        lex-bump(lx)
+        set!(lx.bol, false)
+      }
+    | b == 10 ->
+      {
+        lex-bump(lx)
+        set!(lx.at-start, true)
+      }
+    | b == 59 -> skip-comment(lx)
+    | else -> scan-real(lx, toks, failed)
 }
 
 let lex-all(src: Str) -> Result (List Tok) ParseError {
@@ -730,13 +847,15 @@ let is-op-text(text: Str) -> Bool =
 
 let eat(ps: Ps, text: Str) -> Maybe Tok {
   let t = peek(ps)
-  if (t.text != text) -> None |
-  if (is-delim-text(text) && t.kind != "punct") -> None |
-  if (is-op-text(text) && t.kind != "op") -> None |
-  {
-    advance(ps)
-    Some(t)
-  }
+  cond
+    | t.text != text -> None
+    | is-delim-text(text) && t.kind != "punct" -> None
+    | is-op-text(text) && t.kind != "op" -> None
+    | else ->
+      {
+        advance(ps)
+        Some(t)
+      }
 }
 
 let delim(ps: Ps, text: Str) -> Bool {
@@ -745,13 +864,25 @@ let delim(ps: Ps, text: Str) -> Bool {
 }
 
 let prec-of(op: Str) -> Int =
-  if (op == "??") -> 0 | if (op == "|>") -> 1 | if (op == "||") -> 2 | if (op == "&&") -> 3 | if (op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=") -> 4 | if (op == "+" || op == "-" || op == "::") -> 5 | if (op == "*" || op == "/" || op == "%") -> 6 | -1
+  cond
+    | op == "??" -> 0
+    | op == "|>" -> 1
+    | op == "||" -> 2
+    | op == "&&" -> 3
+    | op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">=" -> 4
+    | op == "+" || op == "-" || op == "::" -> 5
+    | op == "*" || op == "/" || op == "%" -> 6
+    | else -> -1
 
 let is-cmp(op: Str) -> Bool =
   op == "==" || op == "!=" || op == "<" || op == ">" || op == "<=" || op == ">="
 
 let core-op(op: Str) -> Str =
-  if (op == "&&") -> "and" | if (op == "||") -> "or" | if (op == "::") -> "Cons" | op
+  cond
+    | op == "&&" -> "and"
+    | op == "||" -> "or"
+    | op == "::" -> "Cons"
+    | else -> op
 
 let sym-at(name: Str, sp: Span) -> Ast =
   SymNode(name, sp)
@@ -763,7 +894,10 @@ let bracket-at(elems: List Ast, sp: Span) -> Ast =
   BracketNode(elems, sp)
 
 let cmp-pair(op: Str, a: Ast, b: Ast, sp: Span) -> Ast =
-  if (op == "==") -> paren-at([sym-at("=", sp), a, b], sp) | if (op == "!=") -> paren-at([sym-at("not", sp), paren-at([sym-at("=", sp), a, b], sp)], sp) | paren-at([sym-at(op, sp), a, b], sp)
+  cond
+    | op == "==" -> paren-at([sym-at("=", sp), a, b], sp)
+    | op == "!=" -> paren-at([sym-at("not", sp), paren-at([sym-at("=", sp), a, b], sp)], sp)
+    | else -> paren-at([sym-at(op, sp), a, b], sp)
 
 let cmp-pairs(op: Str, prev: Ast, rest: List Ast, sp: Span) -> List Ast =
   match (rest)
@@ -780,10 +914,12 @@ let int-value(text: Str) -> Int =
   int-value-from(text, 0, String.length(text), false, 0)
 
 let int-value-from(text: Str, i: Int, n: Int, neg: Bool, acc: Int) -> Int =
-  if (i == 0 && n > 0 && String.byte(0, text) == 43) -> int-value-from(text, 1, n, false, 0) |
-  if (i == 0 && n > 0 && String.byte(0, text) == 45) -> int-value-from(text, 1, n, true, 0) |
-  if (i >= n) ->
-    if (neg) -> -acc | acc | int-value-from(text, i + 1, n, neg, acc * 10 + (String.byte(i, text) - 48))
+  cond
+    | i == 0 && n > 0 && String.byte(0, text) == 43 -> int-value-from(text, 1, n, false, 0)
+    | i == 0 && n > 0 && String.byte(0, text) == 45 -> int-value-from(text, 1, n, true, 0)
+    | i >= n ->
+      if (neg) -> -acc | acc
+    | else -> int-value-from(text, i + 1, n, neg, acc * 10 + (String.byte(i, text) - 48))
 
 let str-node(t: Tok) -> Ast =
   StrNode(t.text, tok-span(t))
@@ -805,25 +941,27 @@ let parse-prec(ps: Ps, min: Int, stop: Str, stopping: Bool) -> Result Ast ParseE
 
 let parse-prec-rest(ps: Ps, min: Int, stop: Str, stopping: Bool, left: Ast) -> Result Ast ParseError {
   let op = peek(ps)
-  if (stopping && op.text == stop) -> Ok(left) |
-  if (op.kind != "op" || op.text == "->" || op.text == "u-" || op.text == "|") -> Ok(left) |
-  if (prec-of(op.text) < 0 || prec-of(op.text) < min) -> Ok(left) |
-  if (is-cmp(op.text)) ->
-    match (parse-cmp-chain(ps, left, op.text))
-      | Err(e) -> Err(e)
-      | Ok(chained) -> parse-prec-rest(ps, min, stop, stopping, chained) |
-  if (op.text == "&&" || op.text == "||") ->
-    match (parse-logic-chain(ps, left, op.text))
-      | Err(e) -> Err(e)
-      | Ok(chained) -> parse-prec-rest(ps, min, stop, stopping, chained) |
-  {
-    advance(ps)
-    let right-min =
-      if (op.text == "::" || op.text == "??") -> prec-of(op.text) | prec-of(op.text) + 1
-    match (parse-prec(ps, right-min, stop, stopping))
-      | Err(e) -> Err(e)
-      | Ok(right) -> parse-prec-rest(ps, min, stop, stopping, paren-at([sym-at(core-op(op.text), tok-span(op)), left, right], span-join(ast-span(left), ast-span(right))))
-  }
+  cond
+    | stopping && op.text == stop -> Ok(left)
+    | op.kind != "op" || op.text == "->" || op.text == "u-" || op.text == "|" -> Ok(left)
+    | prec-of(op.text) < 0 || prec-of(op.text) < min -> Ok(left)
+    | is-cmp(op.text) ->
+      match (parse-cmp-chain(ps, left, op.text))
+        | Err(e) -> Err(e)
+        | Ok(chained) -> parse-prec-rest(ps, min, stop, stopping, chained)
+    | op.text == "&&" || op.text == "||" ->
+      match (parse-logic-chain(ps, left, op.text))
+        | Err(e) -> Err(e)
+        | Ok(chained) -> parse-prec-rest(ps, min, stop, stopping, chained)
+    | else ->
+      {
+        advance(ps)
+        let right-min =
+          if (op.text == "::" || op.text == "??") -> prec-of(op.text) | prec-of(op.text) + 1
+        match (parse-prec(ps, right-min, stop, stopping))
+          | Err(e) -> Err(e)
+          | Ok(right) -> parse-prec-rest(ps, min, stop, stopping, paren-at([sym-at(core-op(op.text), tok-span(op)), left, right], span-join(ast-span(left), ast-span(right))))
+      }
 }
 
 let parse-logic-chain(ps: Ps, first: Ast, op: Str) -> Result Ast ParseError {
@@ -873,15 +1011,17 @@ let append-ast(xs: List Ast, x: Ast) -> List Ast =
     | h :: t -> h :: append-ast(t, x)
 
 let parse-unary(ps: Ps, stop: Str, stopping: Bool) -> Result Ast ParseError =
-  if (stopping && peek(ps).text == stop) -> perr(peek(ps), "expected an expression") |
-  if (peek(ps).kind == "op" && peek(ps).text == "u-") ->
-    {
-      let op = peek(ps)
-      advance(ps)
-      match (parse-unary(ps, stop, stopping))
-        | Err(e) -> Err(e)
-        | Ok(e) -> Ok(paren-at([sym-at("-", tok-span(op)), e], span-join(tok-span(op), ast-span(e))))
-    } | parse-post(ps)
+  cond
+    | stopping && peek(ps).text == stop -> perr(peek(ps), "expected an expression")
+    | peek(ps).kind == "op" && peek(ps).text == "u-" ->
+      {
+        let op = peek(ps)
+        advance(ps)
+        match (parse-unary(ps, stop, stopping))
+          | Err(e) -> Err(e)
+          | Ok(e) -> Ok(paren-at([sym-at("-", tok-span(op)), e], span-join(tok-span(op), ast-span(e))))
+      }
+    | else -> parse-post(ps)
 
 let parse-post(ps: Ps) -> Result Ast ParseError =
   match (parse-atom(ps))
@@ -889,20 +1029,22 @@ let parse-post(ps: Ps) -> Result Ast ParseError =
     | Ok(left) -> parse-calls(ps, left)
 
 let parse-calls(ps: Ps, left: Ast) -> Result Ast ParseError =
-  if (peek(ps).kind == "op" && peek(ps).text == "?") ->
-    {
-      let q = peek(ps)
-      advance(ps)
-      parse-calls(ps, paren-at([sym-at("?", tok-span(q)), left], span-join(ast-span(left), tok-span(q))))
-    } |
-  if (delim(ps, "(") && not(peek(ps).bol)) ->
-    match (parse-call-args(ps, left))
-      | Err(e) -> Err(e)
-      | Ok(call) -> parse-calls(ps, call) |
-  if (peek(ps).kind == "punct" && peek(ps).text == "." && not(peek(ps).bol)) ->
-    match (parse-project(ps, left))
-      | Err(e) -> Err(e)
-      | Ok(projected) -> parse-calls(ps, projected) | Ok(left)
+  cond
+    | peek(ps).kind == "op" && peek(ps).text == "?" ->
+      {
+        let q = peek(ps)
+        advance(ps)
+        parse-calls(ps, paren-at([sym-at("?", tok-span(q)), left], span-join(ast-span(left), tok-span(q))))
+      }
+    | delim(ps, "(") && not(peek(ps).bol) ->
+      match (parse-call-args(ps, left))
+        | Err(e) -> Err(e)
+        | Ok(call) -> parse-calls(ps, call)
+    | peek(ps).kind == "punct" && peek(ps).text == "." && not(peek(ps).bol) ->
+      match (parse-project(ps, left))
+        | Err(e) -> Err(e)
+        | Ok(projected) -> parse-calls(ps, projected)
+    | else -> Ok(left)
 
 ; `expr.field` is a projection, not a method call; `expr.N` (1-based) is a
 ; tuple projection.
@@ -910,7 +1052,10 @@ let parse-project(ps: Ps, target: Ast) -> Result Ast ParseError {
   let dot = peek(ps)
   advance(ps)
   let field = peek(ps)
-  if (is-name-tok(field)) -> parse-project-field(ps, target, dot, field) | if (field.kind == "int") -> parse-project-index(ps, target, dot, field) | perr(field, "expected a field name or tuple index")
+  cond
+    | is-name-tok(field) -> parse-project-field(ps, target, dot, field)
+    | field.kind == "int" -> parse-project-index(ps, target, dot, field)
+    | else -> perr(field, "expected a field name or tuple index")
 }
 
 ; The name after the dot is the field or the export.
@@ -972,47 +1117,52 @@ let parse-float-tok(ps: Ps, t: Tok) -> Result Ast ParseError {
 
 let parse-atom(ps: Ps) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.kind == "kw" && t.text == "if") -> parse-if(ps) |
-  if (t.kind == "kw" && t.text == "cond") -> parse-cond(ps) |
-  if (t.kind == "kw" && t.text == "match") -> parse-match(ps) |
-  if (t.kind == "kw" && t.text == "loop") -> parse-loop(ps) |
-  if (t.kind == "kw" && t.text == "while") -> parse-while(ps) |
-  if (t.kind == "kw" && t.text == "fn") -> parse-fn(ps) |
-  if (t.kind == "punct" && t.text == "{") -> parse-block(ps) |
-  if (t.kind == "punct" && t.text == "[") -> parse-list(ps) |
-  if (t.kind == "punct" && t.text == "(") -> parse-group(ps) |
-  if (t.kind == "int") ->
-    {
-      advance(ps)
-      Ok(IntNode(int-value(t.text), tok-span(t)))
-    } |
-  if (t.kind == "float") -> parse-float-tok(ps, t) |
-  if (t.kind == "str") ->
-    {
-      advance(ps)
-      Ok(str-node(t))
-    } |
-  if (t.kind == "sym") ->
-    {
-      advance(ps)
-      Ok(paren-at([sym-at("quote", tok-span(t)), sym-at(t.text, tok-span(t))], tok-span(t)))
-    } |
-  if (t.kind == "char") ->
-    {
-      advance(ps)
-      Ok(paren-at([sym-at("char", tok-span(t)), IntNode(int-value(t.text), tok-span(t))], tok-span(t)))
-    } |
-  if (t.kind == "ident") ->
-    {
-      advance(ps)
-      if (t.text == "true") -> Ok(BoolNode(true, tok-span(t))) | if (t.text == "false") -> Ok(BoolNode(false, tok-span(t))) | Ok(sym-at(t.text, tok-span(t)))
-    } |
-  if (t.kind == "op" && t.text == "=>") -> perr(t, "=> is only valid in a map") |
-  if (t.text == "panic" || t.text == "ref" || t.text == "deref" || t.text == "set!" || t.text == "recur") ->
-    {
-      advance(ps)
-      parse-call-args(ps, sym-at(t.text, tok-span(t)))
-    } | perr(t, "expected an expression")
+  cond
+    | t.kind == "kw" && t.text == "if" -> parse-if(ps)
+    | t.kind == "kw" && t.text == "cond" -> parse-cond(ps)
+    | t.kind == "kw" && t.text == "match" -> parse-match(ps)
+    | t.kind == "kw" && t.text == "loop" -> parse-loop(ps)
+    | t.kind == "kw" && t.text == "while" -> parse-while(ps)
+    | t.kind == "kw" && t.text == "fn" -> parse-fn(ps)
+    | t.kind == "punct" && t.text == "{" -> parse-block(ps)
+    | t.kind == "punct" && t.text == "[" -> parse-list(ps)
+    | t.kind == "punct" && t.text == "(" -> parse-group(ps)
+    | t.kind == "int" ->
+      {
+        advance(ps)
+        Ok(IntNode(int-value(t.text), tok-span(t)))
+      }
+    | t.kind == "float" -> parse-float-tok(ps, t)
+    | t.kind == "str" ->
+      {
+        advance(ps)
+        Ok(str-node(t))
+      }
+    | t.kind == "sym" ->
+      {
+        advance(ps)
+        Ok(paren-at([sym-at("quote", tok-span(t)), sym-at(t.text, tok-span(t))], tok-span(t)))
+      }
+    | t.kind == "char" ->
+      {
+        advance(ps)
+        Ok(paren-at([sym-at("char", tok-span(t)), IntNode(int-value(t.text), tok-span(t))], tok-span(t)))
+      }
+    | t.kind == "ident" ->
+      {
+        advance(ps)
+        cond
+          | t.text == "true" -> Ok(BoolNode(true, tok-span(t)))
+          | t.text == "false" -> Ok(BoolNode(false, tok-span(t)))
+          | else -> Ok(sym-at(t.text, tok-span(t)))
+      }
+    | t.kind == "op" && t.text == "=>" -> perr(t, "=> is only valid in a map")
+    | t.text == "panic" || t.text == "ref" || t.text == "deref" || t.text == "set!" || t.text == "recur" ->
+      {
+        advance(ps)
+        parse-call-args(ps, sym-at(t.text, tok-span(t)))
+      }
+    | else -> perr(t, "expected an expression")
 }
 
 let parse-group(ps: Ps) -> Result Ast ParseError {
@@ -1131,12 +1281,14 @@ let finish-map(ps: Ps, open: Tok, entries: List Ast) -> Result Ast ParseError =
     | Some(close) -> Ok(paren-at(sym-at("map-lit", tok-span(open)) :: rev(entries, []), span-join(tok-span(open), tok-span(close))))
 
 let parse-map-after(ps: Ps, open: Tok, entries: List Ast) -> Result Ast ParseError =
-  if (delim(ps, "}")) -> finish-map(ps, open, entries) |
-  if (peek(ps).text == ",") ->
-    {
-      advance(ps)
-      if (delim(ps, "}")) -> finish-map(ps, open, entries) | parse-map-entry(ps, open, entries)
-    } | perr(peek(ps), "expected , or }")
+  cond
+    | delim(ps, "}") -> finish-map(ps, open, entries)
+    | peek(ps).text == "," ->
+      {
+        advance(ps)
+        if (delim(ps, "}")) -> finish-map(ps, open, entries) | parse-map-entry(ps, open, entries)
+      }
+    | else -> perr(peek(ps), "expected , or }")
 
 let parse-map-entry(ps: Ps, open: Tok, entries: List Ast) -> Result Ast ParseError =
   if (is-spread-tok(ps)) ->
@@ -1160,13 +1312,15 @@ let parse-map-pair(ps: Ps, open: Tok, key: Ast, entries: List Ast) -> Result Ast
         | Ok(val) -> parse-map-after(ps, open, paren-at([sym-at("=>", tok-span(arrow)), key, val], span-join(ast-span(key), ast-span(val))) :: entries)
 
 let parse-brace(ps: Ps, open: Tok) -> Result Ast ParseError =
-  if (delim(ps, "}")) -> finish-map(ps, open, []) |
-  if (peek(ps).kind == "eof") -> perr(open, "unclosed {") |
-  if (is-spread-tok(ps)) -> parse-map-entry(ps, open, []) |
-  match (parse-stmt(ps))
-    | Err(e) -> Err(e)
-    | Ok(first) ->
-      if (is-fat-arrow(ps) && not(is-block-stmt(first))) -> parse-map-pair(ps, open, first, []) | parse-block-rest(ps, open, [first])
+  cond
+    | delim(ps, "}") -> finish-map(ps, open, [])
+    | peek(ps).kind == "eof" -> perr(open, "unclosed {")
+    | is-spread-tok(ps) -> parse-map-entry(ps, open, [])
+    | else ->
+      match (parse-stmt(ps))
+        | Err(e) -> Err(e)
+        | Ok(first) ->
+          if (is-fat-arrow(ps) && not(is-block-stmt(first))) -> parse-map-pair(ps, open, first, []) | parse-block-rest(ps, open, [first])
 
 let parse-block-rest(ps: Ps, open: Tok, acc: List Ast) -> Result Ast ParseError =
   match (collect-stmts(ps, acc))
@@ -1185,21 +1339,23 @@ let collect-stmts(ps: Ps, acc: List Ast) -> Result (List Ast) ParseError =
 
 let parse-stmt(ps: Ps) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.text == "let" && t.bol) -> parse-let(ps, t.indent) |
-  if (t.text == "return") ->
-    {
-      advance(ps)
-      match (parse-expr(ps))
-        | Err(e) -> Err(e)
-        | Ok(e) -> Ok(paren-at([sym-at("return", tok-span(t)), e], span-join(tok-span(t), ast-span(e))))
-    } |
-  if (t.text == "defer") ->
-    {
-      advance(ps)
-      match (parse-expr(ps))
-        | Err(e) -> Err(e)
-        | Ok(e) -> Ok(paren-at([sym-at("defer", tok-span(t)), e], span-join(tok-span(t), ast-span(e))))
-    } | parse-expr(ps)
+  cond
+    | t.text == "let" && t.bol -> parse-let(ps, t.indent)
+    | t.text == "return" ->
+      {
+        advance(ps)
+        match (parse-expr(ps))
+          | Err(e) -> Err(e)
+          | Ok(e) -> Ok(paren-at([sym-at("return", tok-span(t)), e], span-join(tok-span(t), ast-span(e))))
+      }
+    | t.text == "defer" ->
+      {
+        advance(ps)
+        match (parse-expr(ps))
+          | Err(e) -> Err(e)
+          | Ok(e) -> Ok(paren-at([sym-at("defer", tok-span(t)), e], span-join(tok-span(t), ast-span(e))))
+      }
+    | else -> parse-expr(ps)
 }
 
 let parse-if(ps: Ps) -> Result Ast ParseError {
@@ -1313,7 +1469,10 @@ let first-ast(xs: List Ast) -> Ast =
 
 let parse-match-arms(ps: Ps, kw: Tok, acc: List Ast, saw: Bool) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent) -> parse-match-arm(ps, kw, acc, saw) | if (saw) -> Ok(paren-at(acc, span-join(tok-span(kw), ast-span(last-ast(acc))))) | perr(t, "match requires arms")
+  cond
+    | t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent -> parse-match-arm(ps, kw, acc, saw)
+    | saw -> Ok(paren-at(acc, span-join(tok-span(kw), ast-span(last-ast(acc)))))
+    | else -> perr(t, "match requires arms")
 }
 
 let last-ast(xs: List Ast) -> Ast =
@@ -1358,7 +1517,10 @@ let parse-match-guard(ps: Ps, kw: Tok, acc: List Ast, pats: List Ast) -> Result 
 
 let parse-multi-arms(ps: Ps, kw: Tok, n: Int, acc: List Ast, saw: Bool) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent) -> parse-multi-arm(ps, kw, n, acc, saw) | if (saw) -> Ok(paren-at(acc, span-join(tok-span(kw), ast-span(last-ast(acc))))) | perr(t, "match requires arms")
+  cond
+    | t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent -> parse-multi-arm(ps, kw, n, acc, saw)
+    | saw -> Ok(paren-at(acc, span-join(tok-span(kw), ast-span(last-ast(acc)))))
+    | else -> perr(t, "match requires arms")
 }
 
 let parse-multi-arm(ps: Ps, kw: Tok, n: Int, acc: List Ast, saw: Bool) -> Result Ast ParseError {
@@ -1480,21 +1642,23 @@ let parse-pattern-cons(ps: Ps, left: Ast) -> Result Ast ParseError {
 
 let parse-pattern-atom(ps: Ps) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.text == "_") ->
-    {
-      advance(ps)
-      Ok(sym-at("_", tok-span(t)))
-    } |
-  if (t.kind == "punct" && t.text == "[") -> parse-list(ps) |
-  if (t.kind == "punct" && t.text == "(") -> parse-pattern-group(ps) |
-  if (t.kind == "int" || t.kind == "str" || t.kind == "sym" || t.kind == "char" || t.text == "true" || t.text == "false") -> parse-atom(ps) |
-  if (t.kind == "ident") ->
-    {
-      advance(ps)
-      match (parse-pattern-qual(ps, sym-at(t.text, tok-span(t))))
-        | Err(e) -> Err(e)
-        | Ok(head) -> parse-pattern-atom-after(ps, t, head)
-    } | perr(t, "expected a pattern")
+  cond
+    | t.text == "_" ->
+      {
+        advance(ps)
+        Ok(sym-at("_", tok-span(t)))
+      }
+    | t.kind == "punct" && t.text == "[" -> parse-list(ps)
+    | t.kind == "punct" && t.text == "(" -> parse-pattern-group(ps)
+    | t.kind == "int" || t.kind == "str" || t.kind == "sym" || t.kind == "char" || t.text == "true" || t.text == "false" -> parse-atom(ps)
+    | t.kind == "ident" ->
+      {
+        advance(ps)
+        match (parse-pattern-qual(ps, sym-at(t.text, tok-span(t))))
+          | Err(e) -> Err(e)
+          | Ok(head) -> parse-pattern-atom-after(ps, t, head)
+      }
+    | else -> perr(t, "expected a pattern")
 }
 
 ; `Alias.Ctor` in a pattern; rewrite-import-aliases turns the project into
@@ -1507,7 +1671,11 @@ let parse-pattern-qual(ps: Ps, left: Ast) -> Result Ast ParseError =
 
 let parse-pattern-atom-after(ps: Ps, first: Tok, head: Ast) -> Result Ast ParseError {
   let qualified = pattern-is-project(head)
-  if (delim(ps, "{") && not(peek(ps).bol) && is-upper(first.text) && not(qualified)) -> parse-named-record-pat(ps, head) | if (delim(ps, "(") && not(peek(ps).bol)) -> parse-pattern-args(ps, head) | if (not(qualified) && is-upper(first.text)) -> Ok(paren-at([head], tok-span(first))) | Ok(head)
+  cond
+    | delim(ps, "{") && not(peek(ps).bol) && is-upper(first.text) && not(qualified) -> parse-named-record-pat(ps, head)
+    | delim(ps, "(") && not(peek(ps).bol) -> parse-pattern-args(ps, head)
+    | not(qualified) && is-upper(first.text) -> Ok(paren-at([head], tok-span(first)))
+    | else -> Ok(head)
 }
 
 let pattern-is-project(head: Ast) -> Bool =
@@ -1590,14 +1758,16 @@ let parse-named-fields(ps: Ps, name: Ast, acc: List Ast) -> Result Ast ParseErro
 
 let parse-named-field(ps: Ps, name: Ast, acc: List Ast, dropped: Maybe Tok) -> Result Ast ParseError {
   let f = peek(ps)
-  if (f.kind != "ident") -> perr(f, "expected a field name") |
-  if (is-upper(f.text)) -> perr(f, "expected a field name") |
-  if (field-listed(acc, f.text)) -> perr(f, String.concat("duplicate field ", f.text)) |
-  {
-    advance(ps)
-    let dropped2 = eat(ps, ",")
-    parse-named-fields(ps, name, append-ast(acc, sym-at(f.text, tok-span(f))))
-  }
+  cond
+    | f.kind != "ident" -> perr(f, "expected a field name")
+    | is-upper(f.text) -> perr(f, "expected a field name")
+    | field-listed(acc, f.text) -> perr(f, String.concat("duplicate field ", f.text))
+    | else ->
+      {
+        advance(ps)
+        let dropped2 = eat(ps, ",")
+        parse-named-fields(ps, name, append-ast(acc, sym-at(f.text, tok-span(f))))
+      }
 }
 
 let parse-pattern-args(ps: Ps, callee: Ast) -> Result Ast ParseError {
@@ -1689,14 +1859,17 @@ let parse-fn(ps: Ps) -> Result Ast ParseError {
 }
 
 let parse-fn-after-params(ps: Ps, kw: Tok, params: Ast, annotated: Bool) -> Result Ast ParseError =
-  if (peek(ps).kind == "op" && peek(ps).text == "->") ->
-    {
-      advance(ps)
-      match (parse-type(ps))
-        | Err(e) -> Err(e)
-        | Ok(ret) ->
-          if (annotated) -> parse-fn-body-ann(ps, kw, params, ret) | perr(kw, "fn return type requires typed parameters")
-    } | if (annotated) -> perr(kw, "fn with typed parameters requires -> return type") | parse-fn-body(ps, kw, params)
+  cond
+    | peek(ps).kind == "op" && peek(ps).text == "->" ->
+      {
+        advance(ps)
+        match (parse-type(ps))
+          | Err(e) -> Err(e)
+          | Ok(ret) ->
+            if (annotated) -> parse-fn-body-ann(ps, kw, params, ret) | perr(kw, "fn return type requires typed parameters")
+      }
+    | annotated -> perr(kw, "fn with typed parameters requires -> return type")
+    | else -> parse-fn-body(ps, kw, params)
 
 let parse-fn-body(ps: Ps, kw: Tok, params: Ast) -> Result Ast ParseError =
   match (parse-body(ps))
@@ -1735,12 +1908,14 @@ let ann-or-false(ann: Maybe Bool) -> Bool =
 
 ; Collect fn params until `)`, tracking all-typed vs all-untyped.
 let collect-fn-params(ps: Ps, acc: List Ast, ann: Maybe Bool) -> Result FnParamList ParseError =
-  if (delim(ps, ")")) -> Ok(FnParamList(rev(acc, []), ann-or-false(ann))) |
-  if (peek(ps).kind == "eof") -> perr(peek(ps), "unclosed (") |
-  {
-    if (peek(ps).text == ",") -> advance(ps)
-    if (delim(ps, ")")) -> collect-fn-params(ps, acc, ann) | collect-fn-params-one(ps, acc, ann)
-  }
+  cond
+    | delim(ps, ")") -> Ok(FnParamList(rev(acc, []), ann-or-false(ann)))
+    | peek(ps).kind == "eof" -> perr(peek(ps), "unclosed (")
+    | else ->
+      {
+        if (peek(ps).text == ",") -> advance(ps)
+        if (delim(ps, ")")) -> collect-fn-params(ps, acc, ann) | collect-fn-params-one(ps, acc, ann)
+      }
 
 let collect-fn-params-one(ps: Ps, acc: List Ast, ann: Maybe Bool) -> Result FnParamList ParseError =
   match (parse-fn-param(ps))
@@ -1857,13 +2032,16 @@ let parse-type-paren-rest(ps: Ps, open: Tok, first: Ast) -> Result Ast ParseErro
   match (eat(ps, ")"))
     | None -> perr(peek(ps), "unclosed (")
     | Some(_) ->
-      if (peek(ps).kind == "op" && peek(ps).text == "->") ->
-        {
-          advance(ps)
-          match (parse-type(ps))
-            | Err(e) -> Err(e)
-            | Ok(ret) -> Ok(paren-at([sym-at("Fn", tok-span(open)), first, sym-at("->", ast-span(ret)), ret], span-join(tok-span(open), ast-span(ret))))
-        } | if (peek(ps).kind == "op" && peek(ps).text == "*") -> parse-type-product-rest(ps, [first]) | Ok(first)
+      cond
+        | peek(ps).kind == "op" && peek(ps).text == "->" ->
+          {
+            advance(ps)
+            match (parse-type(ps))
+              | Err(e) -> Err(e)
+              | Ok(ret) -> Ok(paren-at([sym-at("Fn", tok-span(open)), first, sym-at("->", ast-span(ret)), ret], span-join(tok-span(open), ast-span(ret))))
+          }
+        | peek(ps).kind == "op" && peek(ps).text == "*" -> parse-type-product-rest(ps, [first])
+        | else -> Ok(first)
 
 ; Grouping: `(List a) * (List a)` continues as a product after `)`.
 let parse-type-args(ps: Ps, open: Tok, acc: List Ast) -> Result Ast ParseError =
@@ -1893,23 +2071,32 @@ let parse-type-spine(ps: Ps) -> Result Ast ParseError =
     | Ok(head) -> parse-type-args-spine(ps, head, [])
 
 let parse-type-args-spine(ps: Ps, head: Ast, args: List Ast) -> Result Ast ParseError =
-  if (is-type-atom(ps) && not(peek(ps).bol)) ->
-    match (parse-type-atom(ps))
-      | Err(e) -> Err(e)
-      | Ok(a) -> parse-type-args-spine(ps, head, append-ast(args, a)) | if (args == []) -> Ok(head) | Ok(paren-at(head :: args, span-join(ast-span(head), ast-span(last-ast(args)))))
+  cond
+    | is-type-atom(ps) && not(peek(ps).bol) ->
+      match (parse-type-atom(ps))
+        | Err(e) -> Err(e)
+        | Ok(a) -> parse-type-args-spine(ps, head, append-ast(args, a))
+    | args == [] -> Ok(head)
+    | else -> Ok(paren-at(head :: args, span-join(ast-span(head), ast-span(last-ast(args)))))
 
 let is-type-atom(ps: Ps) -> Bool {
   let t = peek(ps)
-  if (t.kind == "ident") -> true | if (t.kind == "punct" && (t.text == "(" || t.text == "[")) -> true | false
+  cond
+    | t.kind == "ident" -> true
+    | t.kind == "punct" && (t.text == "(" || t.text == "[") -> true
+    | else -> false
 }
 
 let parse-type-atom(ps: Ps) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.kind == "ident") ->
-    {
-      advance(ps)
-      parse-type-atom-project(ps, sym-at(t.text, tok-span(t)))
-    } | if (t.kind == "punct" && t.text == "(") -> parse-type-arrow(ps) | perr(t, "expected a type")
+  cond
+    | t.kind == "ident" ->
+      {
+        advance(ps)
+        parse-type-atom-project(ps, sym-at(t.text, tok-span(t)))
+      }
+    | t.kind == "punct" && t.text == "(" -> parse-type-arrow(ps)
+    | else -> perr(t, "expected a type")
 }
 
 ; `Alias.Name` in a type annotation is the same project shape expressions use,
@@ -2008,11 +2195,14 @@ let parse-field(ps: Ps) -> Result Ast ParseError {
   {
     advance(ps)
     let bare = bare-name(name.text)
-    if (peek(ps).text == ":") ->
-      {
-        advance(ps)
-        parse-field-type(ps, name, bare)
-      } | if (ends-colon(name.text)) -> parse-field-type(ps, name, bare) | perr(peek(ps), "expected :")
+    cond
+      | peek(ps).text == ":" ->
+        {
+          advance(ps)
+          parse-field-type(ps, name, bare)
+        }
+      | ends-colon(name.text) -> parse-field-type(ps, name, bare)
+      | else -> perr(peek(ps), "expected :")
   }
 }
 
@@ -2145,8 +2335,11 @@ let parse-import(ps: Ps, reexport: Bool) -> Result Ast ParseError {
 
 ; `as` is special only here, so the same spelling can still be a name.
 let parse-import-tail(ps: Ps, kw: Tok, path: Ast, path-tok: Tok, reexport: Bool) -> Result Ast ParseError =
-  if (peek(ps).kind == "ident" && peek(ps).text == "as") ->
-    if (reexport) -> perr(peek(ps), "pub import cannot be qualified") | parse-import-alias(ps, kw, path, path-tok) | if (delim(ps, "(")) -> parse-import-list(ps, kw, path, reexport) | Ok(paren-at([sym-at("import", tok-span(kw)), path], span-join(tok-span(kw), tok-span(path-tok))))
+  cond
+    | peek(ps).kind == "ident" && peek(ps).text == "as" ->
+      if (reexport) -> perr(peek(ps), "pub import cannot be qualified") | parse-import-alias(ps, kw, path, path-tok)
+    | delim(ps, "(") -> parse-import-list(ps, kw, path, reexport)
+    | else -> Ok(paren-at([sym-at("import", tok-span(kw)), path], span-join(tok-span(kw), tok-span(path-tok))))
 
 let parse-import-alias(ps: Ps, kw: Tok, path: Ast, path-tok: Tok) -> Result Ast ParseError =
   if (peek(ps).kind == "ident" && peek(ps).text == "as") ->
@@ -2287,13 +2480,16 @@ let parse-type-decl(ps: Ps) -> Result Ast ParseError {
 
 let parse-ctors(ps: Ps, kw: Tok, name: Ast, acc: List Ast) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent) ->
-    {
-      advance(ps)
-      match (parse-ctor(ps))
-        | Err(e) -> Err(e)
-        | Ok(c) -> parse-ctors(ps, kw, name, append-ast(acc, c))
-    } | if (acc == []) -> Ok(paren-at([sym-at("variant", tok-span(kw)), name], span-join(tok-span(kw), ast-span(name)))) | Ok(paren-at(sym-at("variant", tok-span(kw)) :: name :: acc, span-join(tok-span(kw), ast-span(last-ast(acc)))))
+  cond
+    | t.kind == "op" && t.text == "|" && t.bol && t.indent > kw.indent ->
+      {
+        advance(ps)
+        match (parse-ctor(ps))
+          | Err(e) -> Err(e)
+          | Ok(c) -> parse-ctors(ps, kw, name, append-ast(acc, c))
+      }
+    | acc == [] -> Ok(paren-at([sym-at("variant", tok-span(kw)), name], span-join(tok-span(kw), ast-span(name))))
+    | else -> Ok(paren-at(sym-at("variant", tok-span(kw)) :: name :: acc, span-join(tok-span(kw), ast-span(last-ast(acc)))))
 }
 
 let parse-ctor(ps: Ps) -> Result Ast ParseError {
@@ -2316,7 +2512,16 @@ let parse-ctor(ps: Ps) -> Result Ast ParseError {
 
 let parse-decl-inner(ps: Ps) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.text == "import") -> parse-import(ps, false) | if (t.text == "extern") -> parse-extern(ps) | if (t.text == "runtime") -> parse-runtime(ps) | if (t.text == "alias") -> parse-alias(ps) | if (t.text == "record") -> parse-record(ps) | if (t.text == "type") -> parse-type-decl(ps) | if (t.text == "let") -> parse-let(ps, t.indent) | if (t.text == "test") -> parse-test(ps) | perr(t, "expected a declaration")
+  cond
+    | t.text == "import" -> parse-import(ps, false)
+    | t.text == "extern" -> parse-extern(ps)
+    | t.text == "runtime" -> parse-runtime(ps)
+    | t.text == "alias" -> parse-alias(ps)
+    | t.text == "record" -> parse-record(ps)
+    | t.text == "type" -> parse-type-decl(ps)
+    | t.text == "let" -> parse-let(ps, t.indent)
+    | t.text == "test" -> parse-test(ps)
+    | else -> perr(t, "expected a declaration")
 }
 
 let parse-decl(ps: Ps) -> Result Ast ParseError =
@@ -2326,14 +2531,16 @@ let parse-decl(ps: Ps) -> Result Ast ParseError =
 
 let parse-pub(ps: Ps, pub-tok: Tok) -> Result Ast ParseError {
   let t = peek(ps)
-  if (t.text == "extern" || t.text == "test") -> perr(t, "pub cannot prefix this declaration") |
-  if (t.text == "import") ->
-    match (parse-import(ps, true))
-      | Err(e) -> Err(e)
-      | Ok(inner) -> Ok(wrap-pub(pub-tok, inner)) |
-  match (parse-decl-inner(ps))
-    | Err(e) -> Err(e)
-    | Ok(inner) -> Ok(wrap-pub(pub-tok, inner))
+  cond
+    | t.text == "extern" || t.text == "test" -> perr(t, "pub cannot prefix this declaration")
+    | t.text == "import" ->
+      match (parse-import(ps, true))
+        | Err(e) -> Err(e)
+        | Ok(inner) -> Ok(wrap-pub(pub-tok, inner))
+    | else ->
+      match (parse-decl-inner(ps))
+        | Err(e) -> Err(e)
+        | Ok(inner) -> Ok(wrap-pub(pub-tok, inner))
 }
 
 let wrap-pub(pub-tok: Tok, inner: Ast) -> Ast =
@@ -2342,7 +2549,11 @@ let wrap-pub(pub-tok: Tok, inner: Ast) -> Ast =
     | _ -> paren-at([sym-at("pub", tok-span(pub-tok))], tok-span(pub-tok))
 
 let is-decl(t: Tok) -> Bool =
-  if (t.text == "runtime") -> true | if (t.kind == "kw" && (t.text == "pub" || t.text == "import" || t.text == "extern" || t.text == "alias" || t.text == "record" || t.text == "type" || t.text == "let")) -> true | if (t.text == "test") -> true | false
+  cond
+    | t.text == "runtime" -> true
+    | t.kind == "kw" && (t.text == "pub" || t.text == "import" || t.text == "extern" || t.text == "alias" || t.text == "record" || t.text == "type" || t.text == "let") -> true
+    | t.text == "test" -> true
+    | else -> false
 
 let parse-file-acc(ps: Ps, acc: List Ast) -> Result (List Ast) ParseError =
   if (peek(ps).kind == "eof") -> Ok(rev(acc, [])) |

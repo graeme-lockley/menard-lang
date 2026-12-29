@@ -479,8 +479,11 @@ let walk-mnd-names(base: Str, rel: Str, names: List Str, acc: List Str) -> List 
       {
         let full = join-path(name, join-path(rel, base))
         let child-rel = join-path(name, rel)
-        if (is-dir(full)) ->
-          if (is-excluded-dir(name)) -> walk-mnd-names(base, rel, rest, acc) | walk-mnd-names(base, rel, rest, walk-mnd(base, child-rel, acc)) | if (lib-name(name)) -> walk-mnd-names(base, rel, rest, child-rel :: acc) | walk-mnd-names(base, rel, rest, acc)
+        cond
+          | is-dir(full) ->
+            if (is-excluded-dir(name)) -> walk-mnd-names(base, rel, rest, acc) | walk-mnd-names(base, rel, rest, walk-mnd(base, child-rel, acc))
+          | lib-name(name) -> walk-mnd-names(base, rel, rest, child-rel :: acc)
+          | else -> walk-mnd-names(base, rel, rest, acc)
       }
 
 ; Discover `stdlib/`, `src/` and the current project root. The project
@@ -496,7 +499,10 @@ pub let discover-roots(base: Str) -> List DocRoot {
 }
 
 let default-module-of(root: Str, rel-under-root: Str) -> Str =
-  if (root == "stdlib") -> String.concat("std/", path-no-ext(rel-under-root)) | if (root == "src") -> String.concat("src/", path-no-ext(rel-under-root)) | path-no-ext(rel-under-root)
+  cond
+    | root == "stdlib" -> String.concat("std/", path-no-ext(rel-under-root))
+    | root == "src" -> String.concat("src/", path-no-ext(rel-under-root))
+    | else -> path-no-ext(rel-under-root)
 
 let refs-for-root(base: Str, root: DocRoot, acc: List SourceRef) -> List SourceRef {
   let files = walk-mnd(base, root.dir, [])
@@ -805,11 +811,13 @@ let resolve-through-imports(name: Str, is: List DocImport, exp: Map Str (List Ex
   match (is)
     | [] -> None
     | i :: rest ->
-      if (i.names != [] && not(has-str(i.names, name))) -> resolve-through-imports(name, rest, exp) |
-      if (i.alias-name != "") -> resolve-through-imports(name, rest, exp) |
-      match (lookup-export(exp, i.module, name))
-        | Some(e) -> Some(DocLink(name, e.module, e.anchor))
-        | None -> resolve-through-imports(name, rest, exp)
+      cond
+        | i.names != [] && not(has-str(i.names, name)) -> resolve-through-imports(name, rest, exp)
+        | i.alias-name != "" -> resolve-through-imports(name, rest, exp)
+        | else ->
+          match (lookup-export(exp, i.module, name))
+            | Some(e) -> Some(DocLink(name, e.module, e.anchor))
+            | None -> resolve-through-imports(name, rest, exp)
 
 ; Resolve an aliased qualified name such as `Net.Conn`.
 let resolve-qualified(name: Str, m: ModuleDoc, exp: Map Str (List ExportName)) -> Maybe DocLink =
@@ -875,14 +883,16 @@ let str-compare(a: Str, b: Str) -> Int =
   str-compare-from(a, b, 0, String.length(a), String.length(b))
 
 let str-compare-from(a: Str, b: Str, i: Int, na: Int, nb: Int) -> Int =
-  if (i >= na && i >= nb) -> 0 |
-  if (i >= na) -> -1 |
-  if (i >= nb) -> 1 |
-  {
-    let ca = String.byte(i, a)
-    let cb = String.byte(i, b)
-    if (ca != cb) -> ca - cb | str-compare-from(a, b, i + 1, na, nb)
-  }
+  cond
+    | i >= na && i >= nb -> 0
+    | i >= na -> -1
+    | i >= nb -> 1
+    | else ->
+      {
+        let ca = String.byte(i, a)
+        let cb = String.byte(i, b)
+        if (ca != cb) -> ca - cb | str-compare-from(a, b, i + 1, na, nb)
+      }
 
 let str-less(a: Str, b: Str) -> Bool =
   str-compare(a, b) < 0
@@ -975,7 +985,10 @@ let add-direct-dependents(ms: List ModuleDoc, changed: List Str, acc: List Str) 
   match (ms)
     | [] -> acc
     | m :: rest ->
-      if (has-str(acc, m.module)) -> add-direct-dependents(rest, changed, acc) | if (imports-changed(m, changed)) -> add-direct-dependents(rest, changed, m.module :: acc) | add-direct-dependents(rest, changed, acc)
+      cond
+        | has-str(acc, m.module) -> add-direct-dependents(rest, changed, acc)
+        | imports-changed(m, changed) -> add-direct-dependents(rest, changed, m.module :: acc)
+        | else -> add-direct-dependents(rest, changed, acc)
 
 ; Transitive dependent closure, bounded by module count.
 let dependent-closure(ms: List ModuleDoc, changed: List Str, acc: List Str, n: Int) -> List Str =

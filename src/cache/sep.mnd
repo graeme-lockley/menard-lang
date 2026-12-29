@@ -153,7 +153,11 @@ let unwrap-pub(form: Ast) -> Ast =
     | _ -> form
 
 let parse-code(msg: Str) -> Str =
-  if (String.contains("unclosed", msg)) -> "E_PARSE_UNCLOSED" | if (String.contains("'!'", msg)) -> "E_PARSE_BANG" | if (String.contains("unterminated", msg)) -> "E_PARSE_STRING" | "E_PARSE"
+  cond
+    | String.contains("unclosed", msg) -> "E_PARSE_UNCLOSED"
+    | String.contains("'!'", msg) -> "E_PARSE_BANG"
+    | String.contains("unterminated", msg) -> "E_PARSE_STRING"
+    | else -> "E_PARSE"
 
 ; Origin 0 is the file being compiled. Origin 1 is the source a
 ; generated `@test` module was extracted from.
@@ -420,17 +424,19 @@ let ctor-names-of(form: Ast, acc: List Str) -> List Str =
     | ParenNode(h :: rest, _) ->
       match (sym-str(h))
         | Some(n) ->
-          if (n == "variant") ->
-            match (rest)
-              | _ :: ctors -> variant-ctor-names(ctors, acc)
-              | [] -> acc |
-          if (n == "defrec") ->
-            match (rest)
-              | name :: _ ->
-                match (bare-name(name))
-                  | Some(dn) -> dn :: acc
-                  | None -> acc
-              | [] -> acc | acc
+          cond
+            | n == "variant" ->
+              match (rest)
+                | _ :: ctors -> variant-ctor-names(ctors, acc)
+                | [] -> acc
+            | n == "defrec" ->
+              match (rest)
+                | name :: _ ->
+                  match (bare-name(name))
+                    | Some(dn) -> dn :: acc
+                    | None -> acc
+                | [] -> acc
+            | else -> acc
         | None -> acc
     | _ -> acc
 
@@ -597,17 +603,23 @@ let collect-reexport(form: Ast, rest: List Ast, path: Str, done: Map Str Iface, 
 
 let collect-pub(form: Ast, rest: List Ast, path: Str, done: Map Str Iface, fns: List FnRec, names: List Str, stubs: List Ast) -> Export {
   let k = kind-of(form)
-  if (k == "import") -> collect-reexport(form, rest, path, done, fns, names, stubs) |
-  if (k == "defn") ->
-    match (defn-rest(form))
-      | None -> collect-exports(rest, path, done, fns, names, stubs)
-      | Some(r) ->
-        match (defn-name(form))
-          | None -> collect-exports(rest, path, done, fns, names, stubs)
-          | Some(n) ->
-            match (extern-stub(form))
-              | None -> collect-exports(rest, path, done, fns, names, stubs)
-              | Some(stub) -> collect-exports(rest, path, done, push-fn(fns, n, link-of(path, n), fn-arity(r)), names, stub :: stubs) | if (k == "variant") -> collect-exports(rest, path, done, fns, ctor-names-of(form, names), unwrap-pub(form) :: stubs) | if (k == "runtime") -> collect-exports(rest, path, done, fns, names, unwrap-pub(form) :: stubs) | if (k == "defrec" || k == "alias" || k == "extern") -> collect-exports(rest, path, done, fns, ctor-names-of(form, names), unwrap-pub(form) :: stubs) | if (k == "let") -> collect-exports(rest, path, done, fns, names, unwrap-pub(form) :: stubs) | collect-exports(rest, path, done, fns, names, stubs)
+  cond
+    | k == "import" -> collect-reexport(form, rest, path, done, fns, names, stubs)
+    | k == "defn" ->
+      match (defn-rest(form))
+        | None -> collect-exports(rest, path, done, fns, names, stubs)
+        | Some(r) ->
+          match (defn-name(form))
+            | None -> collect-exports(rest, path, done, fns, names, stubs)
+            | Some(n) ->
+              match (extern-stub(form))
+                | None -> collect-exports(rest, path, done, fns, names, stubs)
+                | Some(stub) -> collect-exports(rest, path, done, push-fn(fns, n, link-of(path, n), fn-arity(r)), names, stub :: stubs)
+    | k == "variant" -> collect-exports(rest, path, done, fns, ctor-names-of(form, names), unwrap-pub(form) :: stubs)
+    | k == "runtime" -> collect-exports(rest, path, done, fns, names, unwrap-pub(form) :: stubs)
+    | k == "defrec" || k == "alias" || k == "extern" -> collect-exports(rest, path, done, fns, ctor-names-of(form, names), unwrap-pub(form) :: stubs)
+    | k == "let" -> collect-exports(rest, path, done, fns, names, unwrap-pub(form) :: stubs)
+    | else -> collect-exports(rest, path, done, fns, names, stubs)
 }
 
 let empty-surface() -> Surface =
@@ -973,10 +985,16 @@ let rt(runtime: Str, name: Str) -> Str =
 ; `-lssl -lcrypto`. Override with MENARD_OPENSSL_CFLAGS / MENARD_OPENSSL_LIBS
 ; (space-separated) when needed.
 let openssl-cflags-default() -> List Str =
-  if (exists("/opt/homebrew/opt/openssl@3/include")) -> ["-I/opt/homebrew/opt/openssl@3/include"] | if (exists("/usr/local/opt/openssl@3/include")) -> ["-I/usr/local/opt/openssl@3/include"] | []
+  cond
+    | exists("/opt/homebrew/opt/openssl@3/include") -> ["-I/opt/homebrew/opt/openssl@3/include"]
+    | exists("/usr/local/opt/openssl@3/include") -> ["-I/usr/local/opt/openssl@3/include"]
+    | else -> []
 
 let openssl-libs-default() -> List Str =
-  if (exists("/opt/homebrew/opt/openssl@3/lib")) -> ["-L/opt/homebrew/opt/openssl@3/lib", "-lssl", "-lcrypto"] | if (exists("/usr/local/opt/openssl@3/lib")) -> ["-L/usr/local/opt/openssl@3/lib", "-lssl", "-lcrypto"] | ["-lssl", "-lcrypto"]
+  cond
+    | exists("/opt/homebrew/opt/openssl@3/lib") -> ["-L/opt/homebrew/opt/openssl@3/lib", "-lssl", "-lcrypto"]
+    | exists("/usr/local/opt/openssl@3/lib") -> ["-L/usr/local/opt/openssl@3/lib", "-lssl", "-lcrypto"]
+    | else -> ["-lssl", "-lcrypto"]
 
 let openssl-cflags() -> List Str =
   match (getenv("MENARD_OPENSSL_CFLAGS"))
@@ -1201,7 +1219,10 @@ let has-nl(s: Str) -> Bool =
   has-nl-from(s, 0)
 
 let has-nl-from(s: Str, i: Int) -> Bool =
-  if (i >= String.length(s)) -> false | if (String.byte(i, s) == 10) -> true | has-nl-from(s, i + 1)
+  cond
+    | i >= String.length(s) -> false
+    | String.byte(i, s) == 10 -> true
+    | else -> has-nl-from(s, i + 1)
 
 let since(started: Int) -> Int {
   let d = now-ms() - started
@@ -1550,13 +1571,23 @@ let triple-marker() -> Str =
   "target triple = \""
 
 let bytes-match-at(s: Str, i: Int, pat: Str, j: Int) -> Bool =
-  if (j >= String.length(pat)) -> true | if (i + j >= String.length(s)) -> false | if (String.byte(i + j, s) == String.byte(j, pat)) -> bytes-match-at(s, i, pat, j + 1) | false
+  cond
+    | j >= String.length(pat) -> true
+    | i + j >= String.length(s) -> false
+    | String.byte(i + j, s) == String.byte(j, pat) -> bytes-match-at(s, i, pat, j + 1)
+    | else -> false
 
 let find-bytes(s: Str, pat: Str, i: Int) -> Int =
-  if (i + String.length(pat) > String.length(s)) -> -1 | if (bytes-match-at(s, i, pat, 0)) -> i | find-bytes(s, pat, i + 1)
+  cond
+    | i + String.length(pat) > String.length(s) -> -1
+    | bytes-match-at(s, i, pat, 0) -> i
+    | else -> find-bytes(s, pat, i + 1)
 
 let copy-until(s: Str, i: Int, stop: Int, acc: Str) -> Str =
-  if (i >= String.length(s)) -> acc | if (String.byte(i, s) == stop) -> acc | copy-until(s, i + 1, stop, String.concat(acc, String.slice(i, 1, s)))
+  cond
+    | i >= String.length(s) -> acc
+    | String.byte(i, s) == stop -> acc
+    | else -> copy-until(s, i + 1, stop, String.concat(acc, String.slice(i, 1, s)))
 
 let triple-from-clang(cc: Str) -> Str =
   match (spawn-capture([cc, "-S", "-emit-llvm", "-o", "-", "-x", "c", "-"], "int x;"))

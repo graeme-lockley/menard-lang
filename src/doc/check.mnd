@@ -63,7 +63,10 @@ let scan-doc-lines(lines: List Str, line-no: Int, heading: Str, acc: List DocRow
   match (lines)
     | [] -> acc
     | line :: rest ->
-      if (String.starts-with("## ", line)) -> scan-doc-lines(rest, line-no + 1, String.trim(String.drop(3, line)), acc) | if (heading == "") -> scan-doc-lines(rest, line-no + 1, heading, acc) | scan-doc-lines(rest, line-no + 1, heading, line-rows(code-spans-of(line), heading, line-no, acc))
+      cond
+        | String.starts-with("## ", line) -> scan-doc-lines(rest, line-no + 1, String.trim(String.drop(3, line)), acc)
+        | heading == "" -> scan-doc-lines(rest, line-no + 1, heading, acc)
+        | else -> scan-doc-lines(rest, line-no + 1, heading, line-rows(code-spans-of(line), heading, line-no, acc))
 
 let rows-of-doc(text: Str) -> List DocRow =
   reverse(scan-doc-lines(split-keep(text, 0, 0, String.length(text), []), 1, "", []))
@@ -154,7 +157,12 @@ let claimed-by-live(heading: Str, sig: Str, live: List LiveDecl) -> Bool =
 
 let check-stale-row(row: DocRow, live: List LiveDecl, doc-display: Str, st: CheckState) -> CheckState {
   let sig-like = is-sig-like(row.span)
-  if (not(sig-like)) -> st | if (not(heading-has-live(row.heading, live))) -> st | if (has-live-sig(row.heading, row.span, live)) -> st | if (claimed-by-live(row.heading, row.span, live)) -> st | push-error(st, error-line(doc-display, row.line, String.concat("stale signature in docs/stdlib.md for ", row.heading, ": ", row.span)))
+  cond
+    | not(sig-like) -> st
+    | not(heading-has-live(row.heading, live)) -> st
+    | has-live-sig(row.heading, row.span, live) -> st
+    | claimed-by-live(row.heading, row.span, live) -> st
+    | else -> push-error(st, error-line(doc-display, row.line, String.concat("stale signature in docs/stdlib.md for ", row.heading, ": ", row.span)))
 }
 
 let check-stale-rows(rows: List DocRow, live: List LiveDecl, doc-display: Str, st: CheckState) -> CheckState =

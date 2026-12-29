@@ -245,7 +245,10 @@ let desugar-fn(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast
 let desugar-pub(elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
   match (elems)
     | pub-kw :: kw :: name :: rest ->
-      if (is-sym(kw, "defn")) -> desugar-pub-defn(pub-kw, kw, name, rest, sp, diags) | if (is-decl-keyword(kw)) -> ParenNode(desugar-node(pub-kw, diags) :: desugar-node(kw, diags) :: desugar-maybe-name(name, diags) :: map-desugar(rest, diags), sp) | ParenNode(map-desugar(elems, diags), sp)
+      cond
+        | is-sym(kw, "defn") -> desugar-pub-defn(pub-kw, kw, name, rest, sp, diags)
+        | is-decl-keyword(kw) -> ParenNode(desugar-node(pub-kw, diags) :: desugar-node(kw, diags) :: desugar-maybe-name(name, diags) :: map-desugar(rest, diags), sp)
+        | else -> ParenNode(map-desugar(elems, diags), sp)
     | _ -> ParenNode(map-desugar(elems, diags), sp)
 
 let desugar-pub-defn(pub-kw: Ast, kw: Ast, name: Ast, rest: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
@@ -273,7 +276,23 @@ let desugar-paren-head(head: Ast, elems: List Ast, sp: Span, diags: Ref (List De
     | _ -> ParenNode(map-desugar(elems, diags), sp)
 
 let desugar-paren-named(name: Str, elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
-  if (name == "defn") -> desugar-defn(elems, sp, diags) | if (name == "fn" || name == "lambda") -> desugar-fn(elems, sp, diags) | if (name == "let") -> desugar-let(elems, sp, diags) | if (name == "defrec" || name == "variant" || name == "runtime" || name == "extern") -> desugar-decl(elems, sp, diags) | if (name == "pub") -> desugar-pub(elems, sp, diags) | if (name == "and") -> desugar-and(elems, sp, diags) | if (name == "or") -> desugar-or(elems, sp, diags) | if (name == "cond") -> desugar-cond(elems, sp, diags) | if (name == "when") -> desugar-when(elems, sp, diags) | if (name == "while") -> desugar-while(elems, sp, diags) | if (name == "|>") -> desugar-pipe(elems, sp, diags) | if (name == "?") -> desugar-ques(elems, sp, diags) | if (name == "??") -> desugar-coalesce(elems, sp, diags) | if (name == "map-lit") -> desugar-map-lit(elems, sp, diags) | if (name == "mmatch") -> desugar-mmatch(elems, sp, diags) | desugar-operator(name, elems, sp, diags)
+  cond
+    | name == "defn" -> desugar-defn(elems, sp, diags)
+    | name == "fn" || name == "lambda" -> desugar-fn(elems, sp, diags)
+    | name == "let" -> desugar-let(elems, sp, diags)
+    | name == "defrec" || name == "variant" || name == "runtime" || name == "extern" -> desugar-decl(elems, sp, diags)
+    | name == "pub" -> desugar-pub(elems, sp, diags)
+    | name == "and" -> desugar-and(elems, sp, diags)
+    | name == "or" -> desugar-or(elems, sp, diags)
+    | name == "cond" -> desugar-cond(elems, sp, diags)
+    | name == "when" -> desugar-when(elems, sp, diags)
+    | name == "while" -> desugar-while(elems, sp, diags)
+    | name == "|>" -> desugar-pipe(elems, sp, diags)
+    | name == "?" -> desugar-ques(elems, sp, diags)
+    | name == "??" -> desugar-coalesce(elems, sp, diags)
+    | name == "map-lit" -> desugar-map-lit(elems, sp, diags)
+    | name == "mmatch" -> desugar-mmatch(elems, sp, diags)
+    | else -> desugar-operator(name, elems, sp, diags)
 
 ; ---------------------------------------------------------------------------
 ; `(|> x f(a))` → `f(a, x)`. The right-hand side must be a call.
@@ -441,7 +460,12 @@ let is-cmp-op(name: Str) -> Bool =
   name == "<" || name == ">" || name == "<=" || name == ">=" || name == "="
 
 let desugar-operator(name: Str, elems: List Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast =
-  if (is-fold-op(name)) -> desugar-fold(name, elems, sp, diags) | if (is-sub-op(name)) -> desugar-sub(name, elems, sp, diags) | if (is-div-op(name)) -> desugar-div(name, elems, sp, diags) | if (is-cmp-op(name)) -> desugar-cmp(name, elems, sp, diags) | ParenNode(map-desugar(elems, diags), sp)
+  cond
+    | is-fold-op(name) -> desugar-fold(name, elems, sp, diags)
+    | is-sub-op(name) -> desugar-sub(name, elems, sp, diags)
+    | is-div-op(name) -> desugar-div(name, elems, sp, diags)
+    | is-cmp-op(name) -> desugar-cmp(name, elems, sp, diags)
+    | else -> ParenNode(map-desugar(elems, diags), sp)
 
 let desugar-arity-fail(name: Str, how: Str, fallback: Ast, sp: Span, diags: Ref (List DesugarError)) -> Ast {
   push-diag!(diags, sp, "E_DESUGAR_ARITY", String.concat(name, " expects ", how))
@@ -765,16 +789,18 @@ let project-ctor-name(ast: Ast) -> Maybe Str =
 
 let classify-paren(head: Ast, rest: List Ast, pat: Ast, rec-id: Ref Int) -> PatKind {
   let n = sym-text(head)
-  if (n == "project") ->
-    match (project-ctor-name(pat))
-      | Some(cname) -> CtorPat(cname, [], pat)
-      | None -> AnyPat |
-  if (n == "recpat") -> classify-recpat(rest, pat, rec-id) |
-  if (n == "guard" || n == "_" || is-lower-start(n)) -> AnyPat |
-  if (n != "") -> CtorPat(n, rest, pat) |
-  match (project-ctor-name(head))
-    | Some(cname) -> CtorPat(cname, rest, pat)
-    | None -> AnyPat
+  cond
+    | n == "project" ->
+      match (project-ctor-name(pat))
+        | Some(cname) -> CtorPat(cname, [], pat)
+        | None -> AnyPat
+    | n == "recpat" -> classify-recpat(rest, pat, rec-id)
+    | n == "guard" || n == "_" || is-lower-start(n) -> AnyPat
+    | n != "" -> CtorPat(n, rest, pat)
+    | else ->
+      match (project-ctor-name(head))
+        | Some(cname) -> CtorPat(cname, rest, pat)
+        | None -> AnyPat
 }
 
 let classify-recpat(rest: List Ast, pat: Ast, rec-id: Ref Int) -> PatKind =

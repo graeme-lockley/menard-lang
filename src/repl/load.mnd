@@ -47,7 +47,11 @@ let path-at(xs: List Str, i: Int, fallback: Str) -> Str =
       if (i <= 0) -> p | path-at(rest, i - 1, fallback)
 
 let parse-code(msg: Str) -> Str =
-  if (String.contains("unclosed", msg)) -> "E_PARSE_UNCLOSED" | if (String.contains("'!'", msg)) -> "E_PARSE_BANG" | if (String.contains("unterminated", msg)) -> "E_PARSE_STRING" | "E_PARSE"
+  cond
+    | String.contains("unclosed", msg) -> "E_PARSE_UNCLOSED"
+    | String.contains("'!'", msg) -> "E_PARSE_BANG"
+    | String.contains("unterminated", msg) -> "E_PARSE_STRING"
+    | else -> "E_PARSE"
 
 let resolve-help(code: Str, help: Maybe Str) -> Maybe Str =
   match (help)
@@ -111,7 +115,13 @@ let first-rest-error(paths: List Str, fallback: Str, es: List RestError) -> Repl
     | RestError(sp, code, msg) :: _ -> ReplError(sp, code, msg, catalogue-help(code), path-at(paths, sp.origin, fallback))
 
 let flat-error-code(msg: Str) -> Str =
-  if (String.starts-with("module not found", msg)) -> "E_IMPORT_MISSING" | if (String.contains("parse error in", msg)) -> "E_PARSE" | if (String.contains("casing error in", msg)) -> "E_CASING" | if (String.contains("desugar error in", msg)) -> "E_PARSE" | if (String.starts-with("E_IMPORT", msg)) -> "E_IMPORT" | "E_IMPORT"
+  cond
+    | String.starts-with("module not found", msg) -> "E_IMPORT_MISSING"
+    | String.contains("parse error in", msg) -> "E_PARSE"
+    | String.contains("casing error in", msg) -> "E_CASING"
+    | String.contains("desugar error in", msg) -> "E_PARSE"
+    | String.starts-with("E_IMPORT", msg) -> "E_IMPORT"
+    | else -> "E_IMPORT"
 
 let load-imported-forms(path: Str, src: Str) -> Result FormSet ReplError =
   match (flatten-module-graph-eval(path, src))

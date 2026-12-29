@@ -28,7 +28,10 @@ let insert-sorted(a: Ast, xs: List Ast) -> List Ast =
   match (xs)
     | [] -> [a]
     | h :: t ->
-      if (span-start(a) < span-start(h)) -> a :: xs | if (span-start(a) == span-start(h) && ast-span(a).end < ast-span(h).end) -> a :: xs | h :: insert-sorted(a, t)
+      cond
+        | span-start(a) < span-start(h) -> a :: xs
+        | span-start(a) == span-start(h) && ast-span(a).end < ast-span(h).end -> a :: xs
+        | else -> h :: insert-sorted(a, t)
 
 let push-point(a: Ast, acc: List Ast) -> List Ast =
   insert-sorted(a, acc)
@@ -81,11 +84,13 @@ let walk-stmts(xs: List Ast, acc: List Ast) -> List Ast =
       {
         let acc1 = push-point(h, acc)
         let acc2 =
-          if (is-head(h, "let") || is-head(h, "defn")) -> walk-expr(h, acc1) |
-          if (is-head(h, "return") || is-head(h, "defer")) ->
-            match (h)
-              | ParenNode(_ :: e :: _, _) -> walk-expr(e, acc1)
-              | _ -> acc1 | walk-expr(h, acc1)
+          cond
+            | is-head(h, "let") || is-head(h, "defn") -> walk-expr(h, acc1)
+            | is-head(h, "return") || is-head(h, "defer") ->
+              match (h)
+                | ParenNode(_ :: e :: _, _) -> walk-expr(e, acc1)
+                | _ -> acc1
+            | else -> walk-expr(h, acc1)
         walk-stmts(t, acc2)
       }
 

@@ -44,7 +44,12 @@ let pow2(n: Int) -> Int =
 
 ; Limb i of a 64-bit limb tuple, or 0 past the top.
 let limb-at(i: Int, a: Int, b: Int, c: Int, d: Int) -> Int =
-  if (i == 0) -> a | if (i == 1) -> b | if (i == 2) -> c | if (i == 3) -> d | 0
+  cond
+    | i == 0 -> a
+    | i == 1 -> b
+    | i == 2 -> c
+    | i == 3 -> d
+    | else -> 0
 
 ; Logical right shift of a 64-bit limb tuple by k bits (0..63).
 let shift-right-64(a: Int, b: Int, c: Int, d: Int, k: Int) -> Int * Int * Int * Int {
@@ -62,7 +67,10 @@ let shift-right-64(a: Int, b: Int, c: Int, d: Int, k: Int) -> Int * Int * Int * 
 ; XOR of two 16-bit limbs through an arithmetic bit loop.
 let xor16(a: Int, b: Int) -> Int =
   loop (x = a, y = b, bit = 1, acc = 0)
-    if (x == 0 && y == 0) -> acc | if (x % 2 != y % 2) -> recur(x / 2, y / 2, bit * 2, acc + bit) | recur(x / 2, y / 2, bit * 2, acc)
+    cond
+      | x == 0 && y == 0 -> acc
+      | x % 2 != y % 2 -> recur(x / 2, y / 2, bit * 2, acc + bit)
+      | else -> recur(x / 2, y / 2, bit * 2, acc)
 
 ; Limb-wise XOR of two 64-bit limb tuples.
 let xor-64(a0: Int, a1: Int, a2: Int, a3: Int, b0: Int, b1: Int, b2: Int, b3: Int) -> Int * Int * Int * Int =

@@ -152,7 +152,10 @@ pub let offset-minutes(o: Offset) -> Int =
 let floor-div(a: Int, b: Int) -> Int {
   let q = a / b
   let r = a % b
-  if (r == 0) -> q | if (a < 0 != (b < 0)) -> q - 1 | q
+  cond
+    | r == 0 -> q
+    | a < 0 != (b < 0) -> q - 1
+    | else -> q
 }
 
 ; Days from civil (y, m, d) to 1970-01-01, proleptic Gregorian.
@@ -248,8 +251,11 @@ let leap-year(y: Int) -> Bool =
 
 ; Number of days in month m of year y.
 let days-in-month(y: Int, m: Int) -> Int =
-  if (m == 2) ->
-    if (leap-year(y)) -> 29 | 28 | if (m == 4 || m == 6 || m == 9 || m == 11) -> 30 | 31
+  cond
+    | m == 2 ->
+      if (leap-year(y)) -> 29 | 28
+    | m == 4 || m == 6 || m == 9 || m == 11 -> 30
+    | else -> 31
 
 ; Add n civil days, preserving the time fields and fixed offset.
 ; @test {
@@ -341,24 +347,34 @@ let pad2(n: Int) -> Str =
 
 ; pad3.
 let pad3(n: Int) -> Str =
-  if (n < 10) -> String.concat("00", show(n)) | if (n < 100) -> String.concat("0", show(n)) | show(n)
+  cond
+    | n < 10 -> String.concat("00", show(n))
+    | n < 100 -> String.concat("0", show(n))
+    | else -> show(n)
 
 ; pad4.
 let pad4(n: Int) -> Str {
   let s = show(n)
   let len = String.length(s)
-  if (len >= 4) -> s | if (len == 3) -> String.concat("0", s) | if (len == 2) -> String.concat("00", s) | if (len == 1) -> String.concat("000", s) | "0000"
+  cond
+    | len >= 4 -> s
+    | len == 3 -> String.concat("0", s)
+    | len == 2 -> String.concat("00", s)
+    | len == 1 -> String.concat("000", s)
+    | else -> "0000"
 }
 
 ; format-offset.
 let format-offset(o: Offset) -> Str {
   let m = o.minutes
-  if (m == 0) -> "Z" |
-  if (m > 0) -> String.concat("+", pad2(m / 60), ":", pad2(m % 60)) |
-  {
-    let am = 0 - m
-    String.concat("-", pad2(am / 60), ":", pad2(am % 60))
-  }
+  cond
+    | m == 0 -> "Z"
+    | m > 0 -> String.concat("+", pad2(m / 60), ":", pad2(m % 60))
+    | else ->
+      {
+        let am = 0 - m
+        String.concat("-", pad2(am / 60), ":", pad2(am % 60))
+      }
 }
 
 ; ISO-8601 instant in the given offset: `YYYY-MM-DDTHH:MM:SS.mmmZ` or `±HH:MM`.
@@ -398,12 +414,14 @@ let parse-digits(s: Str, i: Int, n: Int) -> Maybe Int =
 
 ; parse-digits-acc.
 let parse-digits-acc(s: Str, i: Int, n: Int, acc: Int) -> Maybe Int =
-  if (n == 0) -> Some(acc) |
-  if (i >= String.length(s)) -> None |
-  {
-    let d = digit-at(s, i)
-    if (d < 0) -> None | parse-digits-acc(s, i + 1, n - 1, acc * 10 + d)
-  }
+  cond
+    | n == 0 -> Some(acc)
+    | i >= String.length(s) -> None
+    | else ->
+      {
+        let d = digit-at(s, i)
+        if (d < 0) -> None | parse-digits-acc(s, i + 1, n - 1, acc * 10 + d)
+      }
 
 ; Expect byte b at i.
 let expect-byte(s: Str, i: Int, b: Int) -> Bool =
@@ -411,7 +429,10 @@ let expect-byte(s: Str, i: Int, b: Int) -> Bool =
 
 ; Parse `Z` or `±HH:MM` at index i as (sign, hh, mm, next-index), or None on syntax failure.
 let parse-offset-at(s: Str, i: Int) -> Maybe (Int * Int * Int * Int) =
-  if (expect-byte(s, i, 90)) -> Some((1, 0, 0, i + 1)) | if (expect-byte(s, i, 43) || expect-byte(s, i, 45)) -> parse-offset-hm(s, i) | None
+  cond
+    | expect-byte(s, i, 90) -> Some((1, 0, 0, i + 1))
+    | expect-byte(s, i, 43) || expect-byte(s, i, 45) -> parse-offset-hm(s, i)
+    | else -> None
 
 ; parse-offset-hm.
 let parse-offset-hm(s: Str, i: Int) -> Maybe (Int * Int * Int * Int) {
@@ -575,4 +596,10 @@ let finish-parse(s: Str, year: Int, month: Int, day: Int, hour: Int, minute: Int
   match (parse-offset-at(s, 23))
     | None -> Err(InvalidFormat)
     | Some(off) ->
-      if (off.4 != String.length(s)) -> Err(InvalidFormat) | if (month < 1 || month > 12) -> Err(InvalidDate) | if (day < 1 || day > days-in-month(year, month)) -> Err(InvalidDate) | if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) -> Err(InvalidTime) | if (off.2 > 23 || off.3 > 59) -> Err(InvalidOffset) | Ok(from-datetime(DateTime(year, month, day, hour, minute, second, millis, fixed-offset(off.1 * (off.2 * 60 + off.3)))))
+      cond
+        | off.4 != String.length(s) -> Err(InvalidFormat)
+        | month < 1 || month > 12 -> Err(InvalidDate)
+        | day < 1 || day > days-in-month(year, month) -> Err(InvalidDate)
+        | hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59 -> Err(InvalidTime)
+        | off.2 > 23 || off.3 > 59 -> Err(InvalidOffset)
+        | else -> Ok(from-datetime(DateTime(year, month, day, hour, minute, second, millis, fixed-offset(off.1 * (off.2 * 60 + off.3)))))

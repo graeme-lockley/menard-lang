@@ -177,7 +177,10 @@ let lines-of(s: Str) -> List Line {
   let n = String.length(s)
   reverse(
     loop (i = 0, start = 0, num = 1, out = [])
-      if (i > n) -> out | if (i == n || String.byte(i, s) == 10) -> recur(i + 1, i + 1, num + 1, Line(num, start, line-text(s, start, i)) :: out) | recur(i + 1, start, num, out)
+      cond
+        | i > n -> out
+        | i == n || String.byte(i, s) == 10 -> recur(i + 1, i + 1, num + 1, Line(num, start, line-text(s, start, i)) :: out)
+        | else -> recur(i + 1, start, num, out)
   )
 }
 
@@ -213,7 +216,10 @@ let close-bracket(b: Int) -> Bool =
   b == 125 || b == 41 || b == 93
 
 let bump-depth(depth: Int, b: Int) -> Int =
-  if (open-bracket(b)) -> depth + 1 | if (close-bracket(b) && depth > 0) -> depth - 1 | depth
+  cond
+    | open-bracket(b) -> depth + 1
+    | close-bracket(b) && depth > 0 -> depth - 1
+    | else -> depth
 
 ; Rewrite the depth-0 `=>` separator to `==`. Both are two bytes, so
 ; columns stay aligned. A `=>` inside `{}` or a string is a map entry.
@@ -221,42 +227,44 @@ let rewrite(s: Str, i: Int, n: Int, depth: Int, in-str: Bool, esc: Bool, done: B
   if (i >= n) -> Step(Buf.take-str!(sb), depth, in-str, done, before) |
   {
     let b = String.byte(i, s)
-    if (in-str && esc) ->
-      {
-        Buf.append-byte!(sb, b)
-        rewrite(s, i + 1, n, depth, true, false, done, before, sb)
-      } |
-    if (in-str && b == 92) ->
-      {
-        Buf.append-byte!(sb, b)
-        rewrite(s, i + 1, n, depth, true, true, done, before, sb)
-      } |
-    if (in-str && b == 34) ->
-      {
-        Buf.append-byte!(sb, b)
-        rewrite(s, i + 1, n, depth, false, false, done, before, sb)
-      } |
-    if (in-str) ->
-      {
-        Buf.append-byte!(sb, b)
-        rewrite(s, i + 1, n, depth, true, false, done, before, sb)
-      } |
-    if (b == 34) ->
-      {
-        Buf.append-byte!(sb, b)
-        rewrite(s, i + 1, n, depth, true, false, done, String.concat(before, String.slice(i, 1, s)), sb)
-      } |
-    if (not(done) && depth == 0 && b == 61 && i + 1 < n && String.byte(i + 1, s) == 62) ->
-      {
-        Buf.append!(sb, "==")
-        rewrite(s, i + 2, n, depth, false, false, true, before, sb)
-      } |
-    {
-      Buf.append-byte!(sb, b)
-      let pre =
-        if (done) -> before | String.concat(before, String.slice(i, 1, s))
-      rewrite(s, i + 1, n, bump-depth(depth, b), false, false, done, pre, sb)
-    }
+    cond
+      | in-str && esc ->
+        {
+          Buf.append-byte!(sb, b)
+          rewrite(s, i + 1, n, depth, true, false, done, before, sb)
+        }
+      | in-str && b == 92 ->
+        {
+          Buf.append-byte!(sb, b)
+          rewrite(s, i + 1, n, depth, true, true, done, before, sb)
+        }
+      | in-str && b == 34 ->
+        {
+          Buf.append-byte!(sb, b)
+          rewrite(s, i + 1, n, depth, false, false, done, before, sb)
+        }
+      | in-str ->
+        {
+          Buf.append-byte!(sb, b)
+          rewrite(s, i + 1, n, depth, true, false, done, before, sb)
+        }
+      | b == 34 ->
+        {
+          Buf.append-byte!(sb, b)
+          rewrite(s, i + 1, n, depth, true, false, done, String.concat(before, String.slice(i, 1, s)), sb)
+        }
+      | not(done) && depth == 0 && b == 61 && i + 1 < n && String.byte(i + 1, s) == 62 ->
+        {
+          Buf.append!(sb, "==")
+          rewrite(s, i + 2, n, depth, false, false, true, before, sb)
+        }
+      | else ->
+        {
+          Buf.append-byte!(sb, b)
+          let pre =
+            if (done) -> before | String.concat(before, String.slice(i, 1, s))
+          rewrite(s, i + 1, n, bump-depth(depth, b), false, false, done, pre, sb)
+        }
   }
 
 let rewrite-from(s: Str, depth: Int, in-str: Bool, done: Bool, before: Str) -> Step =
@@ -270,7 +278,10 @@ let tag-end(text: Str) -> Int {
 }
 
 let find-tag(text: Str, i: Int, n: Int) -> Int =
-  if (i + 5 > n) -> 0 | if (String.slice(i, 5, text) == "@test" && (i + 5 == n || String.byte(i + 5, text) != 45)) -> i | find-tag(text, i + 1, n)
+  cond
+    | i + 5 > n -> 0
+    | String.slice(i, 5, text) == "@test" && (i + 5 == n || String.byte(i + 5, text) != 45) -> i
+    | else -> find-tag(text, i + 1, n)
 
 let join-raw(prev: Str, more: Str) -> Str =
   if (prev == "") -> more | String.concat(prev, String.concat("\n", more))
@@ -317,7 +328,10 @@ let start-test(line: Line, rest: List Line) -> Draft =
     | Line(_, _, text) -> start-tagged(line, rest, tag-end(text), false)
 
 let find-native-tag(text: Str, i: Int, n: Int) -> Int =
-  if (i + 12 > n) -> 0 | if (String.slice(i, 12, text) == "@test-native") -> i | find-native-tag(text, i + 1, n)
+  cond
+    | i + 12 > n -> 0
+    | String.slice(i, 12, text) == "@test-native" -> i
+    | else -> find-native-tag(text, i + 1, n)
 
 let native-tag-end(text: Str) -> Int {
   let n = String.length(text)
@@ -351,7 +365,11 @@ let keep-spec(spec: Str) -> Bool =
   String.starts-with("std/", spec) || String.starts-with("github:", spec)
 
 let read-quoted(s: Str, i: Int, n: Int) -> Int =
-  if (i >= n) -> n | if (String.byte(i, s) == 34) -> i | if (String.byte(i, s) == 92 && i + 1 < n) -> read-quoted(s, i + 2, n) | read-quoted(s, i + 1, n)
+  cond
+    | i >= n -> n
+    | String.byte(i, s) == 34 -> i
+    | String.byte(i, s) == 92 && i + 1 < n -> read-quoted(s, i + 2, n)
+    | else -> read-quoted(s, i + 1, n)
 
 let read-word(s: Str, i: Int, n: Int) -> Int =
   if (i >= n || is-ws(String.byte(i, s))) -> i | read-word(s, i + 1, n)
@@ -420,20 +438,22 @@ let scan-extra(line: Line, body: Str, rest: List Line, sc: Scan) -> Scan {
 let scan-comment(line: Line, rest: List Line, sc: Scan, body: Str) -> Scan =
   match (line)
     | Line(num, start, _) ->
-      if (String.starts-with("@module ", body)) -> scan-module(num, start, body, rest, sc) |
-      if (String.starts-with("@test-import", body)) -> scan-extra(line, body, rest, sc) |
-      if (String.starts-with("@test-native", body)) ->
-        if (native-body-empty(body)) -> scan-lines(rest, sc) |
-        {
-          let d = start-native(line, rest)
-          scan-lines(drop-lines(rest, draft-span(d) - 1), add-test(sc, d))
-        } |
-      if (String.starts-with("@test-", body)) -> scan-lines(rest, sc) |
-      if (String.starts-with("@test", body)) ->
-        {
-          let d = start-test(line, rest)
-          scan-lines(drop-lines(rest, draft-span(d) - 1), add-test(sc, d))
-        } | scan-lines(rest, sc)
+      cond
+        | String.starts-with("@module ", body) -> scan-module(num, start, body, rest, sc)
+        | String.starts-with("@test-import", body) -> scan-extra(line, body, rest, sc)
+        | String.starts-with("@test-native", body) ->
+          if (native-body-empty(body)) -> scan-lines(rest, sc) |
+          {
+            let d = start-native(line, rest)
+            scan-lines(drop-lines(rest, draft-span(d) - 1), add-test(sc, d))
+          }
+        | String.starts-with("@test-", body) -> scan-lines(rest, sc)
+        | String.starts-with("@test", body) ->
+          {
+            let d = start-test(line, rest)
+            scan-lines(drop-lines(rest, draft-span(d) - 1), add-test(sc, d))
+          }
+        | else -> scan-lines(rest, sc)
 
 let scan-import(line: Line, rest: List Line, sc: Scan) -> Scan =
   match (sc)
@@ -631,7 +651,14 @@ let drop-gen(abs: Str) -> Unit {
 let decl-name-line(text: Str) -> Maybe Str {
   let t = trim(text)
   let start =
-    if (String.starts-with("pub let ", t)) -> 8 | if (String.starts-with("let ", t)) -> 4 | if (String.starts-with("pub defn ", t)) -> 9 | if (String.starts-with("defn ", t)) -> 5 | if (String.starts-with("pub record ", t)) -> 11 | if (String.starts-with("record ", t)) -> 7 | -1
+    cond
+      | String.starts-with("pub let ", t) -> 8
+      | String.starts-with("let ", t) -> 4
+      | String.starts-with("pub defn ", t) -> 9
+      | String.starts-with("defn ", t) -> 5
+      | String.starts-with("pub record ", t) -> 11
+      | String.starts-with("record ", t) -> 7
+      | else -> -1
   if (start < 0 || start >= String.length(t)) -> None |
   {
     let n = String.length(t)
@@ -677,31 +704,33 @@ let one-source(abs: Str, display: Str, src: Str, failed: Ref Bool) -> Maybe DocC
   let bare = collect-bare(lines, [])
   match (sc)
     | Scan(_, _, _, _, _, tests, saw) ->
-      if (not(saw)) ->
-        {
-          drop-gen(abs)
-          if (bare == []) -> None | Some(DocCase("", display, bare))
-        } |
-      if (tests == []) ->
-        {
-          drop-gen(abs)
-          if (bare == []) -> None | Some(DocCase("", display, bare))
-        } |
-      {
-        let gen = doctest-path(abs)
-        let named = name-drafts(tests, [], [])
-        let infos = append(bare, map-infos(named, []))
-        if (gen-fresh(abs, gen)) -> Some(DocCase(gen, display, infos)) |
-        {
-          let text = render(display, abs, sc, named)
-          if (write-if-changed(gen, text)) -> Some(DocCase(gen, display, infos)) |
+      cond
+        | not(saw) ->
           {
-            set!(failed, true)
-            report-span-help(display, src, blank-span(), "error", "E_TEST", "cannot write generated tests", catalogue-help("E_TEST"))
-            None
+            drop-gen(abs)
+            if (bare == []) -> None | Some(DocCase("", display, bare))
           }
-        }
-      }
+        | tests == [] ->
+          {
+            drop-gen(abs)
+            if (bare == []) -> None | Some(DocCase("", display, bare))
+          }
+        | else ->
+          {
+            let gen = doctest-path(abs)
+            let named = name-drafts(tests, [], [])
+            let infos = append(bare, map-infos(named, []))
+            if (gen-fresh(abs, gen)) -> Some(DocCase(gen, display, infos)) |
+            {
+              let text = render(display, abs, sc, named)
+              if (write-if-changed(gen, text)) -> Some(DocCase(gen, display, infos)) |
+              {
+                set!(failed, true)
+                report-span-help(display, src, blank-span(), "error", "E_TEST", "cannot write generated tests", catalogue-help("E_TEST"))
+                None
+              }
+            }
+          }
 }
 
 let map-infos(named: List Named, acc: List CaseInfo) -> List CaseInfo =
@@ -749,6 +778,9 @@ let walk-child(dir: Str, child: Str, rest: List Str, failed: Ref Bool, acc: List
 pub let prepare-doctests(path: Str) -> Result (List DocCase) Str {
   let failed = ref(false)
   let cases =
-    if (is-dir(path)) -> reverse(walk(path, failed, [])) | if (under-cache(path)) -> [] | reverse(consider(path, failed, []))
+    cond
+      | is-dir(path) -> reverse(walk(path, failed, []))
+      | under-cache(path) -> []
+      | else -> reverse(consider(path, failed, []))
   if (deref(failed)) -> Err("") | Ok(cases)
 }

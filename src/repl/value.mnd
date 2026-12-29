@@ -80,7 +80,32 @@ pub let repl-ctor-fields(c: ReplCtor) -> List Str =
 ; ---------------------------------------------------------------------------
 ; Constructor table (host ctor-tags.ts parity)
 pub let builtin-ctor-tag(name: Str) -> Maybe Int =
-  if (name == "Nil") -> Some(0) | if (name == "Cons") -> Some(1) | if (name == "None") -> Some(2) | if (name == "Some") -> Some(3) | if (name == "Ok") -> Some(4) | if (name == "Err") -> Some(5) | if (name == "NotFound") -> Some(20) | if (name == "Permission") -> Some(21) | if (name == "Exists") -> Some(22) | if (name == "IsADirectory") -> Some(23) | if (name == "NotADirectory") -> Some(24) | if (name == "InvalidPath") -> Some(25) | if (name == "TooLarge") -> Some(26) | if (name == "Other") -> Some(27) | if (name == "Timeout") -> Some(28) | if (name == "TlsVerifyFailed") -> Some(29) | if (name == "Exited") -> Some(30) | if (name == "Signalled") -> Some(31) | if (name == "SpawnOutput") -> Some(32) | if (name == "NotExecutable") -> Some(33) | if (name == "InvalidArgument") -> Some(34) | if (name == "TooManyArguments") -> Some(35) | if (name == "Unsupported") -> Some(36) | if (name == "TlsHandshakeFailed") -> Some(37) | None
+  cond
+    | name == "Nil" -> Some(0)
+    | name == "Cons" -> Some(1)
+    | name == "None" -> Some(2)
+    | name == "Some" -> Some(3)
+    | name == "Ok" -> Some(4)
+    | name == "Err" -> Some(5)
+    | name == "NotFound" -> Some(20)
+    | name == "Permission" -> Some(21)
+    | name == "Exists" -> Some(22)
+    | name == "IsADirectory" -> Some(23)
+    | name == "NotADirectory" -> Some(24)
+    | name == "InvalidPath" -> Some(25)
+    | name == "TooLarge" -> Some(26)
+    | name == "Other" -> Some(27)
+    | name == "Timeout" -> Some(28)
+    | name == "TlsVerifyFailed" -> Some(29)
+    | name == "Exited" -> Some(30)
+    | name == "Signalled" -> Some(31)
+    | name == "SpawnOutput" -> Some(32)
+    | name == "NotExecutable" -> Some(33)
+    | name == "InvalidArgument" -> Some(34)
+    | name == "TooManyArguments" -> Some(35)
+    | name == "Unsupported" -> Some(36)
+    | name == "TlsHandshakeFailed" -> Some(37)
+    | else -> None
 
 pub let ctors-new() -> Ctors =
   Ctors(ref(Map.empty()), ref(1000))
@@ -268,15 +293,24 @@ let rank-of(v: Value) -> Int =
     | VVariant(_, _) -> 15
 
 let cmp-int(x: Int, y: Int) -> Int =
-  if (x < y) -> -1 | if (x > y) -> 1 | 0
+  cond
+    | x < y -> -1
+    | x > y -> 1
+    | else -> 0
 
 let cmp-str(x: Str, y: Str) -> Int {
   let c = compare(x, y)
-  if (c < 0) -> -1 | if (c > 0) -> 1 | 0
+  cond
+    | c < 0 -> -1
+    | c > 0 -> 1
+    | else -> 0
 }
 
 let cmp-bool(x: Bool, y: Bool) -> Int =
-  if (x == y) -> 0 | if (not(x)) -> -1 | 1
+  cond
+    | x == y -> 0
+    | not(x) -> -1
+    | else -> 1
 
 let compare-list-values(ctors: Ctors, xs: List Value, ys: List Value) -> Int =
   match (xs, ys)

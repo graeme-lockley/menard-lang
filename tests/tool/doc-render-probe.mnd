@@ -8,7 +8,13 @@ let arg-or(i: Int) -> Str =
   if (i < arg-count()) -> arg(i) | ""
 
 let links-for(mode: Str) -> RenderLinks =
-  if (mode == "server") -> server-links-for(7, false) | if (mode == "server-watch") -> server-links-for(7, true) | if (mode == "static-index") -> static-links("index.html") | if (mode == "static-module") -> static-links("module/std/alpha.html") | if (mode == "static-source") -> static-links("source/std/alpha.html") | static-links("404.html")
+  cond
+    | mode == "server" -> server-links-for(7, false)
+    | mode == "server-watch" -> server-links-for(7, true)
+    | mode == "static-index" -> static-links("index.html")
+    | mode == "static-module" -> static-links("module/std/alpha.html")
+    | mode == "static-source" -> static-links("source/std/alpha.html")
+    | else -> static-links("404.html")
 
 let print-html(html: Str) -> Int =
   match (write(stdout, html))
@@ -16,15 +22,17 @@ let print-html(html: Str) -> Int =
     | Err(_) -> 1
 
 let render-one(model: DocModel, l: RenderLinks, page: Str, id: Str) -> Str =
-  if (page == "index") -> render-index(model, l) |
-  if (page == "notfound") -> render-not-found(l) |
-  if (page == "message") -> render-message("405 — Method <not> allowed", "Only GET & HEAD.", l) |
-  {
-    match (find-module(model, id))
-      | None -> render-not-found(l)
-      | Some(m) ->
-        if (page == "source") -> render-source(model, m, l) | render-module(model, m, l)
-  }
+  cond
+    | page == "index" -> render-index(model, l)
+    | page == "notfound" -> render-not-found(l)
+    | page == "message" -> render-message("405 — Method <not> allowed", "Only GET & HEAD.", l)
+    | else ->
+      {
+        match (find-module(model, id))
+          | None -> render-not-found(l)
+          | Some(m) ->
+            if (page == "source") -> render-source(model, m, l) | render-module(model, m, l)
+      }
 
 let main() -> Int {
   let base = arg-or(0)

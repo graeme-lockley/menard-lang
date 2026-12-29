@@ -77,7 +77,10 @@ let contains-test(path: Str) -> Bool =
 
 ; A `*.test.mnd` file, or any other `*.mnd` file that carries `@test`.
 let is-test-file(path: Str) -> Bool =
-  if (String.ends-with(".test.mnd", path)) -> true | if (String.ends-with(".mnd", path)) -> contains-test(path) | false
+  cond
+    | String.ends-with(".test.mnd", path) -> true
+    | String.ends-with(".mnd", path) -> contains-test(path)
+    | else -> false
 
 ; Walk dir, collecting test files onto acc.
 let walk(dir: Str, acc: List Str) -> List Str =
@@ -94,20 +97,29 @@ let walk-names(dir: Str, names: List Str, acc: List Str) -> List Str =
 
 ; A child path: descend into directories, keep test files.
 let walk-child(dir: Str, child: Str, rest: List Str, acc: List Str) -> List Str =
-  if (is-dir(child)) -> walk-names(dir, rest, walk(child, acc)) | if (is-test-file(child)) -> walk-names(dir, rest, child :: acc) | walk-names(dir, rest, acc)
+  cond
+    | is-dir(child) -> walk-names(dir, rest, walk(child, acc))
+    | is-test-file(child) -> walk-names(dir, rest, child :: acc)
+    | else -> walk-names(dir, rest, acc)
 
 ; Test files under path, or a one-element list when path itself is a test file.
 ; @test member("stdlib/list.test.mnd", discover("stdlib/list.test.mnd")) || member("list.test.mnd", discover("list.test.mnd")) => true
 ; @test member("stdlib/list.test.mnd", discover("stdlib")) || member("list.test.mnd", discover(".")) => true
 ; @test member("examples/sc.mnd", discover("examples/sc.mnd")) || member("basics.mnd", discover("basics.mnd")) => true
 pub let discover(path: Str) -> List Str =
-  if (is-dir(path)) -> reverse(walk(path, [])) | if (is-test-file(path)) -> [path] | []
+  cond
+    | is-dir(path) -> reverse(walk(path, []))
+    | is-test-file(path) -> [path]
+    | else -> []
 
 ; Add one output line to the counts.
 let count-line(line: Str, c: Counts) -> Counts =
   match (c)
     | Counts(p, f) ->
-      if (String.starts-with("pass ", line)) -> Counts(p + 1, f) | if (String.starts-with("fail ", line)) -> Counts(p, f + 1) | c
+      cond
+        | String.starts-with("pass ", line) -> Counts(p + 1, f)
+        | String.starts-with("fail ", line) -> Counts(p, f + 1)
+        | else -> c
 
 ; Fold count-line over lines.
 let count-onto(lines: List Str, c: Counts) -> Counts =

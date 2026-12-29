@@ -103,7 +103,10 @@ let source-ctor-name-digits(n: Str, i: Int, len: Int) -> Str =
   if (i >= len) -> n |
   {
     let b = String.byte(i, n)
-    if (b >= 48 && b <= 57) -> source-ctor-name-digits(n, i + 1, len) | if (b == 95) -> String.slice(i + 1, len - (i + 1), n) | n
+    cond
+      | b >= 48 && b <= 57 -> source-ctor-name-digits(n, i + 1, len)
+      | b == 95 -> String.slice(i + 1, len - (i + 1), n)
+      | else -> n
   }
 
 let source-ctor-name(n: Str) -> Str {
@@ -164,7 +167,10 @@ let eq-clauses(ctors: List DeriveCtor) -> List Ast =
 ; shape tags — not the old `_ -> 1` fallback that made every unequal pair
 ; report `a > b`.
 let cmp-sign(a-idx: Int, b-idx: Int) -> Int =
-  if (a-idx < b-idx) -> -1 | if (a-idx > b-idx) -> 1 | 0
+  cond
+    | a-idx < b-idx -> -1
+    | a-idx > b-idx -> 1
+    | else -> 0
 
 let cmp-b-arm(a-ctor: DeriveCtor, a-idx: Int, b-ctor: DeriveCtor, b-idx: Int) -> List Ast {
   let body =
@@ -215,7 +221,10 @@ let insert-name(x: Str, xs: List Str) -> List Str =
   match (xs)
     | [] -> [x]
     | h :: rest ->
-      if (h == x) -> xs | if (compare(x, h) <= 0) -> x :: xs | h :: insert-name(x, rest)
+      cond
+        | h == x -> xs
+        | compare(x, h) <= 0 -> x :: xs
+        | else -> h :: insert-name(x, rest)
 
 let ctor-type-of(name: Str, ctors: Map Str Str) -> Maybe Str =
   Map.lookup(name, ctors)
@@ -233,7 +242,11 @@ let is-derive-op(name: Str) -> Bool =
   name == "show" || name == "=" || name == "compare" || name == "dump"
 
 let op-prefix(name: Str) -> Str =
-  if (name == "show") -> "show_" | if (name == "=") -> "eq_" | if (name == "compare") -> "compare_" | "dump_"
+  cond
+    | name == "show" -> "show_"
+    | name == "=" -> "eq_"
+    | name == "compare" -> "compare_"
+    | else -> "dump_"
 
 let note-used(ast: Ast, ctors: Map Str Str, acc: List Str) -> List Str =
   match (ast)
@@ -357,20 +370,22 @@ let take-name(ast: Ast) -> Maybe Str =
     | _ -> None
 
 let consider-named(hn: Str, rest: List Ast, acc: TypeAcc) -> TypeAcc =
-  if (hn == "defrec") ->
-    match (rest)
-      | name-ast :: fields ->
-        match (take-name(name-ast))
-          | None -> acc
-          | Some(name) -> acc-add-defrec(acc, name, length(fields))
-      | [] -> acc |
-  if (hn == "variant") ->
-    match (rest)
-      | name-ast :: cs ->
-        match (take-name(name-ast))
-          | None -> acc
-          | Some(name) -> acc-add-variant(acc, name, cs)
-      | [] -> acc | acc
+  cond
+    | hn == "defrec" ->
+      match (rest)
+        | name-ast :: fields ->
+          match (take-name(name-ast))
+            | None -> acc
+            | Some(name) -> acc-add-defrec(acc, name, length(fields))
+        | [] -> acc
+    | hn == "variant" ->
+      match (rest)
+        | name-ast :: cs ->
+          match (take-name(name-ast))
+            | None -> acc
+            | Some(name) -> acc-add-variant(acc, name, cs)
+        | [] -> acc
+    | else -> acc
 
 let consider(ast: Ast, acc: TypeAcc) -> TypeAcc =
   match (unwrap-pub(ast))

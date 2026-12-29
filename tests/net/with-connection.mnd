@@ -37,7 +37,11 @@ let step-connection-return() -> Int {
                         7
                       }
                     )
-                  if (result != 7) -> 4 | if (not(deref(seen-open))) -> 5 | if (is-open(deref(captured))) -> 6 | 0
+                  cond
+                    | result != 7 -> 4
+                    | not(deref(seen-open)) -> 5
+                    | is-open(deref(captured)) -> 6
+                    | else -> 0
                 }
       }
 }
@@ -172,7 +176,10 @@ let step-tls-return() -> Int {
                   | Ok(_) -> false
               match (got)
                 | "ping" ->
-                  if (not(server-ok)) -> 3 | if (not(closed)) -> 4 | 0
+                  cond
+                    | not(server-ok) -> 3
+                    | not(closed) -> 4
+                    | else -> 0
                 | _ -> 5
             }
       }
@@ -272,7 +279,10 @@ let step-tls-cancel() -> Int {
                   | Ok(_) -> false
               Task.cancel(server)
               Task.join(server)
-              if (not(open-before)) -> 3 | if (not(closed-after)) -> 4 | 0
+              cond
+                | not(open-before) -> 3
+                | not(closed-after) -> 4
+                | else -> 0
             }
       }
 }

@@ -307,18 +307,20 @@ let decl-names(form: Ast) -> List Str =
     | _ -> []
 
 let decl-names-kw(h: Ast, name: Ast, more: List Ast) -> List Str =
-  if (is-sym(h, "defn") || is-sym(h, "extern") || is-sym(h, "runtime") || is-sym(h, "defrec") || is-sym(h, "alias")) ->
-    match (name-text(name))
-      | Some(n) -> [n]
-      | None -> [] |
-  if (is-sym(h, "let")) ->
-    match (sym-of(name))
-      | Some(n) -> [n]
-      | None -> [] |
-  if (is-sym(h, "variant")) ->
-    match (name-text(name))
-      | Some(n) -> ctor-names(more, [n])
-      | None -> ctor-names(more, []) | []
+  cond
+    | is-sym(h, "defn") || is-sym(h, "extern") || is-sym(h, "runtime") || is-sym(h, "defrec") || is-sym(h, "alias") ->
+      match (name-text(name))
+        | Some(n) -> [n]
+        | None -> []
+    | is-sym(h, "let") ->
+      match (sym-of(name))
+        | Some(n) -> [n]
+        | None -> []
+    | is-sym(h, "variant") ->
+      match (name-text(name))
+        | Some(n) -> ctor-names(more, [n])
+        | None -> ctor-names(more, [])
+    | else -> []
 
 let collect-names(forms: List Ast, acc: List Str) -> List Str =
   match (forms)

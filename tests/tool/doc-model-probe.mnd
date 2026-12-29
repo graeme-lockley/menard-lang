@@ -123,21 +123,23 @@ let write-content(path: Str, s: Str) -> Int =
 let main() -> Int {
   let mode = arg(0)
   let base = arg(1)
-  if (mode == "build") -> print-json(model-json(load-model(base))) |
-  if (mode == "summary") -> print-json(summary-json(load-model(base))) |
-  if (mode == "refresh") ->
-    {
-      let m0 = load-model(base)
-      let m1 = refresh-model(base, m0)
-      print-json(refresh-json(m0, m1))
-    } |
-  if (mode == "change") ->
-    {
-      let m0 = load-model(base)
-      let rel = arg(2)
-      let content = read-content(arg(3))
-      let _ = write-content(Path.join(rel, base), content)
-      let m1 = refresh-model(base, m0)
-      print-json(change-json(m0, m1))
-    } | 2
+  cond
+    | mode == "build" -> print-json(model-json(load-model(base)))
+    | mode == "summary" -> print-json(summary-json(load-model(base)))
+    | mode == "refresh" ->
+      {
+        let m0 = load-model(base)
+        let m1 = refresh-model(base, m0)
+        print-json(refresh-json(m0, m1))
+      }
+    | mode == "change" ->
+      {
+        let m0 = load-model(base)
+        let rel = arg(2)
+        let content = read-content(arg(3))
+        let _ = write-content(Path.join(rel, base), content)
+        let m1 = refresh-model(base, m0)
+        print-json(change-json(m0, m1))
+      }
+    | else -> 2
 }

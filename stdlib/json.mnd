@@ -38,7 +38,10 @@ pub type JsonError =
 ; pos-at.
 let pos-at(s: Str, i: Int) -> JsonPos =
   loop (j = 0, line = 1, column = 1)
-    if (j >= i || j >= String.length(s)) -> JsonPos(i, line, column) | if (String.byte(j, s) == 10) -> recur(j + 1, line + 1, 1) | recur(j + 1, line, column + 1)
+    cond
+      | j >= i || j >= String.length(s) -> JsonPos(i, line, column)
+      | String.byte(j, s) == 10 -> recur(j + 1, line + 1, 1)
+      | else -> recur(j + 1, line, column + 1)
 
 ; format-pos.
 let format-pos(pos: JsonPos, detail: Str) -> Str =
@@ -68,23 +71,32 @@ pub let error-message(e: JsonError) -> Str =
 
 ; hex-digit.
 let hex-digit(n: Int) -> Str =
-  if (n < 10) -> String.from-int(n) | if (n == 10) -> "a" | if (n == 11) -> "b" | if (n == 12) -> "c" | if (n == 13) -> "d" | if (n == 14) -> "e" | "f"
+  cond
+    | n < 10 -> String.from-int(n)
+    | n == 10 -> "a"
+    | n == 11 -> "b"
+    | n == 12 -> "c"
+    | n == 13 -> "d"
+    | n == 14 -> "e"
+    | else -> "f"
 
 ; escape-byte.
 let escape-byte(sb: StringBuffer, b: Int) -> Unit =
-  if (b == 34) -> Buf.append!(sb, "\\\"") |
-  if (b == 92) -> Buf.append!(sb, "\\\\") |
-  if (b == 8) -> Buf.append!(sb, "\\b") |
-  if (b == 12) -> Buf.append!(sb, "\\f") |
-  if (b == 10) -> Buf.append!(sb, "\\n") |
-  if (b == 13) -> Buf.append!(sb, "\\r") |
-  if (b == 9) -> Buf.append!(sb, "\\t") |
-  if (b < 32) ->
-    {
-      Buf.append!(sb, "\\u00")
-      Buf.append!(sb, hex-digit(b / 16))
-      Buf.append!(sb, hex-digit(b % 16))
-    } | Buf.append-byte!(sb, b)
+  cond
+    | b == 34 -> Buf.append!(sb, "\\\"")
+    | b == 92 -> Buf.append!(sb, "\\\\")
+    | b == 8 -> Buf.append!(sb, "\\b")
+    | b == 12 -> Buf.append!(sb, "\\f")
+    | b == 10 -> Buf.append!(sb, "\\n")
+    | b == 13 -> Buf.append!(sb, "\\r")
+    | b == 9 -> Buf.append!(sb, "\\t")
+    | b < 32 ->
+      {
+        Buf.append!(sb, "\\u00")
+        Buf.append!(sb, hex-digit(b / 16))
+        Buf.append!(sb, hex-digit(b % 16))
+      }
+    | else -> Buf.append-byte!(sb, b)
 
 ; encode-str-bytes.
 let encode-str-bytes(sb: StringBuffer, s: Str, i: Int, n: Int) -> Unit =
@@ -304,37 +316,42 @@ let is-ws(b: Int) -> Bool =
 ; skip-ws.
 let skip-ws(s: Str, i: Int) -> Int =
   loop (j = i)
-    if (j >= String.length(s)) -> j | if (is-ws(String.byte(j, s))) -> recur(j + 1) | j
+    cond
+      | j >= String.length(s) -> j
+      | is-ws(String.byte(j, s)) -> recur(j + 1)
+      | else -> j
 
 ; append-utf8.
 let append-utf8(s: Str, i: Int, sb: StringBuffer, cp: Int) -> Result Unit JsonError =
-  if (cp < 0 || cp > 1114111) -> Err(BadEscape(pos-at(s, i))) |
-  if (cp >= 55296 && cp <= 57343) -> Err(BadEscape(pos-at(s, i))) |
-  if (cp < 128) ->
-    {
-      Buf.append-byte!(sb, cp)
-      Ok(())
-    } |
-  if (cp < 2048) ->
-    {
-      Buf.append-byte!(sb, 192 + cp / 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-      Ok(())
-    } |
-  if (cp < 65536) ->
-    {
-      Buf.append-byte!(sb, 224 + cp / 4096)
-      Buf.append-byte!(sb, 128 + cp / 64 % 64)
-      Buf.append-byte!(sb, 128 + cp % 64)
-      Ok(())
-    } |
-  {
-    Buf.append-byte!(sb, 240 + cp / 262144)
-    Buf.append-byte!(sb, 128 + cp / 4096 % 64)
-    Buf.append-byte!(sb, 128 + cp / 64 % 64)
-    Buf.append-byte!(sb, 128 + cp % 64)
-    Ok(())
-  }
+  cond
+    | cp < 0 || cp > 1114111 -> Err(BadEscape(pos-at(s, i)))
+    | cp >= 55296 && cp <= 57343 -> Err(BadEscape(pos-at(s, i)))
+    | cp < 128 ->
+      {
+        Buf.append-byte!(sb, cp)
+        Ok(())
+      }
+    | cp < 2048 ->
+      {
+        Buf.append-byte!(sb, 192 + cp / 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+        Ok(())
+      }
+    | cp < 65536 ->
+      {
+        Buf.append-byte!(sb, 224 + cp / 4096)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+        Ok(())
+      }
+    | else ->
+      {
+        Buf.append-byte!(sb, 240 + cp / 262144)
+        Buf.append-byte!(sb, 128 + cp / 4096 % 64)
+        Buf.append-byte!(sb, 128 + cp / 64 % 64)
+        Buf.append-byte!(sb, 128 + cp % 64)
+        Ok(())
+      }
 
 ; parse-hex4.
 let parse-hex4(s: Str, i: Int) -> Result (Int * Int) JsonError =
@@ -357,58 +374,62 @@ let parse-escape(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError =
   if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   {
     let b = String.byte(i, s)
-    if (b == 34 || b == 92 || b == 47) ->
-      {
-        Buf.append-byte!(sb, b)
-        Ok(i + 1)
-      } |
-    if (b == 98) ->
-      {
-        Buf.append-byte!(sb, 8)
-        Ok(i + 1)
-      } |
-    if (b == 102) ->
-      {
-        Buf.append-byte!(sb, 12)
-        Ok(i + 1)
-      } |
-    if (b == 110) ->
-      {
-        Buf.append-byte!(sb, 10)
-        Ok(i + 1)
-      } |
-    if (b == 114) ->
-      {
-        Buf.append-byte!(sb, 13)
-        Ok(i + 1)
-      } |
-    if (b == 116) ->
-      {
-        Buf.append-byte!(sb, 9)
-        Ok(i + 1)
-      } |
-    if (b == 117) ->
-      match (parse-hex4(s, i + 1))
-        | Err(e) -> Err(e)
-        | Ok(pair) ->
-          match (append-utf8(s, i, sb, pair.1))
-            | Err(e) -> Err(e)
-            | Ok(_) -> Ok(pair.2) | Err(BadEscape(pos-at(s, i)))
+    cond
+      | b == 34 || b == 92 || b == 47 ->
+        {
+          Buf.append-byte!(sb, b)
+          Ok(i + 1)
+        }
+      | b == 98 ->
+        {
+          Buf.append-byte!(sb, 8)
+          Ok(i + 1)
+        }
+      | b == 102 ->
+        {
+          Buf.append-byte!(sb, 12)
+          Ok(i + 1)
+        }
+      | b == 110 ->
+        {
+          Buf.append-byte!(sb, 10)
+          Ok(i + 1)
+        }
+      | b == 114 ->
+        {
+          Buf.append-byte!(sb, 13)
+          Ok(i + 1)
+        }
+      | b == 116 ->
+        {
+          Buf.append-byte!(sb, 9)
+          Ok(i + 1)
+        }
+      | b == 117 ->
+        match (parse-hex4(s, i + 1))
+          | Err(e) -> Err(e)
+          | Ok(pair) ->
+            match (append-utf8(s, i, sb, pair.1))
+              | Err(e) -> Err(e)
+              | Ok(_) -> Ok(pair.2)
+      | else -> Err(BadEscape(pos-at(s, i)))
   }
 
 ; parse-string-chars.
 let parse-string-chars(s: Str, i: Int, sb: StringBuffer) -> Result Int JsonError =
-  if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
-  if (String.byte(i, s) == 34) -> Ok(i + 1) |
-  if (String.byte(i, s) == 92) ->
-    match (parse-escape(s, i + 1, sb))
-      | Err(e) -> Err(e)
-      | Ok(j) -> parse-string-chars(s, j, sb) |
-  if (String.byte(i, s) < 32) -> Err(UnexpectedChar(pos-at(s, i), String.byte(i, s))) |
-  {
-    Buf.append-byte!(sb, String.byte(i, s))
-    parse-string-chars(s, i + 1, sb)
-  }
+  cond
+    | i >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+    | String.byte(i, s) == 34 -> Ok(i + 1)
+    | String.byte(i, s) == 92 ->
+      match (parse-escape(s, i + 1, sb))
+        | Err(e) -> Err(e)
+        | Ok(j) -> parse-string-chars(s, j, sb)
+    | String.byte(i, s) < 32 -> Err(UnexpectedChar(pos-at(s, i), String.byte(i, s)))
+    | else ->
+      {
+        Buf.append-byte!(sb, String.byte(i, s))
+        parse-string-chars(s, i + 1, sb)
+      }
 
 ; parse-string.
 let parse-string(s: Str, i: Int) -> Result (Str * Int) JsonError =
@@ -474,18 +495,24 @@ let parse-number(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   if (start >= n) -> Err(BadNumber(pos-at(s, i0))) |
   {
     let first = String.byte(start, s)
-    if (first == 48) ->
-      {
-        let int-end = start + 1
-        if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber(pos-at(s, i0))) | scan-number-after-int(s, i0, int-end)
-      } | if (first >= 49 && first <= 57) -> scan-number-after-int(s, i0, scan-digits(s, start)) | Err(BadNumber(pos-at(s, i0)))
+    cond
+      | first == 48 ->
+        {
+          let int-end = start + 1
+          if (int-end < n && String.is-digit-byte(String.byte(int-end, s))) -> Err(BadNumber(pos-at(s, i0))) | scan-number-after-int(s, i0, int-end)
+        }
+      | first >= 49 && first <= 57 -> scan-number-after-int(s, i0, scan-digits(s, start))
+      | else -> Err(BadNumber(pos-at(s, i0)))
   }
 }
 
 ; parse-literal.
 let parse-literal(s: Str, i: Int, lit: Str, value: Json) -> Result (Json * Int) JsonError {
   let n = String.length(lit)
-  if (i + n > String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.slice(i, n, s) == lit) -> Ok((value, i + n)) | Err(Expected(pos-at(s, i), lit))
+  cond
+    | i + n > String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+    | String.slice(i, n, s) == lit -> Ok((value, i + n))
+    | else -> Err(Expected(pos-at(s, i), lit))
 }
 
 ; parse-value.
@@ -494,20 +521,28 @@ let parse-value(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   if (i >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
   {
     let b = String.byte(i, s)
-    if (b == 110) -> parse-literal(s, i, "null", JsonNull) |
-    if (b == 116) -> parse-literal(s, i, "true", JsonBool(true)) |
-    if (b == 102) -> parse-literal(s, i, "false", JsonBool(false)) |
-    if (b == 34) ->
-      match (parse-string(s, i))
-        | Err(e) -> Err(e)
-        | Ok(pair) -> Ok((JsonStr(pair.1), pair.2)) | if (b == 91) -> parse-array(s, i + 1) | if (b == 123) -> parse-object(s, i + 1) | if (b == 45 || String.is-digit-byte(b)) -> parse-number(s, i) | Err(UnexpectedChar(pos-at(s, i), b))
+    cond
+      | b == 110 -> parse-literal(s, i, "null", JsonNull)
+      | b == 116 -> parse-literal(s, i, "true", JsonBool(true))
+      | b == 102 -> parse-literal(s, i, "false", JsonBool(false))
+      | b == 34 ->
+        match (parse-string(s, i))
+          | Err(e) -> Err(e)
+          | Ok(pair) -> Ok((JsonStr(pair.1), pair.2))
+      | b == 91 -> parse-array(s, i + 1)
+      | b == 123 -> parse-object(s, i + 1)
+      | b == 45 || String.is-digit-byte(b) -> parse-number(s, i)
+      | else -> Err(UnexpectedChar(pos-at(s, i), b))
   }
 }
 
 ; parse-array.
 let parse-array(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let i1 = skip-ws(s, i0)
-  if (i1 >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(i1, s) == 93) -> Ok((JsonArray([]), i1 + 1)) | parse-array-items(s, i1, [])
+  cond
+    | i1 >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+    | String.byte(i1, s) == 93 -> Ok((JsonArray([]), i1 + 1))
+    | else -> parse-array-items(s, i1, [])
 }
 
 ; parse-array-items.
@@ -517,13 +552,20 @@ let parse-array-items(s: Str, i0: Int, acc: List Json) -> Result (Json * Int) Js
     | Ok(pair) ->
       {
         let j = skip-ws(s, pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(j, s) == 44) -> parse-array-items(s, j + 1, pair.1 :: acc) | if (String.byte(j, s) == 93) -> Ok((JsonArray(reverse-items(pair.1 :: acc, [])), j + 1)) | Err(UnexpectedChar(pos-at(s, j), String.byte(j, s)))
+        cond
+          | j >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+          | String.byte(j, s) == 44 -> parse-array-items(s, j + 1, pair.1 :: acc)
+          | String.byte(j, s) == 93 -> Ok((JsonArray(reverse-items(pair.1 :: acc, [])), j + 1))
+          | else -> Err(UnexpectedChar(pos-at(s, j), String.byte(j, s)))
       }
 
 ; parse-object.
 let parse-object(s: Str, i0: Int) -> Result (Json * Int) JsonError {
   let i1 = skip-ws(s, i0)
-  if (i1 >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(i1, s) == 125) -> Ok((JsonObject(Map.empty()), i1 + 1)) | parse-object-items(s, i1, Map.empty())
+  cond
+    | i1 >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+    | String.byte(i1, s) == 125 -> Ok((JsonObject(Map.empty()), i1 + 1))
+    | else -> parse-object-items(s, i1, Map.empty())
 }
 
 ; parse-object-items.
@@ -534,16 +576,22 @@ let parse-object-items(s: Str, i0: Int, acc: Map Str Json) -> Result (Json * Int
     | Ok(key-pair) ->
       {
         let j = skip-ws(s, key-pair.2)
-        if (j >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) |
-        if (String.byte(j, s) != 58) -> Err(Expected(pos-at(s, j), ":")) |
-        match (parse-value(s, j + 1))
-          | Err(e) -> Err(e)
-          | Ok(val-pair) ->
-            {
-              let acc2 = Map.set(key-pair.1, val-pair.1, acc)
-              let k = skip-ws(s, val-pair.2)
-              if (k >= String.length(s)) -> Err(UnexpectedEnd(pos-at(s, String.length(s)))) | if (String.byte(k, s) == 44) -> parse-object-items(s, k + 1, acc2) | if (String.byte(k, s) == 125) -> Ok((JsonObject(acc2), k + 1)) | Err(UnexpectedChar(pos-at(s, k), String.byte(k, s)))
-            }
+        cond
+          | j >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+          | String.byte(j, s) != 58 -> Err(Expected(pos-at(s, j), ":"))
+          | else ->
+            match (parse-value(s, j + 1))
+              | Err(e) -> Err(e)
+              | Ok(val-pair) ->
+                {
+                  let acc2 = Map.set(key-pair.1, val-pair.1, acc)
+                  let k = skip-ws(s, val-pair.2)
+                  cond
+                    | k >= String.length(s) -> Err(UnexpectedEnd(pos-at(s, String.length(s))))
+                    | String.byte(k, s) == 44 -> parse-object-items(s, k + 1, acc2)
+                    | String.byte(k, s) == 125 -> Ok((JsonObject(acc2), k + 1))
+                    | else -> Err(UnexpectedChar(pos-at(s, k), String.byte(k, s)))
+                }
       }
 }
 

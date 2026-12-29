@@ -92,7 +92,10 @@ let bi-cmp(xs: List Int, ys: List Int) -> Int =
 let bi-cmp-norm(xs: List Int, ys: List Int) -> Int {
   let lx = length(xs)
   let ly = length(ys)
-  if (lx < ly) -> -1 | if (lx > ly) -> 1 | bi-cmp-hi(reverse(xs), reverse(ys))
+  cond
+    | lx < ly -> -1
+    | lx > ly -> 1
+    | else -> bi-cmp-hi(reverse(xs), reverse(ys))
 }
 
 let bi-cmp-hi(xs: List Int, ys: List Int) -> Int =
@@ -100,7 +103,10 @@ let bi-cmp-hi(xs: List Int, ys: List Int) -> Int =
     | ([], _) -> 0
     | (_, []) -> 0
     | (x :: xt, y :: yt) ->
-      if (x < y) -> -1 | if (x > y) -> 1 | bi-cmp-hi(xt, yt)
+      cond
+        | x < y -> -1
+        | x > y -> 1
+        | else -> bi-cmp-hi(xt, yt)
 
 let bi-mul-limb(xs: List Int, m: Int) -> List Int =
   bi-norm(bi-mul-limb-c(xs, m, 0))
@@ -150,7 +156,10 @@ let bi-mul-int(xs: List Int, n: Int) -> List Int {
 }
 
 let bi-from-int(n: Int) -> List Int =
-  if (n <= 0) -> [] | if (n < limb-base()) -> [n] | [n % limb-base(), n / limb-base()]
+  cond
+    | n <= 0 -> []
+    | n < limb-base() -> [n]
+    | else -> [n % limb-base(), n / limb-base()]
 
 ; `ds` is most-significant digit first.
 let bi-digits-msd(ds: List Int) -> List Int =
@@ -211,7 +220,10 @@ let quot-mid(den: List Int, num: List Int, lo: Int, hi: Int) -> Int {
 
 let round-up(q: Int, rem: List Int, den: List Int) -> Bool {
   let c = bi-cmp(bi-shl-bits(rem, 1), den)
-  if (c > 0) -> true | if (c == 0) -> q % 2 == 1 | false
+  cond
+    | c > 0 -> true
+    | c == 0 -> q % 2 == 1
+    | else -> false
 }
 
 ; ---------------------------------------------------------------------------
@@ -227,7 +239,10 @@ let parse-float(text: Str) -> Result Parsed Str =
 
 let parse-signed(text: Str) -> Result Parsed Str {
   let b = String.byte(0, text)
-  if (b == 43) -> parse-body(text, 1, false, [], false, 0, false) | if (b == 45) -> parse-body(text, 1, true, [], false, 0, false) | parse-body(text, 0, false, [], false, 0, false)
+  cond
+    | b == 43 -> parse-body(text, 1, false, [], false, 0, false)
+    | b == 45 -> parse-body(text, 1, true, [], false, 0, false)
+    | else -> parse-body(text, 0, false, [], false, 0, false)
 }
 
 let parse-body(text: Str, i: Int, neg: Bool, rev-digits: List Int, saw-dot: Bool, frac: Int, saw: Bool) -> Result Parsed Str =
@@ -235,7 +250,11 @@ let parse-body(text: Str, i: Int, neg: Bool, rev-digits: List Int, saw-dot: Bool
 
 let parse-at(text: Str, i: Int, neg: Bool, rev-digits: List Int, saw-dot: Bool, frac: Int, saw: Bool) -> Result Parsed Str {
   let b = String.byte(i, text)
-  if (is-digit-byte(b)) -> parse-digit(text, i, neg, rev-digits, saw-dot, frac, b) | if (b == 46 && not(saw-dot)) -> parse-body(text, i + 1, neg, rev-digits, true, frac, saw) | if (is-exp-mark(b) && saw) -> parse-exp(text, i + 1, neg, rev-digits, frac) | Err("malformed float")
+  cond
+    | is-digit-byte(b) -> parse-digit(text, i, neg, rev-digits, saw-dot, frac, b)
+    | b == 46 && not(saw-dot) -> parse-body(text, i + 1, neg, rev-digits, true, frac, saw)
+    | is-exp-mark(b) && saw -> parse-exp(text, i + 1, neg, rev-digits, frac)
+    | else -> Err("malformed float")
 }
 
 let parse-digit(text: Str, i: Int, neg: Bool, rev-digits: List Int, saw-dot: Bool, frac: Int, b: Int) -> Result Parsed Str {
@@ -252,7 +271,10 @@ let parse-exp(text: Str, i: Int, neg: Bool, rev-digits: List Int, frac: Int) -> 
 
 let parse-exp-sign(text: Str, i: Int, neg: Bool, rev-digits: List Int, frac: Int) -> Result Parsed Str {
   let b = String.byte(i, text)
-  if (b == 43) -> parse-exp-digits(text, i + 1, neg, rev-digits, frac, false, 0, false) | if (b == 45) -> parse-exp-digits(text, i + 1, neg, rev-digits, frac, true, 0, false) | parse-exp-digits(text, i, neg, rev-digits, frac, false, 0, false)
+  cond
+    | b == 43 -> parse-exp-digits(text, i + 1, neg, rev-digits, frac, false, 0, false)
+    | b == 45 -> parse-exp-digits(text, i + 1, neg, rev-digits, frac, true, 0, false)
+    | else -> parse-exp-digits(text, i, neg, rev-digits, frac, false, 0, false)
 }
 
 let parse-exp-digits(text: Str, i: Int, neg: Bool, rev-digits: List Int, frac: Int, exp-neg: Bool, exp: Int, saw: Bool) -> Result Parsed Str =
@@ -348,7 +370,10 @@ let pack-normal-q(neg: Bool, exp2: Int, q: Int) -> Result Str Str =
   if (q >= two53()) -> pack-normal-q(neg, exp2 + 1, two52()) | pack-normal-ok(neg, exp2, q)
 
 let pack-normal-ok(neg: Bool, exp2: Int, q: Int) -> Result Str Str =
-  if (exp2 > 1023) -> Err("non-finite float") | if (q < two52()) -> Err("float conversion failed") | Ok(encode(sign-bit(neg), exp2 + 1023, q - two52()))
+  cond
+    | exp2 > 1023 -> Err("non-finite float")
+    | q < two52() -> Err("float conversion failed")
+    | else -> Ok(encode(sign-bit(neg), exp2 + 1023, q - two52()))
 
 let pack-sub(neg: Bool, q0: Int, rem: List Int, den: List Int) -> Str {
   let q =
@@ -372,7 +397,11 @@ let convert-normal(neg: Bool, exp2: Int, num: List Int, den: List Int) -> Result
   if (exp2 <= 52) -> divide-round(neg, exp2, bi-shl-bits(num, 52 - exp2), den, false) | divide-round(neg, exp2, num, bi-shl-bits(den, exp2 - 52), false)
 
 let convert-exp(neg: Bool, exp2: Int, num: List Int, den: List Int) -> Result Str Str =
-  if (exp2 > 1023) -> Err("non-finite float") | if (exp2 < -1075) -> Ok(signed-zero(neg)) | if (exp2 < -1022) -> convert-sub(neg, num, den) | convert-normal(neg, exp2, num, den)
+  cond
+    | exp2 > 1023 -> Err("non-finite float")
+    | exp2 < -1075 -> Ok(signed-zero(neg))
+    | exp2 < -1022 -> convert-sub(neg, num, den)
+    | else -> convert-normal(neg, exp2, num, den)
 
 let convert-ratio(neg: Bool, num: List Int, den: List Int) -> Result Str Str {
   let est = bi-bitlen(num) - bi-bitlen(den)
@@ -392,7 +421,11 @@ let approx-log10(digits: List Int, e10: Int) -> Int =
 
 let convert-scaled(neg: Bool, digits: List Int, e10: Int) -> Result Str Str {
   let mag = approx-log10(digits, e10)
-  if (length(digits) > 400) -> Err("float literal too long") | if (mag > 400) -> Err("non-finite float") | if (mag < -400) -> Ok(signed-zero(neg)) | convert-parts(neg, digits, e10)
+  cond
+    | length(digits) > 400 -> Err("float literal too long")
+    | mag > 400 -> Err("non-finite float")
+    | mag < -400 -> Ok(signed-zero(neg))
+    | else -> convert-parts(neg, digits, e10)
 }
 
 let convert-trimmed(neg: Bool, digits: List Int, e10: Int) -> Result Str Str =
@@ -414,12 +447,14 @@ let bits-inf(neg: Bool) -> Str =
 ; The 8 payload bytes of one literal. Overflowing numeric forms are still
 ; `Err`; `nan` / `inf` / `-inf` are defined payloads.
 pub let float-bits(text: Str) -> Result Str Str =
-  if (text == "nan") -> Ok(bits-nan()) |
-  if (text == "inf") -> Ok(bits-inf(false)) |
-  if (text == "-inf") -> Ok(bits-inf(true)) |
-  match (parse-float(text))
-    | Err(msg) -> Err(msg)
-    | Ok(p) -> convert-clean(p)
+  cond
+    | text == "nan" -> Ok(bits-nan())
+    | text == "inf" -> Ok(bits-inf(false))
+    | text == "-inf" -> Ok(bits-inf(true))
+    | else ->
+      match (parse-float(text))
+        | Err(msg) -> Err(msg)
+        | Ok(p) -> convert-clean(p)
 
 let hex-digit(n: Int) -> Str =
   String.slice(n, 1, "0123456789abcdef")
@@ -438,7 +473,10 @@ pub let float-hex(text: Str) -> Result Str Str =
     | Ok(bits) -> Ok(hex-from(bits, 0))
 
 let hex-val(c: Int) -> Int =
-  if (c >= 48 && c <= 57) -> c - 48 | if (c >= 97 && c <= 102) -> c - 87 | 0
+  cond
+    | c >= 48 && c <= 57 -> c - 48
+    | c >= 97 && c <= 102 -> c - 87
+    | else -> 0
 
 let unhex-into!(sb: StringBuffer, hex: Str, i: Int) -> Unit =
   if (i >= 16) -> () | unhex-byte!(sb, hex, i)

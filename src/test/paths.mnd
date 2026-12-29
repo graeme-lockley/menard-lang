@@ -6,13 +6,18 @@ import std/string as String
 
 let find-up(rel: Str, dir: Str) -> Str {
   let candidate = Path.join(rel, dir)
-  if (exists(candidate)) -> candidate |
-  if (dir == "/") -> rel |
-  {
-    let up = Path.dirname(dir)
-    if (up == dir) -> rel | find-up(rel, up)
-  }
+  cond
+    | exists(candidate) -> candidate
+    | dir == "/" -> rel
+    | else ->
+      {
+        let up = Path.dirname(dir)
+        if (up == dir) -> rel | find-up(rel, up)
+      }
 }
 
 pub let project-file(path: Str) -> Str =
-  if (Path.is-absolute(path)) -> path | if (exists(path)) -> path | find-up(path, Path.dirname(cwd()))
+  cond
+    | Path.is-absolute(path) -> path
+    | exists(path) -> path
+    | else -> find-up(path, Path.dirname(cwd()))
