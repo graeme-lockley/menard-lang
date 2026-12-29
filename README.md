@@ -23,6 +23,19 @@ Tokens that are not integers are dropped by `List.filter-map(Int.from-str, ...)`
 
 The full string calculator, with custom separators and a `Result` of every negative, is [examples/sc.mnd](examples/sc.mnd). Run its tests with `mn test examples/sc.mnd`.
 
+## Status
+
+Menard is **alpha**. The core language and the `@stable` standard-library modules are
+stable in name and behaviour; `@experimental` modules (including the native-only
+`std/net`, `std/http` and `std/rest`) may change; and the compiler and CLI surface are
+pre-1.0.
+
+The current version is `0.0.0` (release line `0.6.0`), read from [VERSION](VERSION).
+Menard is released under the [MIT Licence](LICENSE).
+
+Supported platforms are macOS arm64 and Linux x86_64. Windows is unsupported. OpenSSL
+is required for `std/net` TLS and `std/http`.
+
 ## The language
 
 - **Values and functions.** Immutable by default. `|>` fills the last argument of a call, so `xs |> List.map(f)` is `List.map(f, xs)`. `?` propagates a missing `Maybe` or failed `Result` from a matching function, and `??` supplies the fallback: `xs |> List.head() ?? 0`.
