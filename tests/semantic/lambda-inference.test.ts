@@ -149,7 +149,8 @@ describe("LANG-05 lambda inference semantics", () => {
         expect(hd[0]!.message, c.name).toBe(
           `lambda parameter ${c.nameParam} has no known type`,
         );
-        expect(hd[0]!.help, c.name).toBe(
+        const hostHelp = hd[0]!.help ?? "";
+        expect(hostHelp, c.name).toBe(
           `annotate parameter ${c.nameParam} with its record or product type`,
         );
         expect(hd[0]!.span, c.name).toEqual({ start: c.start, end: c.end });
@@ -161,7 +162,7 @@ describe("LANG-05 lambda inference semantics", () => {
         expect(md.length, c.name).toBe(1);
         expect(md[0]!.code, c.name).toBe(hd[0]!.code);
         expect(md[0]!.message, c.name).toBe(hd[0]!.message);
-        expect(md[0]!.help, c.name).toBe(hd[0]!.help);
+        expect(md[0]!.help, c.name).toBe(hostHelp);
         expect({ line: md[0]!.line, column: md[0]!.column }, c.name).toEqual(lc);
       }
     } finally {
