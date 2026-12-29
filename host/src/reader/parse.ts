@@ -842,15 +842,15 @@ class P {
 
   parseCond(): R {
     const kw = this.toks[this.i++]!;
-    const arms: { test: Ast | null; body: Ast }[] = [];
+    const clauses: Ast[] = [];
     while (this.cur().kind === "op" && this.cur().text === "|" && this.cur().bol && this.cur().indent > kw.indent) {
-      this.i++;
+      const bar = this.toks[this.i++]!;
       if (this.cur().text === "else") {
-        this.i++;
+        const elseTok = this.toks[this.i++]!;
         this.eat("->");
         const b = this.parseExpr();
         if (!b.ok) return b;
-        arms.push({ test: null, body: b.ast });
+        clauses.push(paren([sym("else", elseTok.span), b.ast], join(bar.span, b.ast.span)));
         break;
       }
       const test = this.parseExprStop(["->"]);
@@ -858,10 +858,13 @@ class P {
       if (!this.eat("->")) return this.err(this.cur(), "expected ->");
       const body = this.parseExpr();
       if (!body.ok) return body;
-      arms.push({ test: test.ast, body: body.ast });
+      clauses.push(paren([test.ast, body.ast], join(bar.span, body.ast.span)));
     }
-    if (arms.length === 0) return this.err(this.cur(), "cond requires arms");
-    return { ok: true, ast: nestIf(arms, kw.span) };
+    if (clauses.length === 0) return this.err(this.cur(), "cond requires arms");
+    return {
+      ok: true,
+      ast: paren([sym("cond", kw.span), ...clauses], join(kw.span, clauses[clauses.length - 1]!.span)),
+    };
   }
 
   parseMatch(): R {
@@ -1476,17 +1479,6 @@ function wrapPatternParams(
 
 function strAst(t: Tok): Ast {
   return { tag: "str", bytes: Buffer.from(t.text, "latin1"), span: t.span };
-}
-
-function nestIf(arms: { test: Ast | null; body: Ast }[], span: Span): Ast {
-  const unit = paren([], span);
-  function go(i: number): Ast {
-    const a = arms[i]!;
-    if (a.test === null) return a.body;
-    const elseAst = i + 1 < arms.length ? go(i + 1) : unit;
-    return paren([sym("if", span), a.test, a.body, elseAst], span);
-  }
-  return go(0);
 }
 
 function flattenSpine(ast: Ast): Ast[] {
