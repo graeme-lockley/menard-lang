@@ -129,6 +129,29 @@ let join-path = fn (dir: Str, name: Str) -> Str =
   String.concat(dir, "/", name)
 ```
 
+When an unannotated `fn` is passed as an argument, the checker infers and
+unifies the call's non-lambda arguments first, then checks the deferred
+`fn` against the callee's expected function type. A lambda therefore sees
+the types those other arguments solve, including a returned lambda's body
+and projections inside an `if` or `match` body. Propagation is one call
+site deep after non-lambda arguments are solved: a lambda passed through
+further higher-order calls, stored where no expected `Fn` type reaches it,
+or constrained only by an empty collection needs an annotation; it does
+not reach through `if`/`match` branches that return unannotated lambdas.
+A projection on a still-open unannotated lambda parameter reports
+`E_TYPE_AMBIGUOUS_LAMBDA` at that parameter and asks you to annotate it.
+
+```menard-fragment
+import std/list as List
+
+record User {
+  name: Str
+}
+
+let names(users: List User) -> List Str =
+  users |> List.map(fn (u) = u.name)
+```
+
 Parameters may use the same binders as `let` and `match`: names, `_`, and
 tuple patterns.
 

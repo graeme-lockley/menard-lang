@@ -38,7 +38,7 @@ One row per area. Update this table in the **same commit** that changes a rule.
 | representation/GC | [2026-09-25 — Static objects: literals and nullary constructors](#d-2026-09-25-static-objects) |
 | syntax | [2026-12-27 — Propagate with `?`, default with `??` (LANG-06)](#d-2026-12-27-lang-06) |
 | modules | [2026-12-31 — Standard-library stability tiers (LIB-10)](#d-2026-12-31-lib-10) |
-| types | [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08) |
+| types | [2026-12-29 — Expected types propagate into lambda parameters (LANG-05)](#d-2026-12-29-lang-05) |
 | tooling | [2026-12-28 — `mn test` flags, seeds, native-only skips and per-case timeouts (TOOL-06)](#d-2026-12-28-tool-06) |
 | concurrency | [2026-12-27 — HTTP admission backpressure and dynamic task timers (CONC-16)](#d-2026-12-27-conc-16) |
 | FFI | [2026-10-17 — FFI modules and Runtime ABI ≠ foreign FFI (Build B)](#d-2026-10-17-ffi-modules) |
@@ -88,6 +88,7 @@ Every dated entry, grouped by primary area. Prefer a single area; an entry may a
 - [2026-12-30 — Unicode text: strict UTF-8 decode and Char code points (LIB-03)](#d-2026-12-30-lib-03)
 - [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08)
 - [2026-12-30 — `std/float`: strict decimal parse, canonical text, total order and IEEE operations (LIB-01)](#d-2026-12-30-lib-01)
+- [2026-12-29 — Expected types propagate into lambda parameters (LANG-05)](#d-2026-12-29-lang-05)
 - [2026-12-29 — Local explicit-parameter functions generalize; ordinary local lets do not (LANG-11)](#d-2026-12-29-lang-11)
 - [2026-12-28 — Remove `Int.parse`; `Int.from-str` is the only integer parser (LIB-08)](#d-2026-12-28-lib-08)
 - [2026-12-27 — Time calendar helpers, closed parse errors and the ISO subset (LIB-11)](#d-2026-12-27-lib-11)
@@ -924,6 +925,103 @@ retirement on completion without release/prune is rejected because repeated
 - `docs/design/builds/d-tasks.md` and `docs/runtime-abi.md` carry the ownership
   and lifetime rules; lifetime tests pin repeated/concurrent joins, stale ids,
   wait-cell release and steady-state counts.
+
+---
+
+<a id="d-2026-12-29-lang-05" name="d-2026-12-29-lang-05"></a>
+
+## 2026-12-29 — Expected types propagate into lambda parameters (LANG-05)
+
+**Status:** current
+
+### The decision
+
+Call-argument checking has two passes in both typers. For a known `Fn`
+callee, pass one infers each non-lambda argument and unifies it with the
+instantiated parameter type; lambda arguments are deferred with their index,
+AST and expected parameter type. After pass one the substitution is re-applied
+to each deferred expected type, then those lambdas are checked against it, or
+inferred without an expected type when the call is over-applied. Argument
+types are assembled in original index order before show/compare checks,
+return-type substitution and arity reporting. Non-`Fn` callees, `print` and
+`println`, constructor applications and rest/arity handling are unchanged. A
+reusable expected-type seam (`inferAgainst` in the host, `infer-against` in
+Menard) checks a lambda against an expected `Fn` type and otherwise infers and
+unifies once; it is used for lambda bodies, top-level `defn` bodies, explicit
+local function bodies and pass-two call arguments, so a returned lambda body
+inherits the outer return type.
+
+Open unannotated lambda parameters are tracked in a scoped environment entry
+saved and restored around each lambda body. When a projection receiver is still
+an open type belonging to such a parameter, both typers emit
+`E_TYPE_AMBIGUOUS_LAMBDA` at the parameter span with message
+`lambda parameter <name> has no known type` and help
+`annotate parameter <name> with its record or product type`, return a fresh
+variable without a slot/index note, and suppress a cascading mismatch on a
+chained projection of that result. Annotated parameters, generic `TParam`
+outside a lambda parameter, and known non-record/non-product receivers keep
+`E_TYPE_MISMATCH`, including code, message, help and span.
+
+### Why
+
+Pipe desugaring puts the collection last, so `xs |> List.map(fn (u) = u.name)`
+was checked with the lambda first, before the collection fixed the element
+type. The same eager check failed for direct calls such as
+`List.map(fn (u) = u.name, xs)`, `filter` and `sort-by` product projections,
+and the resulting `expected a record, found a` message did not tell the user to
+annotate. Deferring only lambda arguments while keeping original argument
+order gives both typers one explicit order: non-lambda arguments solve the
+instantiated parameters, then lambdas see the substituted expected types. The
+ambiguity diagnostic names the open parameter and its span when nothing can
+solve it, instead of unifying the parameter with a bogus record or product
+shape.
+
+### Rejected
+
+- Reordering arguments only inside `std/list` or the `|>` desugarer: that hides
+  the defect for one module, while user higher-order functions, `map2`–`map5`,
+  `filter` and `sort-by` would still fail before their later arguments are
+  checked.
+- Eagerly checking the lambda and retrying after later arguments: that emits
+  duplicate or misleading diagnostics and can unify an open parameter with a
+  shape from the wrong pass.
+- Unifying an open lambda parameter with the projected record or product type:
+  the type is unknown, and inventing one would make an ambiguous program appear
+  well typed or report a cascade of unrelated mismatches.
+- Propagating expected types through arbitrary call chains, `if`/`match`
+  branches that return unannotated lambdas, or adding general Hindley–Milner
+  inference: those are outside this typechecker-only defect fix and remain
+  documented limits with explicit annotation as the answer.
+
+### Limits
+
+Expected-type propagation is one call site deep after non-lambda arguments are
+solved. A lambda passed through multiple higher-order calls, stored where no
+expected `Fn` type reaches it, or constrained only by an empty collection keeps
+an open parameter and must be annotated; the ambiguity diagnostic then names
+the parameter. Propagation reaches a returned lambda body but not through
+`if`/`match` branches that themselves return unannotated lambdas (those need an
+annotation); it does reach projections used inside an `if` or `match` body
+because the parameter is fixed before the body is checked.
+
+### Consequences
+
+- Both typers move together, with parity tests in
+  `tests/semantic/lambda-inference.test.ts` and the generic negative harness; the
+  corpus fixture `tests/corpus/lambda-inference.mnd` proves interpreter and
+  native agreement.
+- `tests/semantic/lambda-inference.mnd` executes the positive pipe, direct,
+  nested, returned and `if`/`match` forms; `tests/unit/type/lambda-inference.test.ts`
+  covers the ambiguity code, message, help and parameter span plus unchanged
+  annotated and generic mismatch paths.
+- `docs/errors.md`, the host and Menard help maps, `docs/guide.md` "Values and
+  functions", `docs/syntax.md` §2.1 and `docs/menard-spec.md` §2.3 carry the
+  diagnostic and limits; `tests/docs/lambda-inference.test.ts` pins the wording
+  and compiled guide example while keeping the LANG-08 closure-arity assertions.
+- `src/type/check.mnd` is compiler source, so its emitted bitcode changes
+  intentionally; rebuilding the bootstrap re-establishes the fixed point
+  (`bc0 == bc1 == bc2`). There is no lexer, parser, desugar, lowering, runtime
+  or ABI change.
 
 ---
 

@@ -114,9 +114,7 @@ describe("LANG-08 docs", () => {
     expect(entry).toContain("### Rejected");
     expect(entry).toContain("Raising the limit to 16");
 
-    expect(decisions).toMatch(
-      /\| types \| \[2026-12-30 — Heap closures keep a permanent eight-argument limit \(LANG-08\)\]\(#d-2026-12-30-lang-08\) \|/,
-    );
+    expect(decisions).toMatch(/\| types \| \[[^\]]+\]\(#d-[^)]+\) \|/);
     const topicTypes = section(decisions, "### types");
     expect(topicTypes).toContain(
       "- [2026-12-30 — Heap closures keep a permanent eight-argument limit (LANG-08)](#d-2026-12-30-lang-08)",

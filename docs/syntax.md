@@ -287,8 +287,21 @@ let join-path = fn (dir: Str, name: Str) -> Str =
 let add-pair = fn ((x, y)) = x + y
 ```
 
-When an unannotated `fn` is passed as an argument, it is checked against the
-callee's parameter `Fn` type so projections and patterns see those types.
+When an unannotated `fn` is passed as an argument, the checker first infers
+and unifies the call's non-lambda arguments with the instantiated parameter
+types, then checks each deferred lambda against the re-applied expected `Fn`
+type, so projections and patterns see the types the other arguments solved.
+The expected type also reaches a lambda returned by another lambda and
+projections inside an `if` or `match` body. Propagation is one call site deep
+after non-lambda arguments are solved: a lambda passed through further
+higher-order calls, stored where no expected `Fn` type reaches it, or
+constrained only by an empty collection keeps an open parameter and needs an
+annotation. Propagation does not reach through `if`/`match` branches that
+return unannotated lambdas. A projection on a still-open unannotated lambda
+parameter is `E_TYPE_AMBIGUOUS_LAMBDA` at the parameter, with message
+`lambda parameter <name> has no known type` and help to annotate it; a chained
+projection does not report a second mismatch. Annotated parameters and generic
+type parameters outside a lambda parameter keep `E_TYPE_MISMATCH`.
 
 A parameter-list `let` is the same declaration at any indent. Below column 0
 it lowers to a `let` of a `fn`; it may declare type parameters in brackets, as

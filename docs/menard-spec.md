@@ -532,6 +532,25 @@ Rules:
   call syntax, `Some(1)`.
 - Signatures on top-level `defn` are mandatory; `let` bindings and lambda
   parameters infer locally.
+- **Expected function types propagate into unannotated lambda parameters.**
+  Call-argument checking has two passes: non-lambda arguments are inferred and
+  unified with the instantiated parameter types first, and deferred lambda
+  arguments are then checked against the substituted expected `Fn` types. The
+  same expected-type path checks a lambda body against its declared or expected
+  return type, so a returned lambda inherits the outer return type. A lambda
+  parameter's projection or tuple pattern uses the expected parameter type when
+  known. Propagation is one call site deep after non-lambda arguments are
+  solved; it does not reach a lambda passed through further higher-order calls,
+  stored where no expected `Fn` type arrives, constrained only by an empty
+  collection, or returned from an `if`/`match` branch. Projections inside an
+  `if`/`match` body do use the parameter type fixed before the body is checked.
+  When a projection's receiver is an unannotated lambda parameter whose type is
+  still open, the checker emits `E_TYPE_AMBIGUOUS_LAMBDA` at the parameter span
+  with message `lambda parameter <name> has no known type` and help
+  `annotate parameter <name> with its record or product type`; the projection
+  yields a fresh open type and a chained projection does not cascade another
+  diagnostic. Annotated parameters, generic type parameters outside a lambda
+  parameter, and known non-record/non-product receivers keep `E_TYPE_MISMATCH`.
 - **No implicit conversions, no truthiness.** Conditions are `Bool`, always.
 - `match` is exhaustiveness-checked. **Guarded arms do not count as coverage**
   and are documented as such.
