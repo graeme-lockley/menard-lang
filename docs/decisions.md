@@ -248,6 +248,87 @@ or dependency for live reload.
 
 ---
 
+<a id="d-2026-12-31-lib-09" name="d-2026-12-31-lib-09"></a>
+
+## 2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)
+
+**Status:** current
+
+### The decision
+
+`std/fs` publishes `list-dir(path: Str) -> Result (List Str) IoError`. It
+returns the entry names in `path` as a `List Str`, sorted in the canonical
+byte order (§2.11.O), excluding `.` and `..` and with no trailing separator.
+An empty directory is `Ok([])`; a missing path is `Err(NotFound)`, a regular
+file is `Err(NotADirectory)`, and an unreadable directory is `Err(Permission)`.
+
+The seam primitives `mn_list_dir` and the host interpreter's `list-dir` stay a
+single OS-reading operation returning `Result Str IoError` with newline-joined
+names. `stdlib/fs.mnd` is the one place that splits (`String.lines`) and sorts
+(`List.sort`) the list, so both hosts share the ordering implementation and
+neither runtime builds a Menard `List`. Callers in `src/tools/docs.mnd`,
+`src/test/doctest.mnd`, and `stdlib/test.mnd` match `Ok(names)` and pass the
+list straight to their existing walkers instead of splitting and re-sorting a
+string.
+
+### Why
+
+The specification already declared this API and required the canonical order
+(§2.8.3, §2.11.O, §2.11): raw OS directory order is not deterministic across
+hosts and filesystems and can leak into emitted bytes and test output. Keeping
+the old newline string forced every caller to split and sort, left direct
+callers exposed to OS order, and could not distinguish an empty directory from
+a failed `opendir`. Sorting once in shared Menard source preserves the one
+ordering rule (`List.sort` and `compare`'s raw byte order), keeps the C and
+TypeScript seams symmetric, and avoids duplicating list allocation and sorting
+in each runtime.
+
+### Rejected
+
+- Sorting inside `mn_list_dir` and the host primitive: duplicates the canonical
+  comparator across two runtimes and forces the runtime and host to allocate
+  and build a Menard `List`; the seam stays `Result Str IoError`.
+- Keeping the newline string and fixing callers: leaves the nondeterministic
+  API in place, requires every future caller to remember the split-and-sort
+  discipline, and keeps empty-versus-error ambiguous at the seam.
+- Adding a separate `list-dir-sorted` or an option flag: leaves the old
+  defect callable and adds API surface without benefit.
+- Adding a caller-supplied comparator to `List.sort`: the language has one
+  canonical order and forbids caller-supplied output comparators (§2.11.O).
+- Changing the compiler's OS-primitive tables or arity: the symbol name and
+  one-argument convention are unchanged, and emit lowering does not encode the
+  return type.
+- Adding a TOOL-12 `mn fix` codemod or rewriting §2.11.O: both are explicitly
+  out of scope; the ordering rule was already correct and this change makes the
+  implementation match it.
+
+### Consequences
+
+- Breaking: `Fs.list-dir` now returns `Result (List Str) IoError`. Existing
+  callers migrate as recorded in [migration.md](migration.md#lib-09); the live
+  callers in `src/tools/docs.mnd`, `src/test/doctest.mnd`, and `stdlib/test.mnd`
+  are updated in the same change and no longer split the old blob.
+- `stdlib/fs.mnd` imports `std/list` and `std/string`, declares
+  `extern mn_list_dir(path: Str) -> Result Str IoError`, and wraps it with the
+  empty-string guard and `List.sort`. `runtime/src/io.c` saves and maps errno
+  for `opendir`/`readdir` failures, and `host/src/interp/eval.ts` propagates
+  `Host.listDir` errors instead of discarding them; the runtime ABI row states
+  the `Result Str IoError` seam.
+- Known ABI trade-off: the seam still exchanges newline-joined names, so a
+  POSIX filename containing a newline would split into two entries in
+  `String.lines`. This is accepted to keep the runtime free of Menard `List`
+  allocation and does not change the blob encoding.
+- No compiler table, arity, or §2.11.O change: `list-dir`/`mn_list_dir` were
+  already one-argument extern symbols. Spec §2.8.3 and §2.11.O stay as written;
+  `docs/stdlib.md`, `docs/guide.md`, and `docs/runtime-abi.md` move with the
+  live API.
+- Proof lives in `tests/io/list-dir.test.ts`, `tests/corpus/list-dir.mnd`,
+  `tests/unit/repo/list-dir-callers.test.ts`,
+  `tests/unit/repo/list-dir-docs.test.ts`, and
+  `tests/unit/repo/list-dir-decision.test.ts`.
+
+---
+
 <a id="d-2026-12-31-lib-14" name="d-2026-12-31-lib-14"></a>
 
 ## 2026-12-31 — Integer powers and base conversion helpers (LIB-14)
@@ -327,87 +408,6 @@ on either host. Handling negative values in the negative domain avoids the
 - Proof lives in doctests in `stdlib/int.mnd` and `stdlib/string.mnd`,
   `tests/corpus/int-helpers.mnd`, `tests/unit/repo/int-api.test.ts`,
   `tests/unit/repo/int-docs.test.ts`, and `tests/unit/repo/lib14-docs.test.ts`.
-
----
-
-<a id="d-2026-12-31-lib-09" name="d-2026-12-31-lib-09"></a>
-
-## 2026-12-31 — `list-dir` returns a sorted `List Str` in byte order (LIB-09)
-
-**Status:** current
-
-### The decision
-
-`std/fs` publishes `list-dir(path: Str) -> Result (List Str) IoError`. It
-returns the entry names in `path` as a `List Str`, sorted in the canonical
-byte order (§2.11.O), excluding `.` and `..` and with no trailing separator.
-An empty directory is `Ok([])`; a missing path is `Err(NotFound)`, a regular
-file is `Err(NotADirectory)`, and an unreadable directory is `Err(Permission)`.
-
-The seam primitives `mn_list_dir` and the host interpreter's `list-dir` stay a
-single OS-reading operation returning `Result Str IoError` with newline-joined
-names. `stdlib/fs.mnd` is the one place that splits (`String.lines`) and sorts
-(`List.sort`) the list, so both hosts share the ordering implementation and
-neither runtime builds a Menard `List`. Callers in `src/tools/docs.mnd`,
-`src/test/doctest.mnd`, and `stdlib/test.mnd` match `Ok(names)` and pass the
-list straight to their existing walkers instead of splitting and re-sorting a
-string.
-
-### Why
-
-The specification already declared this API and required the canonical order
-(§2.8.3, §2.11.O, §2.11): raw OS directory order is not deterministic across
-hosts and filesystems and can leak into emitted bytes and test output. Keeping
-the old newline string forced every caller to split and sort, left direct
-callers exposed to OS order, and could not distinguish an empty directory from
-a failed `opendir`. Sorting once in shared Menard source preserves the one
-ordering rule (`List.sort` and `compare`'s raw byte order), keeps the C and
-TypeScript seams symmetric, and avoids duplicating list allocation and sorting
-in each runtime.
-
-### Rejected
-
-- Sorting inside `mn_list_dir` and the host primitive: duplicates the canonical
-  comparator across two runtimes and forces the runtime and host to allocate
-  and build a Menard `List`; the seam stays `Result Str IoError`.
-- Keeping the newline string and fixing callers: leaves the nondeterministic
-  API in place, requires every future caller to remember the split-and-sort
-  discipline, and keeps empty-versus-error ambiguous at the seam.
-- Adding a separate `list-dir-sorted` or an option flag: leaves the old
-  defect callable and adds API surface without benefit.
-- Adding a caller-supplied comparator to `List.sort`: the language has one
-  canonical order and forbids caller-supplied output comparators (§2.11.O).
-- Changing the compiler's OS-primitive tables or arity: the symbol name and
-  one-argument convention are unchanged, and emit lowering does not encode the
-  return type.
-- Adding a TOOL-12 `mn fix` codemod or rewriting §2.11.O: both are explicitly
-  out of scope; the ordering rule was already correct and this change makes the
-  implementation match it.
-
-### Consequences
-
-- Breaking: `Fs.list-dir` now returns `Result (List Str) IoError`. Existing
-  callers migrate as recorded in [migration.md](migration.md#lib-09); the live
-  callers in `src/tools/docs.mnd`, `src/test/doctest.mnd`, and `stdlib/test.mnd`
-  are updated in the same change and no longer split the old blob.
-- `stdlib/fs.mnd` imports `std/list` and `std/string`, declares
-  `extern mn_list_dir(path: Str) -> Result Str IoError`, and wraps it with the
-  empty-string guard and `List.sort`. `runtime/src/io.c` saves and maps errno
-  for `opendir`/`readdir` failures, and `host/src/interp/eval.ts` propagates
-  `Host.listDir` errors instead of discarding them; the runtime ABI row states
-  the `Result Str IoError` seam.
-- Known ABI trade-off: the seam still exchanges newline-joined names, so a
-  POSIX filename containing a newline would split into two entries in
-  `String.lines`. This is accepted to keep the runtime free of Menard `List`
-  allocation and does not change the blob encoding.
-- No compiler table, arity, or §2.11.O change: `list-dir`/`mn_list_dir` were
-  already one-argument extern symbols. Spec §2.8.3 and §2.11.O stay as written;
-  `docs/stdlib.md`, `docs/guide.md`, and `docs/runtime-abi.md` move with the
-  live API.
-- Proof lives in `tests/io/list-dir.test.ts`, `tests/corpus/list-dir.mnd`,
-  `tests/unit/repo/list-dir-callers.test.ts`,
-  `tests/unit/repo/list-dir-docs.test.ts`, and
-  `tests/unit/repo/list-dir-decision.test.ts`.
 
 ---
 
