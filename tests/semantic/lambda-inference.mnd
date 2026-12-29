@@ -1,0 +1,63 @@
+; LANG-05: expected function types propagate into lambda parameters, so
+; projections and tuple patterns in piped, direct, nested, returned, and
+; if/match-body lambdas typecheck without annotations.
+import std/list as List
+
+record Address {
+  city: Str
+}
+
+record U {
+  name: Str
+  address: Address
+}
+
+let piped-names(xs: List U) -> List Str =
+  xs |> List.map(fn (u) = u.name)
+
+let direct-names(xs: List U) -> List Str =
+  List.map(fn (u) = u.name, xs)
+
+let piped-cities(xs: List U) -> List Str =
+  xs |> List.map(fn (u) = u.address.city)
+
+let positives(xs: List (Int * Int)) -> List (Int * Int) =
+  xs |> List.filter(fn (p) = p.1 > 0)
+
+let descending(xs: List (Int * Int)) -> List (Int * Int) =
+  xs |> List.sort-by(fn (p) = -p.2)
+
+let pairs(xs: List (Int * Int)) -> List (Int * Int) =
+  List.map(fn (p) = (p.1, p.2), xs)
+
+let labelled(xs: List U) -> List Str =
+  List.map(
+    fn (u) =
+      if (u.address.city == "Paris") -> u.name | u.address.city,
+    xs
+  )
+
+let summed(xs: List (Int * Int)) -> List Int =
+  List.map(
+    fn (p) =
+      match (p)
+        | (a, b) -> a + b,
+    xs
+  )
+
+let make() -> (Int) -> (U) -> Str =
+  fn (n) = fn (u) = u.name
+
+let main() -> Int {
+  let alice = U("Alice", Address("Paris"))
+  let bob = U("Bob", Address("Berlin"))
+  let people = [alice, bob]
+  let nums = [(1, 2), (2, 1)]
+  let f = make()
+  let g = f(7)
+  if (piped-names(people) == ["Alice", "Bob"] && direct-names(people) == ["Alice", "Bob"] && piped-cities(people) == ["Paris", "Berlin"] && positives([(1, 2), (0, 3)]) == [(1, 2)] && descending([(2, 1), (1, 2)]) == [(1, 2), (2, 1)] && pairs(nums) == [(1, 2), (2, 1)] && labelled(people) == ["Alice", "Berlin"] && summed(nums) == [3, 3] && g(alice) == "Alice") ->
+    {
+      println("ok")
+      0
+    } | panic("lambda inference failed")
+}
